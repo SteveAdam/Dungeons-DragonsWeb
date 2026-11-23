@@ -8,11 +8,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameDatePicker } from '../../../components/GameDatePicker';
 import * as calendarApi from '../../../data/calendar';
 import * as notesApi from '../../../data/notes';
-import type { Note } from '../../../data/notes';
 import { axeViolations } from '../../../test/axe';
 import { CalendarEditor } from './CalendarEditor';
 import { CalendarTab } from './CalendarTab';
-import { NotesTab } from './NotesTab';
 
 vi.mock('../../../data/calendar');
 vi.mock('../../../data/notes');
@@ -44,18 +42,6 @@ function wrap(children: ReactNode) {
     </QueryClientProvider>,
   );
 }
-
-const blankNote: Note = {
-  id: 'n1',
-  campaignId: 'c1',
-  kind: 'session',
-  title: 'The Vault',
-  body: 'We went in.',
-  visibleToPlayers: true,
-  sessionNo: 3,
-  ingameDay: null,
-  legacyDate: null,
-};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -232,47 +218,5 @@ describe('CalendarTab', () => {
       expect.objectContaining({ title: 'The Coup', day: 1, visibleToPlayers: false }),
       undefined,
     );
-  });
-});
-
-describe('NotesTab', () => {
-  it('records an in-game date that reads back as the same date', async () => {
-    const user = userEvent.setup();
-    wrap(<NotesTab campaignId="c1" dmMode />);
-    await user.click(await screen.findByRole('button', { name: 'New note' }));
-    const form = screen.getByRole('form', { name: 'New note' });
-    await user.type(within(form).getByLabelText('Title'), 'Session one');
-    await user.selectOptions(await within(form).findByLabelText('Month'), 'Mirtul');
-    await user.type(within(form).getByLabelText('Day'), '14');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
-    expect(notesApi.saveNote).toHaveBeenCalledWith(
-      'c1',
-      expect.objectContaining({ title: 'Session one', ingameDay: MIRTUL_14 }),
-      undefined,
-    );
-  });
-
-  it('shows a dated note in the calendar', async () => {
-    vi.mocked(notesApi.listNotes).mockResolvedValue([{ ...blankNote, ingameDay: MIRTUL_14 }]);
-    wrap(<NotesTab campaignId="c1" dmMode={false} />);
-    expect(await screen.findByText('14 Mirtul 1492 DR')).toBeInTheDocument();
-  });
-
-  it('shows old date text read-only, with a Convert button that opens the picker', async () => {
-    const user = userEvent.setup();
-    vi.mocked(notesApi.listNotes).mockResolvedValue([{ ...blankNote, legacyDate: 'Late spring' }]);
-    wrap(<NotesTab campaignId="c1" dmMode />);
-    await user.click(await screen.findByRole('button', { name: 'Convert the date of The Vault' }));
-    const form = screen.getByRole('form', { name: 'Change The Vault' });
-    expect(within(form).getByText('Old date text: Late spring')).toBeInTheDocument();
-    expect(await within(form).findByLabelText('Month')).toBeInTheDocument();
-  });
-
-  it('gives a player no way to convert or change a note', async () => {
-    vi.mocked(notesApi.listNotes).mockResolvedValue([{ ...blankNote, legacyDate: 'Late spring' }]);
-    wrap(<NotesTab campaignId="c1" dmMode={false} />);
-    expect(await screen.findByText(/Late spring/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Convert/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'New note' })).not.toBeInTheDocument();
   });
 });

@@ -126,7 +126,12 @@ export function PartyTab({ campaignId, dmMode }: Props) {
         {ledger.isError ? (
           <ErrorNotice error={ledger.error} onRetry={() => ledger.refetch()} />
         ) : ledger.data ? (
-          <LedgerList entries={ledger.data} party={party.data} characters={characters.data} />
+          <LedgerList
+            entries={ledger.data}
+            party={party.data}
+            characters={characters.data}
+            campaignId={dmMode ? campaignId : undefined}
+          />
         ) : (
           <p role="status" className={hub.status}>
             Reading the ledger…

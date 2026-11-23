@@ -1,0 +1,86 @@
+/* P4-7: a note body on paper. Ink text only; links are ink with a gold underline, pins verdigris with a pin. */
+.markup {
+  display: grid;
+  gap: 0.7rem;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1.05rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.markup > :first-child {
+  margin-top: 0;
+}
+
+.heading {
+  margin: 0.4rem 0 0;
+  font-family: var(--font-heading);
+  letter-spacing: 0.03em;
+}
+
+.paragraph {
+  margin: 0;
+}
+
+.list {
+  margin: 0;
+  padding-left: 1.4rem;
+}
+
+.quote {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.2rem 0 0.2rem 0.8rem;
+  border-left: 3px solid var(--gold-dark);
+  font-style: italic;
+}
+
+.rule {
+  width: 100%;
+  margin: 0.3rem 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.wiki,
+.external {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--gold-dark);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+}
+
+.pinLink {
+  color: var(--verdigris);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+.pinIcon {
+  width: 0.95em;
+  height: 0.95em;
+  margin-right: 0.15em;
+  vertical-align: -0.12em;
+}
+
+.wiki:hover,
+.wiki:focus-visible,
+.external:hover,
+.external:focus-visible,
+.pinLink:hover,
+.pinLink:focus-visible {
+  background: var(--ink-wash);
+}
+
+/* a [[link]] that finds nothing (shown to the DM only) */
+.broken {
+  color: var(--wax-red);
+  text-decoration: underline dotted;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+  cursor: help;
+}

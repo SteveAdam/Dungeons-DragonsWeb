@@ -1193,6 +1193,77 @@ create or replace function roll_for_request(p_actor uuid, p_request uuid, p_char
     sql: `drop trigger check_requests_only_close on check_requests;`,
     fails: ['T94'],
   },
+  {
+    name: 'players read page DM boxes (P4-7)',
+    why: 'the DM-only box of a shared page would reach the players',
+    sql: `drop policy "dm only page secrets" on page_secrets;
+create policy "dm only page secrets" on page_secrets for all to authenticated using (is_member(page_campaign(page_id))) with check (is_dm(page_campaign(page_id)));`,
+    fails: ['T95'],
+  },
+  {
+    name: 'players read entity DM boxes (P4-7)',
+    why: 'an NPC page’s DM notes would reach the players',
+    sql: `drop policy "dm only entity page secrets" on entity_page_secrets;
+create policy "dm only entity page secrets" on entity_page_secrets for all to authenticated using (is_member(entity_campaign(entity_id))) with check (is_dm(entity_campaign(entity_id)));`,
+    fails: ['T95'],
+  },
+  {
+    name: 'players read the pages of hidden entities (P4-7)',
+    why: 'a hidden faction’s description would be readable',
+    sql: `drop policy "read entity pages" on entity_pages;
+create policy "read entity pages" on entity_pages for select to authenticated using (is_member(campaign_id));`,
+    fails: ['T95'],
+  },
+  {
+    name: 'players read links to hidden things (P4-7)',
+    why: 'a shared page’s links would name hidden pages and entities',
+    sql: `drop policy "read readable links" on content_links;
+create policy "read readable links" on content_links for select to authenticated using (is_dm(campaign_id) or (is_member(campaign_id) and link_end_readable(source_kind, source_id)));`,
+    fails: ['T95'],
+  },
+  {
+    name: 'players read backlinks from hidden pages (P4-7)',
+    why: 'Mira’s backlinks would reveal that a hidden page mentions her',
+    sql: `drop policy "read readable links" on content_links;
+create policy "read readable links" on content_links for select to authenticated using (is_dm(campaign_id) or (is_member(campaign_id) and target_id is not null and link_end_readable(target_kind, target_id)));`,
+    fails: ['T95'],
+  },
+  {
+    name: 'the link picker names hidden things to players (P4-7)',
+    why: 'a player could list hidden page and entity names',
+    sql: `create or replace function link_targets(p_campaign uuid) returns table (name text, kind text, id uuid, subtype text, map_id uuid) language sql stable security definer set search_path = public as $$ select p.title, 'page', p.id, p.kind, null::uuid from pages p where p.campaign_id = p_campaign and is_member(p_campaign) union all select e.name, 'entity', e.id, e.type::text, null::uuid from entities e where e.campaign_id = p_campaign and is_member(p_campaign) union all select pi.title, 'pin', pi.id, pi.type, pi.map_id from pins pi join maps m on m.id = pi.map_id where m.campaign_id = p_campaign and is_member(p_campaign) $$;`,
+    fails: ['T95'],
+  },
+  {
+    name: 'a page and an entity share a name (P4-7)',
+    why: 'a [[link]] to that name would be ambiguous',
+    sql: `drop trigger pages_unique_name_trg on pages; drop trigger entities_unique_name_trg on entities;`,
+    fails: ['T95'],
+  },
+  {
+    name: 'links do not follow renames (P4-7)',
+    why: 'a link would keep pointing at a page that no longer has its name',
+    sql: `drop trigger pages_links_names_trg on pages;`,
+    fails: ['T95'],
+  },
+  {
+    name: 'links are not parsed on save (P4-7)',
+    why: 'backlinks would never appear',
+    sql: `drop trigger pages_links_trg on pages;`,
+    fails: ['T95'],
+  },
+  {
+    name: 'players add to session logs (P4-7)',
+    why: 'a player could write into the DM’s session log',
+    sql: `create or replace function append_to_session(p_page uuid, p_text text) returns timestamptz language plpgsql security definer set search_path = public as $$ declare at timestamptz; begin if (select kind from pages where id = p_page) <> 'session' then raise exception 'x' using errcode = '22023'; end if; update pages set body = body || E'\n\n> ' || p_text where id = p_page returning updated_at into at; return at; end $$;`,
+    fails: ['T95'],
+  },
+  {
+    name: 'players call the link writer (P4-7)',
+    why: 'a player could forge links on any page',
+    sql: `grant execute on function refresh_links(uuid, text, uuid, text) to authenticated;`,
+    fails: ['T95'],
+  },
 ];
 
 const dbContainerRunning = () =>

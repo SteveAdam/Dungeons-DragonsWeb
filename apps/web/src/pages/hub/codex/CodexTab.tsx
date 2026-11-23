@@ -2,7 +2,8 @@
 // with relationships; players get a flat, searchable list of what the DM has revealed.
 import { DndContext, PointerSensor, useDraggable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { FolderPlus, GripVertical, Plus } from 'lucide-react';
-import { useId, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useId, useMemo, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ErrorNotice } from '../../../components/ErrorNotice';
 import { Button, ICON_PROPS, iconClasses, Input, Tag } from '../../../components/ui';
 import {
@@ -111,6 +112,25 @@ function EntityRow({
   );
 }
 
+/** The open entity lives in the address (?entity=…), so a [[link]] or backlink lands on it. */
+function useSelectedEntity(): [string | null, (id: string | null) => void] {
+  const [params, setParams] = useSearchParams();
+  const select = useCallback(
+    (id: string | null) =>
+      setParams(
+        now => {
+          const next = new URLSearchParams(now);
+          if (id) next.set('entity', id);
+          else next.delete('entity');
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+  return [params.get('entity'), select];
+}
+
 function DmCodex({ campaignId }: { campaignId: string }) {
   const entities = useEntities(campaignId, true);
   const folders = useEntityFolders(campaignId, true);
@@ -120,7 +140,7 @@ function DmCodex({ campaignId }: { campaignId: string }) {
   const [filter, setFilter] = useState<FolderFilter>({ kind: 'all' });
   const [query, setQuery] = useState('');
   const [type, setType] = useState<EntityType | 'all'>('all');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useSelectedEntity();
   const [dropError, setDropError] = useState<string | null>(null);
   // a small movement before a drag starts, so a click on the handle is not a drag
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
@@ -409,7 +429,7 @@ function PlayerCodex({ campaignId }: { campaignId: string }) {
   const links = useEntityLinks(campaignId, false);
   const [query, setQuery] = useState('');
   const [type, setType] = useState<EntityType | 'all'>('all');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useSelectedEntity();
   if (entities.isPending) return <p role="status">Opening the codex…</p>;
   if (entities.isError) return <ErrorNotice error={entities.error} onRetry={() => entities.refetch()} />;
   const shown = filterEntities(entities.data, query, type);

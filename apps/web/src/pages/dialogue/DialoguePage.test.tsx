@@ -15,6 +15,12 @@ import { aGroup } from '../../test/groupFixtures';
 import { useDmModeStore } from '../../state/dmModeStore';
 import DialoguePage from './DialoguePage';
 
+// the "Add to session log" buttons (P4-7) look up the session logs
+vi.mock('../../data/pages', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../data/pages')>()),
+  listPages: vi.fn(async () => []),
+  appendToSession: vi.fn(),
+}));
 vi.mock('../../data/dialogue', async importOriginal => ({
   ...(await importOriginal<typeof import('../../data/dialogue')>()),
   getNpcProfile: vi.fn(),

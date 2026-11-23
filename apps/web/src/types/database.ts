@@ -478,6 +478,45 @@ export type Database = {
           },
         ];
       };
+      content_links: {
+        Row: {
+          campaign_id: string;
+          id: string;
+          source_id: string;
+          source_kind: string;
+          target_id: string | null;
+          target_kind: string | null;
+          target_name: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          campaign_id: string;
+          id?: string;
+          source_id: string;
+          source_kind: string;
+          target_id?: string | null;
+          target_kind?: string | null;
+          target_name: string;
+        };
+        Update: {
+          campaign_id?: string;
+          id?: string;
+          source_id?: string;
+          source_kind?: string;
+          target_id?: string | null;
+          target_kind?: string | null;
+          target_name?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'content_links_campaign_id_fkey';
+            columns: ['campaign_id'];
+            isOneToOne: false;
+            referencedRelation: 'campaigns';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       custom_content: {
         Row: {
           campaign_id: string;
@@ -931,6 +970,70 @@ export type Database = {
             columns: ['campaign_id'];
             isOneToOne: false;
             referencedRelation: 'campaigns';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      entity_page_secrets: {
+        Row: {
+          body: string;
+          entity_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body?: string;
+          entity_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          body?: string;
+          entity_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'entity_page_secrets_entity_id_fkey';
+            columns: ['entity_id'];
+            isOneToOne: true;
+            referencedRelation: 'entities';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      entity_pages: {
+        Row: {
+          body: string;
+          campaign_id: string;
+          entity_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body?: string;
+          campaign_id: string;
+          entity_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          body?: string;
+          campaign_id?: string;
+          entity_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'entity_pages_campaign_id_fkey';
+            columns: ['campaign_id'];
+            isOneToOne: false;
+            referencedRelation: 'campaigns';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'entity_pages_entity_id_fkey';
+            columns: ['entity_id'];
+            isOneToOne: true;
+            referencedRelation: 'entities';
             referencedColumns: ['id'];
           },
         ];
@@ -1659,8 +1762,36 @@ export type Database = {
           },
         ];
       };
+      page_secrets: {
+        Row: {
+          body: string;
+          page_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body?: string;
+          page_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          body?: string;
+          page_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'page_secrets_page_id_fkey';
+            columns: ['page_id'];
+            isOneToOne: true;
+            referencedRelation: 'pages';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       pages: {
         Row: {
+          attendees: string[];
           body: string;
           campaign_id: string;
           created_at: string;
@@ -1679,6 +1810,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          attendees?: string[];
           body?: string;
           campaign_id: string;
           created_at?: string;
@@ -1696,6 +1828,7 @@ export type Database = {
           visible_to_players?: boolean;
         };
         Update: {
+          attendees?: string[];
           body?: string;
           campaign_id?: string;
           created_at?: string;
@@ -2966,6 +3099,7 @@ export type Database = {
         };
       };
       advance_clock: { Args: { p_campaign: string; p_reason?: string; p_seconds: number }; Returns: number };
+      append_to_session: { Args: { p_page: string; p_text: string }; Returns: string };
       apply_effect: {
         Args: {
           p_character: string;
@@ -3309,6 +3443,18 @@ export type Database = {
       ledger_reason: { Args: { p_note: string; p_source: string }; Returns: undefined };
       ledger_source: { Args: Record<PropertyKey, never>; Returns: string };
       level_from_xp: { Args: { xp: number }; Returns: number };
+      link_end_readable: { Args: { p_id: string; p_kind: string }; Returns: boolean };
+      link_names: { Args: { body: string }; Returns: string[] };
+      link_targets: {
+        Args: { p_campaign: string };
+        Returns: {
+          id: string;
+          kind: string;
+          map_id: string;
+          name: string;
+          subtype: string;
+        }[];
+      };
       map_ancestors: {
         Args: { as_player?: boolean; p_map: string };
         Returns: {
@@ -3409,6 +3555,7 @@ export type Database = {
           status: string;
         }[];
       };
+      name_key: { Args: { t: string }; Returns: string };
       notify_users: {
         Args: { p_campaign: string; p_event: string; p_payload: Json; p_users: string[] };
         Returns: undefined;
@@ -3459,6 +3606,7 @@ export type Database = {
       owner_campaign: { Args: { p_id: string; p_type: string }; Returns: string };
       owner_name: { Args: { p_id: string; p_type: string }; Returns: string };
       owns_character: { Args: { c: string }; Returns: boolean };
+      page_campaign: { Args: { p: string }; Returns: string };
       parent_map: { Args: { m: string }; Returns: string };
       party_campaign: { Args: { p: string }; Returns: string };
       party_roster: {
@@ -3475,6 +3623,10 @@ export type Database = {
       realtime_can_read: { Args: { p_topic: string }; Returns: boolean };
       realtime_can_track: { Args: { p_topic: string }; Returns: boolean };
       record_discovery: { Args: { p_content: string; p_group: string; p_state: string }; Returns: boolean };
+      refresh_links: {
+        Args: { p_body: string; p_campaign: string; p_kind: string; p_source: string };
+        Returns: undefined;
+      };
       region_campaign: { Args: { r: string }; Returns: string };
       remove_link: { Args: { p_link: string }; Returns: undefined };
       rename_entity: {
@@ -3517,6 +3669,8 @@ export type Database = {
       request_pause: { Args: { p_anonymous?: boolean; p_campaign: string }; Returns: undefined };
       require_dm: { Args: { c: string }; Returns: undefined };
       require_owner_or_dm: { Args: { p_character: string }; Returns: undefined };
+      reresolve_links: { Args: { p_campaign: string; p_names: string[] }; Returns: undefined };
+      resolve_link: { Args: { p_campaign: string; p_name: string }; Returns: Record<string, unknown> };
       resume_table: { Args: { p_campaign: string }; Returns: undefined };
       reveal_content: { Args: { p_content: string; p_group: string; p_state: string }; Returns: undefined };
       reveal_link: {

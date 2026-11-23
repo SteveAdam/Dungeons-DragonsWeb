@@ -1,5 +1,6 @@
 import { formatPurse } from '@dnd-manager/rules-engine';
 import { useId, useState } from 'react';
+import { AddToSessionLog } from '../../../components/notes/AddToSessionLog';
 import type { CharacterSummary } from '../../../data/characters';
 import { LEDGER_SOURCES, WALLET_COINS, type Coins, type LedgerEntry, type Party } from '../../../data/party';
 import hub from '../hub.module.css';
@@ -27,10 +28,13 @@ export function LedgerList({
   entries,
   party,
   characters,
+  campaignId,
 }: {
   entries: LedgerEntry[];
   party: Party;
   characters: CharacterSummary[];
+  /** The DM's view: XP entries can be added to the session log (P4-7). */
+  campaignId?: string;
 }) {
   const id = useId();
   const [kind, setKind] = useState<'all' | 'xp' | 'coin'>('all');
@@ -110,6 +114,13 @@ export function LedgerList({
               <b>{amountText(e)}</b>
               <span className={styles.source}>{e.source}</span>
               {e.note && <span className={styles.note}>{e.note}</span>}
+              {campaignId && e.kind === 'xp' && typeof e.remainder !== 'number' && (
+                <AddToSessionLog
+                  campaignId={campaignId}
+                  text={`${nameOf(e)}: ${amountText(e)} (${e.source}${e.note ? `: ${e.note}` : ''})`}
+                  what={`${amountText(e)} for ${nameOf(e)}`}
+                />
+              )}
             </li>
           ))}
         </ol>

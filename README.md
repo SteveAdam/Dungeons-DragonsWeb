@@ -676,6 +676,42 @@ In DM mode, an NPC in the Codex has **Talk as <name>**, which opens the dialogue
 - **The roll function answers a check from the stored request.** Given a `requestId`, it takes the skill, DC, mode and reason from the request and ignores anything the client sends for them. It allows one answer per character (`roll_for_request`, service role only).
 - **`say_line` and `offer_check` tell exactly the targeted players,** each on their own channel. A player's choice reaches the DMs as a `dialogue_choice` event.
 
+## Notes, wiki links and session logs (P4-7)
+
+The **Notes** tab is an open book with three ribbons: **Pages** (notes, quests, handouts), **Sessions** (the session logs, newest first) and **Timeline** (world events and dated sessions in in-game order; shown only when the campaign has a calendar). The open page is in the address (`/campaigns/:id/notes?page=…`), so links and backlinks land on it.
+
+**Writing (DM)**
+
+- **The editor** is a plain text area with a live preview. Supported markup: `#` headings, `**bold**`, `*italic*`, `-` and `1.` lists, `>` quotes, `---` rules, `[text](https://…)` links and `[[wiki links]]`.
+- **Typing `[[`** opens a list of what a link can find: pages, entities and pins. Arrow keys move through it; Enter or Tab completes the link.
+- **Autosave:** changes save 1.5 seconds after the last keystroke. A save only goes through if nobody saved the page since it was opened (`updated_at` is compared). Otherwise saving stops, and the DM chooses **Load their version** or **Keep mine over it**.
+- **The DM-only box** at the foot of a page, and **the seal** (Players may read / DM only).
+- **Session logs** have a number, the real date played, the in-game date (the calendar's picker, or a day number) and who was there.
+- **Add to session log** on a dialogue line (the dialogue tool) or an XP entry (the party ledger) appends a quoted block to the newest session log.
+- **Entities have pages too:** in the Codex, **Write about <name>** gives an NPC, location, item, faction or lore entry its own description and DM-only box.
+
+**Links**
+
+- **`[[Name]]` or `[[Name|shown text]]`** finds a page title, else an entity name, ignoring case and surrounding spaces. Failing both, it finds a pin with that title, as long as no other pin shares it. A pin link opens its map with the pin selected (`?pin=`), and an entity link opens the Codex at it (`?entity=`).
+- **Page titles and entity names are unique together within a campaign,** so a name finds one thing. A clash is refused with a message naming what has the name.
+- **A link that finds nothing** is red and dotted for the DM. For a player it is plain text, so a link to something hidden looks the same as one to nothing.
+- **Each page shows "Linked from"** (its backlinks), and a session log shows its **Linked entities**.
+
+**Safety**
+
+- **The renderer builds React elements and never sets HTML,** so a `<script>` or `<img onerror=…>` typed into a note shows as text.
+- **Only `http` and `https` addresses become links.** There are no images.
+
+**What the database keeps** (migration 0033)
+
+- **DM-only text sits in its own tables:** `page_secrets` and `entity_page_secrets`. Players cannot read those tables, rather than the text being a hidden field of a row they can read.
+- **Entity descriptions** are in `entity_pages`. Players read them for visible entities only.
+- **Links are parsed by the database when a body is saved,** into `content_links`. Each link keeps the name it was written with, so creating or renaming a page, entity or pin re-resolves the links that name it.
+- **A member reads a link only when they can read both its ends.** Backlinks from a hidden page never reach players.
+- **`link_targets(campaign)`** lists the names the caller can link to. Players get only what they can read.
+- **`append_to_session(page, text)`** adds a quoted block to a session log in one step, DM only.
+- **Existing data is kept:** old page kinds (npc, location, item) became notes, and any page whose title clashed got a number added, e.g. "Port Vellum (2)".
+
 ## End-to-end tests (P2-12, P3-9)
 
 `e2e/` is a Playwright test of the whole of Phase 2 with three browser contexts, a DM and two players, against

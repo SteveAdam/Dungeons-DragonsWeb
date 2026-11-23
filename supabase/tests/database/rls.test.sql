@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(956);
+select plan(1009);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2160,6 +2160,79 @@ reset role;
 
 select throws_ok($$ update dialogue_log set text = 'Changed' where npc_entity_id = tests.u('ent:mira') $$, '42501', 'The dialogue log cannot be changed', 'T94: the log is never changed');
 select throws_ok($$ delete from dialogue_log where npc_entity_id = tests.u('ent:mira') $$, '42501', 'The dialogue log cannot be changed', 'T94: nor deleted from');
+
+-- T95: notes, wiki links and session logs (P4-7). The DM writes a shared session log linking Mira, Port Vellum, a
+-- pin, the hidden cult, the hidden page and a name that does not exist yet; a hidden page also links Mira. Players read
+-- the shared log and the links whose both ends they can read, never the DM boxes or anything about hidden pages.
+select tests.act_as('dm');
+insert into pins (id, map_id, title, x, y, visible_to_players) values
+  (tests.u('pin:lighthouse'), tests.u('map:visible'), 'The Old Lighthouse', 40, 40, true),
+  (tests.u('pin:cove'),       tests.u('map:visible'), 'Smugglers Cove',     50, 50, false),
+  (tests.u('pin:twin1'),      tests.u('map:visible'), 'Twin Rock',          60, 60, true),
+  (tests.u('pin:twin2'),      tests.u('map:visible'), 'twin rock',          70, 70, true);
+select lives_ok($$ insert into pages (id, campaign_id, kind, title, body, visible_to_players, session_no) values (tests.u('page:s12'), tests.u('campaign'), 'session', 'The harbour burns', 'Fog. [[Mira]] shouted from [[ port vellum ]] by [[The Old Lighthouse]]; [[The Drowned Cult]] watched ([[Hidden page|see]]). Off to [[Nowhere]], past [[Twin Rock]] and [[Smugglers Cove]]. [[a [[Mira]] b]]', true, 12) $$, 'T95: the DM writes a shared session log full of links');
+select is((select count(*)::int from content_links where source_id = tests.u('page:s12')), 8, 'T95: one link per name, however often or however written');
+select is((select target_kind || ':' || target_id from content_links where source_id = tests.u('page:s12') and target_name = 'mira'), 'entity:' || tests.u('ent:mira'), 'T95: [[Mira]] finds the NPC');
+select is((select target_id from content_links where source_id = tests.u('page:s12') and target_name = 'port vellum'), tests.u('ent:port'), 'T95: names are matched ignoring case and surrounding spaces');
+select is((select target_kind || ':' || target_id from content_links where source_id = tests.u('page:s12') and target_name = 'the old lighthouse'), 'pin:' || tests.u('pin:lighthouse'), 'T95: a pin is found by its title');
+select is((select target_id from content_links where source_id = tests.u('page:s12') and target_name = 'hidden page'), tests.u('page:hidden'), 'T95: [[Name|shown text]] links to Name');
+select is((select target_id from content_links where source_id = tests.u('page:s12') and target_name = 'twin rock'), null, 'T95: two pins with one title: the link finds neither');
+select is((select target_id from content_links where source_id = tests.u('page:s12') and target_name = 'nowhere'), null, 'T95: a name that does not exist is a broken link');
+select lives_ok($$ insert into pages (id, campaign_id, title, visible_to_players) values (tests.u('page:nowhere'), tests.u('campaign'), 'Nowhere', false) $$, 'T95: the DM writes the page it names');
+select is((select target_id from content_links where source_id = tests.u('page:s12') and target_name = 'nowhere'), tests.u('page:nowhere'), 'T95: and the broken link finds it');
+select lives_ok($$ update pages set title = 'Somewhere' where id = tests.u('page:nowhere') $$, 'T95: renaming the page');
+select is((select target_id from content_links where source_id = tests.u('page:s12') and target_name = 'nowhere'), null, 'T95: breaks the link again');
+select lives_ok($$ insert into page_secrets (page_id, body) values (tests.u('page:s12'), 'Harbourmaster is the cultist.') $$, 'T95: the DM adds a DM-only box');
+select lives_ok($$ insert into pages (id, campaign_id, title, body, visible_to_players) values (tests.u('page:plans'), tests.u('campaign'), 'Cult plans', 'They want [[Mira]] dead.', false) $$, 'T95: a hidden page links Mira too');
+select lives_ok($$ insert into entity_pages (entity_id, campaign_id, body) values (tests.u('ent:mira'), tests.u('campaign:solo'), 'Harbour pilot. See [[Visible page]].') $$, 'T95: Mira gets a description page');
+select is((select campaign_id from entity_pages where entity_id = tests.u('ent:mira')), tests.u('campaign'), 'T95: in her own campaign, whatever the insert said');
+select is((select target_id from content_links where source_kind = 'entity' and source_id = tests.u('ent:mira')), tests.u('page:visible'), 'T95: entity pages link too');
+select lives_ok($$ insert into entity_pages (entity_id, campaign_id, body) values (tests.u('ent:cult'), tests.u('campaign'), 'They meet under [[Mira]]''s boat.') $$, 'T95: the hidden cult gets one');
+select lives_ok($$ insert into entity_page_secrets (entity_id, body) values (tests.u('ent:mira'), 'She owes the cult.') $$, 'T95: and Mira a DM-only box');
+select throws_ok($$ insert into pages (campaign_id, title) values (tests.u('campaign'), ' MIRA ') $$, '23505', 'An entity in this campaign is already called "MIRA"', 'T95: a page cannot take an entity''s name');
+select throws_ok($$ insert into entities (campaign_id, type, name) values (tests.u('campaign'), 'lore', 'visible PAGE') $$, '23505', 'A page in this campaign is already called "visible PAGE"', 'T95: nor an entity a page''s title');
+select throws_ok($$ update pages set title = 'Port Vellum' where id = tests.u('page:plans') $$, '23505', null, 'T95: nor a page be renamed into one');
+select throws_ok($$ insert into pages (campaign_id, title) values (tests.u('campaign'), 'the harbour burns') $$, '23505', null, 'T95: page titles are unique, ignoring case');
+select throws_ok($$ insert into pages (campaign_id, kind, title) values (tests.u('campaign'), 'npc', 'An NPC page') $$, '23514', null, 'T95: a page is a note, quest, session or handout');
+select lives_ok($$ update pages set body = 'Only [[Mira]] now.' where id = tests.u('page:plans') $$, 'T95: editing a body');
+select is((select array_agg(target_name) from content_links where source_id = tests.u('page:plans')), array['mira'], 'T95: keeps its links in step');
+select is(append_to_session(tests.u('page:s12'), E'Mira: "Mind the roots."\nShe left.') is not null, true, 'T95: the DM adds a dialogue line to the session log');
+select ok((select body like E'%\n\n> Mira: "Mind the roots."\n> She left.' from pages where id = tests.u('page:s12')), 'T95: as a quoted block at the end');
+select throws_ok($$ select append_to_session(tests.u('page:visible'), 'x') $$, '22023', null, 'T95: only to a session log');
+select ok((select count(*) = 3 from link_targets(tests.u('campaign')) where id in (tests.u('page:hidden'), tests.u('ent:cult'), tests.u('pin:cove'))), 'T95: the DM''s link picker offers hidden things');
+select is((select count(*)::int from link_targets(tests.u('campaign')) where name ilike 'twin rock'), 0, 'T95: but not a pin title two pins share');
+reset role;
+
+select tests.act_as('player');
+select is((select count(*)::int from page_secrets), 0, 'T95: a player reads no page DM box');
+select is((select count(*)::int from entity_page_secrets), 0, 'T95: nor an entity''s');
+select is((select count(*)::int from entity_pages where entity_id in (tests.u('ent:mira'), tests.u('ent:cult'))), 1, 'T95: a player reads the pages of visible entities only');
+select is((select body from pages where id = tests.u('page:s12')) like '%Mind the roots%', true, 'T95: and the shared session log');
+select is((select array_agg(target_name order by target_name) from content_links where source_id = tests.u('page:s12')), array['mira', 'port vellum', 'the old lighthouse'], 'T95: with only the links whose targets they can read');
+select is((select count(*)::int from content_links where target_id = tests.u('ent:mira')), 1, 'T95: Mira''s backlinks leave out the hidden page and the hidden cult');
+select is((select count(*)::int from content_links where target_id = tests.u('page:visible')), 1, 'T95: links from an entity page count as backlinks');
+select is((select count(*)::int from link_targets(tests.u('campaign')) where id in (tests.u('page:hidden'), tests.u('ent:cult'), tests.u('pin:cove'), tests.u('page:plans'))), 0, 'T95: the link picker names nothing hidden');
+select is((select count(*)::int from link_targets(tests.u('campaign')) where id = tests.u('pin:lighthouse')), 1, 'T95: but does name a revealed pin');
+select throws_ok($$ insert into page_secrets (page_id, body) values (tests.u('page:visible'), 'x') $$, '42501', null, 'T95: a player cannot write a DM box');
+select throws_ok($$ insert into entity_pages (entity_id, campaign_id, body) values (tests.u('ent:port'), tests.u('campaign'), 'x') $$, '42501', null, 'T95: nor an entity page');
+select is_empty($$ update entity_pages set body = 'Hacked' where entity_id = tests.u('ent:mira') returning entity_id $$, 'T95: nor change one');
+select throws_ok($$ insert into content_links (campaign_id, source_kind, source_id, target_name) values (tests.u('campaign'), 'page', tests.u('page:visible'), 'x') $$, '42501', null, 'T95: nor write a link');
+select throws_ok($$ select append_to_session(tests.u('page:s12'), 'I win') $$, '42501', null, 'T95: nor add to a session log');
+select throws_ok($$ select refresh_links(tests.u('campaign'), 'page', tests.u('page:s12'), '') $$, '42501', null, 'T95: nor call the link writer');
+reset role;
+
+select tests.act_as('outsider');
+select is((select count(*)::int from link_targets(tests.u('campaign'))), 0, 'T95: someone outside the campaign gets no names');
+select is((select count(*)::int from content_links), 0, 'T95: nor links');
+select is((select count(*)::int from entity_pages), 0, 'T95: nor entity pages');
+reset role;
+
+select tests.act_as('dm');
+select lives_ok($$ delete from pins where id = tests.u('pin:lighthouse') $$, 'T95: the DM deletes the lighthouse pin');
+select is((select target_id from content_links where source_id = tests.u('page:s12') and target_name = 'the old lighthouse'), null, 'T95: and its link breaks');
+select lives_ok($$ delete from pages where id = tests.u('page:plans') $$, 'T95: deleting a page');
+select is((select count(*)::int from content_links where source_id = tests.u('page:plans')), 0, 'T95: takes its links with it');
+reset role;
 
 select * from finish();
 rollback;

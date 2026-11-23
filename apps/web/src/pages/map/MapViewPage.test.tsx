@@ -333,12 +333,12 @@ const wraithwood = region({
 const sessionOf = (id: string) =>
   ({ user: { id, email: 'someone@example.test' } }) as NonNullable<AuthState['session']>;
 
-function renderMap(mapId = 'm1') {
+function renderMap(mapId = 'm1', search = '') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <AuthContext.Provider value={{ session: sessionOf(me), loading: false, signOut: async () => {} }}>
-        <MemoryRouter initialEntries={[`/campaigns/c1/maps/${mapId}`]}>
+        <MemoryRouter initialEntries={[`/campaigns/c1/maps/${mapId}${search}`]}>
           <DmModeIndicator />
           <Routes>
             <Route path="/campaigns/:campaignId/maps/:mapId" element={<MapViewPage />} />
@@ -376,6 +376,12 @@ describe('map view as a player (acceptance 2)', () => {
     expect(within(panel).queryByRole('button', { name: /Save pin/ })).not.toBeInTheDocument();
     expect(within(panel).queryByText(/DM notes/)).not.toBeInTheDocument();
     expect(notesApi.getPinNotes).not.toHaveBeenCalled();
+  });
+
+  it('a [[link]] to a pin (?pin=) opens the map with that pin selected (P4-7)', async () => {
+    signInAs('player');
+    renderMap('m1', '?pin=p1');
+    expect(await screen.findByRole('complementary', { name: 'Pin: The Drowned Rat' })).toBeInTheDocument();
   });
 
   it('has no DM tools, no DM switch and no DM badge', async () => {

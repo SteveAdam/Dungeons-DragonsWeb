@@ -1,0 +1,16 @@
+/* P4-7: the "Add to session log" button and what it says after. */
+.add {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.status:empty {
+  display: none;
+}
+
+.status {
+  font-size: 0.85rem;
+  font-style: italic;
+}

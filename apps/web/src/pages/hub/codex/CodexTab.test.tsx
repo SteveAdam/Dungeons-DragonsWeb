@@ -5,11 +5,21 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entity, EntityFolder, EntityLink } from '../../../data/entities';
 import * as api from '../../../data/entities';
+import * as pagesApi from '../../../data/pages';
 import { CodexTab } from './CodexTab';
 
 vi.mock('../../../data/dialogue', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../data/dialogue')>()),
   listLog: vi.fn(async () => []),
+}));
+vi.mock('../../../data/pages', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../data/pages')>()),
+  getEntityPage: vi.fn(async () => ({ body: '', updatedAt: null })),
+  getEntityPageSecret: vi.fn(async () => ''),
+  saveEntityPage: vi.fn(),
+  saveEntityPageSecret: vi.fn(),
+  listLinkTargets: vi.fn(async () => []),
+  listBacklinks: vi.fn(async () => []),
 }));
 vi.mock('../../../data/entities', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../data/entities')>()),
@@ -61,7 +71,7 @@ const secret: EntityLink = {
   hidden: true,
 };
 
-function show(dmMode: boolean) {
+function show(dmMode: boolean, at = '/campaigns/c1/entities') {
   vi.mocked(api.listEntities).mockImplementation(async (_c, { includeHidden }) =>
     includeHidden ? [mira, port, cult] : [mira, port],
   );
@@ -72,7 +82,7 @@ function show(dmMode: boolean) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[at]}>
         <CodexTab campaignId="c1" dmMode={dmMode} />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -247,5 +257,55 @@ describe('NPCs in the codex (P4-6)', () => {
     const heard = await screen.findByRole('region', { name: 'What Mira said to you' });
     expect(within(heard).getByText(/The tide turns at dusk/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Talk as Mira' })).not.toBeInTheDocument();
+  });
+});
+
+describe('entity pages (P4-7, ENT-6)', () => {
+  beforeEach(() => {
+    vi.mocked(pagesApi.getEntityPage).mockResolvedValue({
+      body: 'Harbour pilot. Lives in [[Port Vellum]]; fears [[The Drowned Cult]].',
+      updatedAt: 't1',
+    });
+    vi.mocked(pagesApi.getEntityPageSecret).mockResolvedValue('She owes the cult.');
+    vi.mocked(pagesApi.listLinkTargets).mockResolvedValue([
+      { name: 'Port Vellum', kind: 'entity', id: 'port', subtype: 'location', mapId: null },
+      { name: 'The harbour burns', kind: 'page', id: 's12', subtype: 'session', mapId: null },
+    ]);
+    vi.mocked(pagesApi.listBacklinks).mockResolvedValue([
+      { sourceKind: 'page', sourceId: 's12', targetName: 'mira', targetKind: 'entity', targetId: 'mira' },
+    ]);
+  });
+
+  it('a [[link]] or backlink lands on the entity (?entity=), with its page and what links to it', async () => {
+    show(false, '/campaigns/c1/entities?entity=mira');
+    const about = await screen.findByRole('region', { name: 'About Mira' });
+    expect(await within(about).findByRole('link', { name: 'Port Vellum' })).toHaveAttribute(
+      'href',
+      '/campaigns/c1/entities?entity=port',
+    );
+    // a player cannot tell a hidden entity from a missing one: plain text
+    expect(about).toHaveTextContent('fears The Drowned Cult.');
+    expect(within(about).getByRole('list', { name: 'Linked from' })).toHaveTextContent('The harbour burns');
+    expect(within(about).queryByRole('complementary', { name: 'DM only' })).not.toBeInTheDocument();
+    expect(pagesApi.getEntityPageSecret).not.toHaveBeenCalled();
+  });
+
+  it('the DM sees the DM box and writes the page, saved after a pause against its version', async () => {
+    const user = userEvent.setup();
+    vi.mocked(pagesApi.saveEntityPage).mockResolvedValue({ body: 'x', updatedAt: 't2' });
+    show(true, '/campaigns/c1/entities?entity=mira');
+    const about = await screen.findByRole('region', { name: 'About Mira' });
+    expect(await within(about).findByRole('complementary', { name: 'DM only' })).toHaveTextContent(
+      'She owes the cult.',
+    );
+    await user.click(within(about).getByRole('button', { name: 'Write about Mira' }));
+    await user.type(within(about).getByLabelText('About Mira'), ' Owes money.');
+    await waitFor(() => expect(pagesApi.saveEntityPage).toHaveBeenCalled(), { timeout: 4000 });
+    expect(pagesApi.saveEntityPage).toHaveBeenCalledWith(
+      'mira',
+      'c1',
+      'Harbour pilot. Lives in [[Port Vellum]]; fears [[The Drowned Cult]]. Owes money.',
+      't1',
+    );
   });
 });

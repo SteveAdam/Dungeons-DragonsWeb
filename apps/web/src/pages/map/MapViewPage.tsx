@@ -16,7 +16,7 @@ import {
   Thermometer,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { Button, Cell, ICON_PROPS, iconClasses, IconLink, PageGrid, Tag, Toggle } from '../../components/ui';
 import { friendlyMessage, toDataError } from '../../data/errors';
@@ -244,6 +244,19 @@ function MapView() {
     [subMaps.data],
   );
   const selectPin = (id: string) => setSelection({ kind: 'pin', id });
+
+  // P4-7: a [[link]] to a pin opens the map at ?pin=…: once the pins are in, select it and fly there (once per link)
+  const [searchParams] = useSearchParams();
+  const linkedPin = searchParams.get('pin');
+  const landedOn = useRef<string | null>(null);
+  useEffect(() => {
+    if (!linkedPin || landedOn.current === linkedPin) return;
+    const pin = pins.data?.find(p => p.id === linkedPin);
+    if (!pin) return;
+    landedOn.current = linkedPin;
+    setSelection({ kind: 'pin', id: pin.id });
+    setFocus({ x: pin.x, y: pin.y, key: Date.now() });
+  }, [linkedPin, pins.data]);
   const toggleTool = (which: 'pin' | 'region' | 'spawn' | 'measure' | 'weather' | 'ping') =>
     setTool(t => (t === which ? null : which));
 

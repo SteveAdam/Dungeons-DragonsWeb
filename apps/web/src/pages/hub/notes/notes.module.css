@@ -1,0 +1,431 @@
+/* P4-7: the notes spread, an open book: the list on the left page, the reader or editor on the right, a fold between.
+   Ink on paper throughout; the DM box is wax-red dashed, as in the mockup. */
+.notes {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.book {
+  display: grid;
+  grid-template-columns: minmax(15rem, 4fr) minmax(0, 8fr);
+  min-height: 28rem;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  box-shadow: var(--paper-drop);
+}
+
+@media (max-width: 760px) {
+  .book {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .left {
+    border-right: 0;
+    border-bottom: 2px solid var(--gold-dark);
+  }
+}
+
+.left,
+.right {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 1.1rem 1.2rem;
+  color: var(--ink);
+}
+
+/* the fold */
+.left {
+  border-right: 2px solid var(--gold-dark);
+  box-shadow: inset -0.6rem 0 0.8rem -0.7rem var(--ink-wash-strong);
+}
+
+.leftHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.leftTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.newForm {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.field label,
+.fieldLabel {
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.grow {
+  flex: 1 1 12rem;
+}
+
+.select {
+  min-height: 2.25rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--ink-faded);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+}
+
+.tagFilter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tagFilter legend {
+  margin-bottom: 0.2rem;
+  font-family: var(--font-ui);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+}
+
+.tagChip {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.tagChip[aria-pressed='true'] {
+  outline: 2px solid var(--wax-red);
+  outline-offset: 1px;
+  background: var(--ink-wash-strong);
+  font-weight: 700;
+}
+
+/* the DM's folders */
+.folders {
+  margin: 0;
+  padding: 0 0 0.6rem;
+  border-bottom: 1px solid var(--rule);
+  list-style: none;
+}
+
+.folders ul {
+  margin: 0;
+  padding-left: 1rem;
+  list-style: none;
+}
+
+.folderButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.3rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folderButton[aria-pressed='true'] {
+  background: var(--ink-wash-strong);
+  font-weight: 700;
+}
+
+/* the list of pages */
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: 0.1rem;
+  width: 100%;
+  padding: 0.55rem 0.5rem;
+  border: 0;
+  border-bottom: 1px dotted var(--rule);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:hover,
+.item:focus-visible {
+  background: var(--ink-wash);
+}
+
+.item[aria-current='page'] {
+  background: var(--paper-aged);
+  box-shadow: inset 3px 0 0 var(--wax-red);
+}
+
+.itemTitle {
+  font-family: var(--font-body);
+  font-size: 1.05rem;
+}
+
+.itemMeta {
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  font-style: italic;
+}
+
+/* ink on aged paper is fine; faded ink never sits on it, so the selected item's meta stays full ink */
+.dmOnly {
+  color: var(--wax-red);
+}
+
+/* the reader */
+.kicker {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.readerHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.pageTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.meta {
+  margin: 0.2rem 0 0;
+  font-style: italic;
+}
+
+/* the visibility seal: a round wax button with the state in words beneath */
+.seal {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  flex: none;
+}
+
+.sealButton {
+  display: grid;
+  place-items: center;
+  width: 2.9rem;
+  height: 2.9rem;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper-aged);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.sealButton[aria-pressed='true'] {
+  border-color: var(--verdigris-dark);
+  background: var(--verdigris);
+  color: var(--paper);
+}
+
+.sealButton:focus-visible {
+  outline: 2px solid var(--wax-red);
+  outline-offset: 3px;
+}
+
+.sealWords {
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+.dmBox {
+  position: relative;
+  margin-top: 0.4rem;
+  padding: 1rem 0.9rem 0.7rem;
+  border: 1px dashed var(--wax-red);
+  background: var(--ink-wash);
+}
+
+.dmBadge {
+  position: absolute;
+  top: -0.7rem;
+  left: 0.6rem;
+  padding: 0.05rem 0.4rem;
+  background: var(--wax-red);
+  color: var(--paper);
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dmText {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+}
+
+.footer h4,
+.subTitle {
+  margin: 0 0 0.25rem;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  font-style: italic;
+  font-weight: 400;
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inline a {
+  color: var(--ink);
+  text-decoration-color: var(--gold-dark);
+  text-decoration-thickness: 2px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* the editor */
+.editor {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.writeAndPreview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@media (max-width: 1100px) {
+  .writeAndPreview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.preview {
+  min-width: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--rule);
+}
+
+.status {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+}
+
+.conflict,
+.problem {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--wax-red);
+}
+
+.attendees {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.attendees legend {
+  margin-bottom: 0.2rem;
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+}
+
+.hint {
+  margin: 0;
+  font-style: italic;
+}
+
+/* the timeline */
+.timeline {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.timelineRow {
+  display: grid;
+  grid-template-columns: minmax(8rem, auto) minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px dotted var(--rule);
+}
+
+.timelineDay {
+  font-style: italic;
+}
+
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--gold-dark);
+  text-decoration-thickness: 2px;
+  cursor: pointer;
+}

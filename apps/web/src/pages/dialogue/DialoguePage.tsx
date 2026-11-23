@@ -10,6 +10,7 @@ import { checkName, DISPOSITION_WORDS } from '../../components/dialogue/checkWor
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { LoadingRunes } from '../../components/LoadingRunes';
 import { Button, Cell, ICON_PROPS, iconClasses, IconLink, PageGrid, Paper } from '../../components/ui';
+import { AddToSessionLog } from '../../components/notes/AddToSessionLog';
 import {
   DISPOSITIONS,
   LINE_MAX,
@@ -293,7 +294,12 @@ function DialogueTool({ campaignId, npcId }: { campaignId: string; npcId: string
                   {`“${e.text}”`}{' '}
                   <span
                     className={styles.when}
-                  >{`to ${e.groupIds.map(groupName).join(', ')} · ${time(e.saidAt)}`}</span>
+                  >{`to ${e.groupIds.map(groupName).join(', ')} · ${time(e.saidAt)}`}</span>{' '}
+                  <AddToSessionLog
+                    campaignId={campaignId}
+                    text={`${npc.name}: “${e.text}”`}
+                    what={`${npc.name}’s line “${e.text.length > 40 ? `${e.text.slice(0, 40)}…` : e.text}”`}
+                  />
                 </li>
               ))}
             </ul>

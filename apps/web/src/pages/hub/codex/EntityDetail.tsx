@@ -14,6 +14,7 @@ import {
 } from '../../../hooks/useEntities';
 import { flattenTree, folderTree, linksOf } from '../../../lib/entityTree';
 import styles from './codex.module.css';
+import { EntityPage } from './EntityPage';
 import { HeardFrom } from './HeardFrom';
 
 interface Props {
@@ -55,6 +56,7 @@ export function EntityDetail({ campaignId, entity, entities, links, canEdit, fol
         </div>
       )}
       {entity.type === 'npc' && <HeardFrom campaignId={campaignId} npcId={entity.id} npcName={entity.name} />}
+      <EntityPage key={`page:${entity.id}`} campaignId={campaignId} entity={entity} canEdit={canEdit} />
 
       <section aria-labelledby={`${id}-rel`} className={styles.relationships}>
         <h4 id={`${id}-rel`} className={styles.subTitle}>

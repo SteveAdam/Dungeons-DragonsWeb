@@ -28,7 +28,7 @@ import { calendarClock } from '../lib/gameClock';
 import { useShowDmIndicator } from '../state/dmIndicator';
 import styles from './CampaignHubPage.module.css';
 import { CalendarTab } from './hub/calendar/CalendarTab';
-import { NotesTab } from './hub/calendar/NotesTab';
+import { NotesTab } from './hub/notes/NotesTab';
 import { CharactersTab } from './hub/CharactersTab';
 import { CodexTab } from './hub/codex/CodexTab';
 import { HandoutsTab } from './hub/handouts/HandoutsTab';
