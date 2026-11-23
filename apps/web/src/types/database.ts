@@ -831,6 +831,7 @@ export type Database = {
           id: string;
           name: string;
           sort_order: number;
+          tags: string[];
           type: Database['public']['Enums']['entity_type'];
           updated_at: string;
           visible_to_players: boolean;
@@ -843,6 +844,7 @@ export type Database = {
           id?: string;
           name: string;
           sort_order?: number;
+          tags?: string[];
           type: Database['public']['Enums']['entity_type'];
           updated_at?: string;
           visible_to_players?: boolean;
@@ -854,6 +856,7 @@ export type Database = {
           id?: string;
           name?: string;
           sort_order?: number;
+          tags?: string[];
           type?: Database['public']['Enums']['entity_type'];
           updated_at?: string;
           visible_to_players?: boolean;
@@ -1165,6 +1168,49 @@ export type Database = {
             columns: ['campaign_id'];
             isOneToOne: false;
             referencedRelation: 'campaigns';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      graph_positions: {
+        Row: {
+          campaign_id: string;
+          entity_id: string;
+          pinned: boolean;
+          updated_at: string;
+          x: number;
+          y: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          campaign_id: string;
+          entity_id: string;
+          pinned?: boolean;
+          updated_at?: string;
+          x: number;
+          y: number;
+        };
+        Update: {
+          campaign_id?: string;
+          entity_id?: string;
+          pinned?: boolean;
+          updated_at?: string;
+          x?: number;
+          y?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'graph_positions_campaign_id_fkey';
+            columns: ['campaign_id'];
+            isOneToOne: false;
+            referencedRelation: 'campaigns';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'graph_positions_entity_id_fkey';
+            columns: ['entity_id'];
+            isOneToOne: true;
+            referencedRelation: 'entities';
             referencedColumns: ['id'];
           },
         ];
@@ -3279,6 +3325,7 @@ export type Database = {
           id: string;
           name: string;
           sort_order: number;
+          tags: string[];
           type: Database['public']['Enums']['entity_type'];
           updated_at: string;
           visible_to_players: boolean;
@@ -3504,6 +3551,7 @@ export type Database = {
           id: string;
           name: string;
           sort_order: number;
+          tags: string[];
           type: Database['public']['Enums']['entity_type'];
           updated_at: string;
           visible_to_players: boolean;
@@ -3638,6 +3686,7 @@ export type Database = {
           id: string;
           name: string;
           sort_order: number;
+          tags: string[];
           type: Database['public']['Enums']['entity_type'];
           updated_at: string;
           visible_to_players: boolean;
@@ -3673,6 +3722,7 @@ export type Database = {
       resolve_link: { Args: { p_campaign: string; p_name: string }; Returns: Record<string, unknown> };
       resume_table: { Args: { p_campaign: string }; Returns: undefined };
       reveal_content: { Args: { p_content: string; p_group: string; p_state: string }; Returns: undefined };
+      reveal_in_web: { Args: { p_id: string; p_kind: string }; Returns: boolean };
       reveal_link: {
         Args: { p_hidden?: boolean; p_link: string };
         Returns: {
@@ -3874,6 +3924,7 @@ export type Database = {
           id: string;
           name: string;
           sort_order: number;
+          tags: string[];
           type: Database['public']['Enums']['entity_type'];
           updated_at: string;
           visible_to_players: boolean;

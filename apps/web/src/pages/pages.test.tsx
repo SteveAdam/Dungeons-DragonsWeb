@@ -315,13 +315,16 @@ describe('campaign hub as a DM', () => {
 });
 
 describe('hub navigation and errors', () => {
-  it('Web says it is coming soon', async () => {
+  it('Web points to the relationship web (P4-8)', async () => {
     signInAs('player');
     const user = userEvent.setup();
     renderAt('/campaigns/c1');
     await screen.findByRole('heading', { name: 'The Sunken Crown' });
     await user.click(screen.getByRole('tab', { name: 'Web' }));
-    expect(await screen.findByText('The Web section is still being built.')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open the relationship web' })).toHaveAttribute(
+      'href',
+      '/campaigns/c1/graph',
+    );
   });
 
   it('the Handouts tab is the DM’s: a player is sent back to Maps', async () => {

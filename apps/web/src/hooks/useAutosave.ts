@@ -38,7 +38,16 @@ export function useAutosave<T>(
   const saveRef = useRef(save);
   const equalRef = useRef(equal);
   const inFlight = useRef<Promise<boolean> | null>(null);
-  const [status, setStatus] = useState<AutosaveStatus>('saved');
+  const [status, setStatusState] = useState<AutosaveStatus>('saved');
+  // The status is set only when it changes. Setting it on every keystroke (even to the same value) schedules an
+  // update from an effect per keystroke; a fast burst of typing then passes React's limit of nested updates, and
+  // React drops one, which is a lost character (seen in CI, P4-7).
+  const current = useRef<AutosaveStatus>('saved');
+  const setStatus = useCallback((next: AutosaveStatus) => {
+    if (current.current === next) return;
+    current.current = next;
+    setStatusState(next);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<PageConflict['current'] | null>(null);
   const blocked = useRef(false);
@@ -81,15 +90,15 @@ export function useAutosave<T>(
     const ok = await attempt;
     inFlight.current = null;
     return ok;
-  }, []);
+  }, [setStatus]);
 
   useEffect(() => {
     if (!enabled || blocked.current) return;
     if (equal(value, lastSaved.current)) {
-      setStatus(s => (s === 'unsaved' ? 'saved' : s));
+      if (current.current === 'unsaved') setStatus('saved');
       return;
     }
-    setStatus(s => (s === 'saving' ? s : 'unsaved'));
+    if (current.current !== 'saving') setStatus('unsaved');
     const timer = setTimeout(() => void run(), delay);
     return () => clearTimeout(timer);
     // `equal` is read through a ref inside run; here it only compares
@@ -114,7 +123,7 @@ export function useAutosave<T>(
         setStatus('saved');
       }
     },
-    [run],
+    [run, setStatus],
   );
 
   return { status, error, conflict, flush: run, resolve };

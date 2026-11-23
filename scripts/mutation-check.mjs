@@ -1264,6 +1264,32 @@ create policy "read readable links" on content_links for select to authenticated
     sql: `grant execute on function refresh_links(uuid, text, uuid, text) to authenticated;`,
     fails: ['T95'],
   },
+  {
+    name: 'players read positions of hidden entities (P4-8)',
+    why: 'a hidden entity’s id (and that it exists) would reach players through the web’s layout',
+    sql: `drop policy "read visible positions" on graph_positions;
+create policy "read visible positions" on graph_positions for select to authenticated using (is_member(campaign_id));`,
+    fails: ['T96'],
+  },
+  {
+    name: 'players move nodes (P4-8)',
+    why: 'a player could rearrange everyone’s web',
+    sql: `drop policy "dm writes positions" on graph_positions;
+create policy "dm writes positions" on graph_positions for all to authenticated using (is_member(entity_campaign(entity_id))) with check (is_member(entity_campaign(entity_id)));`,
+    fails: ['T96'],
+  },
+  {
+    name: 'players reveal (P4-8)',
+    why: 'a player could reveal a hidden entity or relationship',
+    sql: `create or replace function reveal_in_web(p_kind text, p_id uuid) returns boolean language plpgsql volatile security definer set search_path = public as $$ begin if p_kind = 'entity' then update entities set visible_to_players = true where id = p_id; elsif p_kind = 'link' then update entity_links set hidden = false where id = p_id; else raise exception 'x' using errcode = '22023'; end if; return found; end $$;`,
+    fails: ['T96'],
+  },
+  {
+    name: 'a reveal is not announced (P4-8)',
+    why: 'connected players would not see a revealed relationship appear',
+    sql: `create or replace function reveal_in_web(p_kind text, p_id uuid) returns boolean language plpgsql volatile security definer set search_path = public as $$ declare c uuid; begin if p_kind = 'entity' then c := entity_campaign(p_id); elsif p_kind = 'link' then c := (select campaign_id from entity_links where id = p_id); else raise exception 'x' using errcode = '22023'; end if; if c is null or not is_dm(c) then raise exception 'x' using errcode = '42501'; end if; if p_kind = 'entity' then update entities set visible_to_players = true where id = p_id and not visible_to_players; else update entity_links set hidden = false where id = p_id and hidden; end if; return found; end $$;`,
+    fails: ['T96'],
+  },
 ];
 
 const dbContainerRunning = () =>

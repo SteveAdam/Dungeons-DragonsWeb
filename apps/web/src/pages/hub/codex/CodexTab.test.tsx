@@ -37,6 +37,7 @@ vi.mock('../../../data/entities', async importOriginal => ({
   renameEntity: vi.fn(),
   deleteEntity: vi.fn(),
   setEntityVisibility: vi.fn(),
+  setEntityTags: vi.fn(),
   removeLink: vi.fn(),
 }));
 
@@ -48,6 +49,7 @@ const entity = (id: string, name: string, type: Entity['type'], over: Partial<En
   folderId: null,
   visibleToPlayers: true,
   sortOrder: 0,
+  tags: [],
   ...over,
 });
 const mira = entity('mira', 'Mira', 'npc', { folderId: 'coast' });
@@ -307,5 +309,17 @@ describe('entity pages (P4-7, ENT-6)', () => {
       'Harbour pilot. Lives in [[Port Vellum]]; fears [[The Drowned Cult]]. Owes money.',
       't1',
     );
+  });
+});
+
+describe('tags (P4-8)', () => {
+  it('the DM tags an entity, for filtering the web', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.setEntityTags).mockResolvedValue({ ...mira, tags: ['harbour', 'act 2'] });
+    show(true, '/campaigns/c1/entities?entity=mira');
+    const form = await screen.findByRole('form', { name: 'Tags' });
+    await user.type(within(form).getByLabelText('Tags'), 'Harbour, act 2');
+    await user.click(within(form).getByRole('button', { name: 'Save tags' }));
+    expect(api.setEntityTags).toHaveBeenCalledWith('mira', ['Harbour', ' act 2']);
   });
 });

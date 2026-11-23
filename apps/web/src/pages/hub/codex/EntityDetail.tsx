@@ -9,6 +9,7 @@ import {
   useMoveEntity,
   useRemoveLink,
   useRenameEntity,
+  useSetEntityTags,
   useSetEntityVisibility,
   useSetLinkHidden,
 } from '../../../hooks/useEntities';
@@ -96,9 +97,11 @@ function DmTools({
   const move = useMoveEntity(campaignId);
   const visibility = useSetEntityVisibility(campaignId);
   const remove = useDeleteEntity(campaignId);
+  const setTags = useSetEntityTags(campaignId);
   const [name, setName] = useState<string | null>(null);
+  const [tagText, setTagText] = useState(entity.tags.join(', '));
   const [confirm, setConfirm] = useState(false);
-  const error = rename.error ?? move.error ?? visibility.error ?? remove.error;
+  const error = rename.error ?? move.error ?? visibility.error ?? remove.error ?? setTags.error;
   const options = flattenTree(folderTree(folders));
 
   function onRename(e: FormEvent) {
@@ -128,6 +131,26 @@ function DmTools({
           </Button>
         </form>
       )}
+
+      <form
+        className={styles.inlineForm}
+        aria-label="Tags"
+        onSubmit={e => {
+          e.preventDefault();
+          setTags.mutate({ id: entity.id, tags: tagText.split(',') });
+        }}
+      >
+        <label htmlFor={`${id}-tags`}>Tags</label>
+        <Input
+          id={`${id}-tags`}
+          value={tagText}
+          placeholder="harbour, act 2"
+          onChange={e => setTagText(e.target.value)}
+        />
+        <Button type="submit" variant="ghost" disabled={setTags.isPending}>
+          Save tags
+        </Button>
+      </form>
 
       <Toggle
         checked={entity.visibleToPlayers}

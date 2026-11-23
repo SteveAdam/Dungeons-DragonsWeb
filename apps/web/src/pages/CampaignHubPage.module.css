@@ -141,3 +141,14 @@
     padding: 1.5rem 1.25rem;
   }
 }
+
+/* P4-8: the Web tab points to the relationship web, which has a page of its own */
+.webTab {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+}
+
+.webTab p {
+  margin: 0;
+}

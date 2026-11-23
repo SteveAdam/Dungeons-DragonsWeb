@@ -92,6 +92,7 @@ describe('filterEntities', () => {
     folderId: null,
     visibleToPlayers: true,
     sortOrder: 0,
+    tags: [],
   });
   it('searches by name and filters by type, in name order', () => {
     const list = [e('Port Vellum', 'location'), e('Mira', 'npc'), e('Mirror Lake', 'location')];

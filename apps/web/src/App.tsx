@@ -16,6 +16,7 @@ const SrdDevPage = import.meta.env.DEV ? lazy(() => import('./pages/dev/SrdDevPa
 const ClassesDevPage = import.meta.env.DEV ? lazy(() => import('./pages/dev/ClassesDevPage')) : null;
 const MonstersDevPage = import.meta.env.DEV ? lazy(() => import('./pages/dev/MonstersDevPage')) : null;
 const RealtimeDevPage = import.meta.env.DEV ? lazy(() => import('./pages/dev/RealtimeDevPage')) : null;
+const WebBenchPage = import.meta.env.DEV ? lazy(() => import('./pages/dev/WebBenchPage')) : null;
 // The map view brings Leaflet; load it only when a map is opened.
 const MapViewPage = lazy(() => import('./pages/map/MapViewPage').then(m => ({ default: m.MapViewPage })));
 const CharacterSheetPage = lazy(() =>
@@ -25,6 +26,7 @@ const CreateCharacterPage = lazy(() => import('./pages/characters/create/CreateC
 const LevelUpPage = lazy(() => import('./pages/characters/levelup/LevelUpPage'));
 const LibraryPage = lazy(() => import('./pages/library/LibraryPage'));
 const DialoguePage = lazy(() => import('./pages/dialogue/DialoguePage'));
+const GraphPage = lazy(() => import('./pages/graph/GraphPage'));
 
 export function App() {
   return (
@@ -47,6 +49,16 @@ export function App() {
             <ProtectedRoute>
               <Suspense fallback={<LoadingRunes>Finding the NPC…</LoadingRunes>}>
                 <DialoguePage />
+              </Suspense>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/campaigns/:campaignId/graph"
+          element={
+            <ProtectedRoute>
+              <Suspense fallback={<LoadingRunes>Unrolling the web…</LoadingRunes>}>
+                <GraphPage />
               </Suspense>
             </ProtectedRoute>
           }
@@ -115,6 +127,16 @@ export function App() {
             element={
               <Suspense fallback={null}>
                 <ThemePage />
+              </Suspense>
+            }
+          />
+        )}
+        {WebBenchPage && (
+          <Route
+            path="/dev/web"
+            element={
+              <Suspense fallback={null}>
+                <WebBenchPage />
               </Suspense>
             }
           />

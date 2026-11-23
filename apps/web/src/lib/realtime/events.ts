@@ -7,7 +7,10 @@ const coord = z.number().finite();
 const shortText = z.string().min(1).max(500);
 
 const payloads = {
-  reveal: z.object({ kind: z.enum(['pin', 'region', 'map', 'entity', 'page']), id, mapId: id.optional() }).strict(),
+  // P4-8 adds 'link': a relationship in the web, revealed by reveal_in_web
+  reveal: z
+    .object({ kind: z.enum(['pin', 'region', 'map', 'entity', 'page', 'link']), id, mapId: id.optional() })
+    .strict(),
   ping: z.object({ mapId: id, x: coord, y: coord, colour: z.string().max(32), name: z.string().max(120) }).strict(),
   // P4-6: an NPC's line, sent by say_line to each player of the groups that hear it. A check option carries the request
   // it became; its DC is missing when the DM hid the odds.

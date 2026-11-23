@@ -13,6 +13,7 @@ import {
   removeLink,
   renameEntity,
   renameFolder,
+  setEntityTags,
   setEntityVisibility,
   setLinkHidden,
   type Entity,
@@ -79,6 +80,9 @@ export function useMoveEntity(campaignId: string) {
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.registry(campaignId) }),
   });
 }
+
+export const useSetEntityTags = (campaignId: string) =>
+  useRegistryMutation(campaignId, ({ id, tags }: { id: string; tags: string[] }) => setEntityTags(id, tags));
 
 export const useSetEntityVisibility = (campaignId: string) =>
   useRegistryMutation(campaignId, ({ id, visible }: { id: string; visible: boolean }) =>

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { supabase } from '../lib/supabase';
 import { fakeQuery } from '../test/fakeQuery';
-import { addLink, createEntity, listEntities, listLinks, moveFolder } from './entities';
+import { addLink, createEntity, listEntities, listLinks, moveFolder, setEntityTags } from './entities';
 
 vi.mock('../lib/supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }));
 
@@ -27,7 +27,16 @@ describe('reads', () => {
   it('asks for hidden entities and links only when told to', async () => {
     const dm = from({ data: [row], error: null });
     expect(await listEntities('c1', { includeHidden: true })).toEqual([
-      { id: 'e1', campaignId: 'c1', type: 'npc', name: 'Mira', folderId: null, visibleToPlayers: false, sortOrder: 0 },
+      {
+        id: 'e1',
+        campaignId: 'c1',
+        type: 'npc',
+        name: 'Mira',
+        folderId: null,
+        visibleToPlayers: false,
+        sortOrder: 0,
+        tags: [],
+      },
     ]);
     expect(dm.eq).not.toHaveBeenCalledWith('visible_to_players', true);
     const player = from({ data: [], error: null });
@@ -88,6 +97,36 @@ describe('writes go through the DM-only functions', () => {
     await expect(moveFolder('f1', 'f2')).rejects.toMatchObject({
       kind: 'validation',
       message: 'A folder cannot go inside itself or one of its own subfolders.',
+    });
+  });
+});
+
+describe('tags and name clashes (P4-7, P4-8)', () => {
+  it('tags are trimmed, lower-cased and unique', async () => {
+    const q = from({ data: { ...row, tags: ['harbour', 'act 2'] }, error: null });
+    expect((await setEntityTags('e1', [' Harbour', 'act 2', 'harbour', ''])).tags).toEqual(['harbour', 'act 2']);
+    expect(q.update).toHaveBeenCalledWith({ tags: ['harbour', 'act 2'] });
+  });
+
+  it('refuses too many tags before asking the server', async () => {
+    await expect(
+      setEntityTags(
+        'e1',
+        Array.from({ length: 21 }, (_, i) => `t${i}`),
+      ),
+    ).rejects.toMatchObject({
+      kind: 'validation',
+    });
+  });
+
+  it('a name a page already has says so', async () => {
+    vi.mocked(supabase.rpc).mockResolvedValue({
+      data: null,
+      error: { code: '23505', message: 'A page in this campaign is already called "Mira"' },
+    } as never);
+    await expect(createEntity('c1', { type: 'npc', name: 'Mira' })).rejects.toMatchObject({
+      message:
+        'A page in this campaign is already called "Mira". Page titles and entity names must differ, so a [[link]] finds one.',
     });
   });
 });

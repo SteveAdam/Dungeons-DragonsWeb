@@ -82,7 +82,16 @@ function setup() {
   vi.mocked(membersApi.getMyRole).mockResolvedValue('dm');
   vi.mocked(membersApi.listMembers).mockResolvedValue([]);
   vi.mocked(entitiesApi.listEntities).mockResolvedValue([
-    { id: ORSA, campaignId: C, type: 'npc', name: 'Orsa', folderId: null, visibleToPlayers: true, sortOrder: 0 },
+    {
+      id: ORSA,
+      campaignId: C,
+      type: 'npc',
+      name: 'Orsa',
+      folderId: null,
+      visibleToPlayers: true,
+      sortOrder: 0,
+      tags: [],
+    },
   ]);
   vi.mocked(dialogueApi.getNpcProfile).mockResolvedValue({ disposition: 'friendly', locationPinId: null });
   vi.mocked(dialogueApi.listLines).mockResolvedValue([

@@ -97,6 +97,7 @@ beforeEach(() => {
       folderId: null,
       visibleToPlayers: false,
       sortOrder: 0,
+      tags: [],
     },
     {
       id: 'ent-lore',
@@ -106,6 +107,7 @@ beforeEach(() => {
       folderId: null,
       visibleToPlayers: false,
       sortOrder: 1,
+      tags: [],
     },
   ]);
   vi.mocked(campaignsApi.getCampaign).mockResolvedValue({

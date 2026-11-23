@@ -712,6 +712,37 @@ The **Notes** tab is an open book with three ribbons: **Pages** (notes, quests, 
 - **`append_to_session(page, text)`** adds a quoted block to a session log in one step, DM only.
 - **Existing data is kept:** old page kinds (npc, location, item) became notes, and any page whose title clashed got a number added, e.g. "Port Vellum (2)".
 
+## The relationship web (P4-8)
+
+`/campaigns/:id/graph` (the hub's **Web** tab links there) draws the codex as a web, using [Cytoscape](https://js.cytoscape.org) 3.34.4 with the [fcose](https://github.com/iVis-at-Bilkent/cytoscape.js-fcose) layout (`cytoscape-fcose` 2.2.0, types from `@types/cytoscape-fcose` 2.2.5; Cytoscape ships its own types). The graph code loads only when the web is opened.
+
+**What it shows**
+
+- **Each type has its own shape** (an NPC a circle, a location a rounded square, a faction a hexagon, and so on). Colour only adds to the shape, and a legend lists them.
+- **A relationship reads both ways along its edge** ("owns / is owned by"), and its arrow points the way the first label reads.
+- **Players see visible entities only,** and only relationships that are not hidden and join two visible entities. Row level security decides this, so a player's data holds no hidden name. The DM sees everything, with hidden things dashed.
+
+**Using it**
+
+- **Filters:** by type, by folder (the DM), by tag, by a name search, and "neighbours of the selected" to one or two steps. Tags are set in the Codex.
+- **The side panel:** the entity's summary and **Open page**, and its relationships read from its own side. The DM can also tie a new thread (both labels, hidden or not), cut one, and reveal.
+- **Reveal:** revealing a hidden entity or relationship (`reveal_in_web`) shows it to players and announces it on the campaign channel, so connected players see it fade in (no animation with reduced motion).
+- **Positions:** a node the DM drags stays where it was dropped, pinned, and everyone's first layout uses the pinned positions; fcose lays out the rest. **Pin every node where it is** pins the whole web, which then opens without any layout.
+- **Table view:** every relationship as a table (from, relationship, to), keyboard navigable, under the same filters. The canvas has a text description.
+
+**Performance** (500 nodes and 1,000 edges)
+
+Measured at `/dev/web` (a development-only bench page) on this 8-core, 8 GB laptop, with Docker running and under 1 GB free, in the development build:
+
+- **The first layout** (fcose): 3 to 7 s on its own, measured headless in Node.
+- **Opening a web that is all pinned:** about 0.5 s of work, with no layout.
+- **A filter change:** 20 to 120 ms. Hidden nodes keep their places and come back to them, so filtering never reshuffles the web.
+- **Panning and zooming:** a median frame of 16.7 ms (60 fps), 95th percentile 17 to 33 ms. Edges and labels are skipped while the view moves, and labels too small to read are not drawn.
+
+A campaign-sized web (around 60 nodes) lays out in 30 to 150 ms.
+
+**What the database keeps** (migration 0034): `entities.tags`; `graph_positions` (DM writes; players read the positions of visible entities only); `reveal_in_web(kind, id)`, DM only.
+
 ## End-to-end tests (P2-12, P3-9)
 
 `e2e/` is a Playwright test of the whole of Phase 2 with three browser contexts, a DM and two players, against

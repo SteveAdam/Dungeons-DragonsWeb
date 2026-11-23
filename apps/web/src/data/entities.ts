@@ -26,6 +26,8 @@ export interface Entity {
   folderId: string | null;
   visibleToPlayers: boolean;
   sortOrder: number;
+  /** Lower-case tags, for filtering (P4-8). */
+  tags: string[];
 }
 
 export interface EntityFolder {
@@ -58,6 +60,7 @@ const toEntity = (r: EntityRow): Entity => ({
   folderId: r.folder_id,
   visibleToPlayers: r.visible_to_players,
   sortOrder: r.sort_order,
+  tags: r.tags ?? [],
 });
 const toFolder = (r: FolderRow): EntityFolder => ({
   id: r.id,
@@ -84,7 +87,13 @@ function cleanText(value: string, what: string, max: number): string {
 
 /** A unique-name clash reads better than "duplicate key". */
 function nameClash(error: unknown, message: string): never {
-  const e = error as { code?: string };
+  const e = error as { code?: string; message?: string };
+  // a page already has the name (P4-7): the server says so, and that is the clearer message
+  if (e?.code === '23505' && e.message?.startsWith('A page in this campaign'))
+    throw new DataError(
+      'validation',
+      `${e.message}. Page titles and entity names must differ, so a [[link]] finds one.`,
+    );
   if (e?.code === '23505') throw new DataError('validation', message);
   throw toDataError(error);
 }
@@ -268,4 +277,19 @@ export async function setLinkHidden(linkId: string, hidden: boolean): Promise<En
   } catch (e) {
     throw toDataError(e);
   }
+}
+
+/** DM only (P4-8): an entity's tags, trimmed, lower-cased and unique; at most 20 of up to 40 characters. */
+export async function setEntityTags(entityId: string, tags: readonly string[]): Promise<Entity> {
+  const clean = [...new Set(tags.map(t => t.trim().toLowerCase()).filter(Boolean))];
+  if (clean.length > 20 || clean.some(t => t.length > 40))
+    throw new DataError('validation', 'Use at most 20 tags of up to 40 characters.');
+  const { data, error } = await supabase
+    .from('entities')
+    .update({ tags: clean })
+    .eq('id', entityId)
+    .select('*')
+    .single();
+  if (error) throw toDataError(error);
+  return toEntity(data);
 }

@@ -32,7 +32,6 @@ import { NotesTab } from './hub/notes/NotesTab';
 import { CharactersTab } from './hub/CharactersTab';
 import { CodexTab } from './hub/codex/CodexTab';
 import { HandoutsTab } from './hub/handouts/HandoutsTab';
-import { ComingSoonTab } from './hub/ComingSoonTab';
 import { MapsTab } from './hub/MapsTab';
 import { PartyTab } from './hub/party/PartyTab';
 import { PeopleTab } from './hub/PeopleTab';
@@ -243,7 +242,14 @@ export function CampaignHubPage() {
             {activeTab === 'people' && <PeopleTab campaignId={campaignId} canManage={dmMode} />}
             {activeTab === 'notes' && <NotesTab campaignId={campaignId} dmMode={dmMode} />}
             {activeTab === 'calendar' && <CalendarTab campaignId={campaignId} dmMode={dmMode} />}
-            {activeTab === 'web' && <ComingSoonTab name="Web" />}
+            {activeTab === 'web' && (
+              <div className={styles.webTab}>
+                <p>Every NPC, place, faction and secret in the codex, and how they are tied together.</p>
+                <IconLink to={`/campaigns/${campaignId}/graph`} icon={Waypoints}>
+                  Open the relationship web
+                </IconLink>
+              </div>
+            )}
             {activeTab === 'handouts' && <HandoutsTab campaignId={campaignId} />}
           </Paper>
         </Cell>

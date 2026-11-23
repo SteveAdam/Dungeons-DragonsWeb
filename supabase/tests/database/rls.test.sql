@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1009);
+select plan(1033);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2232,6 +2232,47 @@ select lives_ok($$ delete from pins where id = tests.u('pin:lighthouse') $$, 'T9
 select is((select target_id from content_links where source_id = tests.u('page:s12') and target_name = 'the old lighthouse'), null, 'T95: and its link breaks');
 select lives_ok($$ delete from pages where id = tests.u('page:plans') $$, 'T95: deleting a page');
 select is((select count(*)::int from content_links where source_id = tests.u('page:plans')), 0, 'T95: takes its links with it');
+reset role;
+
+-- T96: the relationship web (P4-8). The DM tags entities, pins positions (one for a hidden entity) and reveals a hidden
+-- entity and a hidden relationship, which is announced on the campaign channel. Players read positions of visible
+-- entities only, never write them, and never reveal.
+select tests.act_as('dm');
+insert into entities (id, campaign_id, type, name, visible_to_players) values
+  (tests.u('ent:ghost'), tests.u('campaign'), 'npc', 'The Grey Lady', false),
+  (tests.u('ent:choir'), tests.u('campaign'), 'faction', 'The Drowned Choir', false);
+insert into entity_links (id, campaign_id, a_id, b_id, label_ab, label_ba, hidden) values
+  (tests.u('link:pays'), tests.u('campaign'), tests.u('ent:mira'), tests.u('ent:port'), 'pays', 'is paid by', true);
+select lives_ok($$ update entities set tags = '{harbour,act 2}' where id = tests.u('ent:mira') $$, 'T96: the DM tags an entity');
+select throws_ok($$ update entities set tags = '{""}' where id = tests.u('ent:mira') $$, '23514', null, 'T96: not with an empty tag');
+select lives_ok($$ insert into graph_positions (entity_id, campaign_id, x, y, pinned) values (tests.u('ent:mira'), tests.u('campaign:solo'), 120, -40, true), (tests.u('ent:ghost'), tests.u('campaign'), 300, 80, true) $$, 'T96: the DM pins two nodes, one of them hidden');
+select is((select campaign_id from graph_positions where entity_id = tests.u('ent:mira')), tests.u('campaign'), 'T96: positions are in the entity''s campaign, whatever the insert said');
+select lives_ok($$ update graph_positions set x = 130, pinned = false where entity_id = tests.u('ent:mira') $$, 'T96: and moves or unpins one');
+select throws_ok($$ insert into graph_positions (entity_id, campaign_id, x, y) values (tests.u('ent:port'), tests.u('campaign'), 1e9, 0) $$, '23514', null, 'T96: positions stay on a sane canvas');
+select is(reveal_in_web('link', tests.u('link:pays')), true, 'T96: the DM reveals a hidden relationship');
+select is((select hidden from entity_links where id = tests.u('link:pays')), false, 'T96: it is no longer hidden');
+select is(reveal_in_web('link', tests.u('link:pays')), false, 'T96: revealing it again changes nothing');
+select is(reveal_in_web('entity', tests.u('ent:choir')), true, 'T96: the DM reveals a hidden entity');
+select is((select visible_to_players from entities where id = tests.u('ent:choir')), true, 'T96: players may now see it');
+select throws_ok($$ select reveal_in_web('pin', tests.u('ent:choir')) $$, '22023', null, 'T96: only entities and links are revealed here');
+select throws_ok($$ select reveal_in_web('entity', tests.u('ent:foreign')) $$, '42501', null, 'T96: only in the DM''s own campaigns');
+reset role;
+select is((select count(*)::int from realtime.messages where topic = 'campaign:' || tests.u('campaign') and event = 'reveal' and payload -> 'data' ->> 'id' in (tests.u('link:pays')::text, tests.u('ent:choir')::text)), 2, 'T96: each reveal was announced once on the campaign channel');
+
+select tests.act_as('player');
+select is((select count(*)::int from graph_positions where entity_id = tests.u('ent:mira')), 1, 'T96: a player reads the position of a visible entity');
+select is((select count(*)::int from graph_positions where entity_id = tests.u('ent:ghost')), 0, 'T96: but not of a hidden one');
+select is((select count(*)::int from entities where name = 'The Grey Lady'), 0, 'T96: nor its name');
+select is((select count(*)::int from entities where id = tests.u('ent:choir')), 1, 'T96: the revealed entity is readable');
+select is((select count(*)::int from entity_links where id = tests.u('link:pays')), 1, 'T96: and so is the revealed relationship');
+select is((select tags from entities where id = tests.u('ent:mira')), '{harbour,"act 2"}'::text[], 'T96: tags are read with the entity');
+select throws_ok($$ insert into graph_positions (entity_id, campaign_id, x, y) values (tests.u('ent:port'), tests.u('campaign'), 1, 1) $$, '42501', null, 'T96: a player cannot place a node');
+select is_empty($$ update graph_positions set x = 0 where entity_id = tests.u('ent:mira') returning entity_id $$, 'T96: nor move one');
+select throws_ok($$ select reveal_in_web('entity', tests.u('ent:ghost')) $$, '42501', null, 'T96: nor reveal anything');
+reset role;
+
+select tests.act_as('outsider');
+select is((select count(*)::int from graph_positions), 0, 'T96: someone outside the campaign reads no positions');
 reset role;
 
 select * from finish();
