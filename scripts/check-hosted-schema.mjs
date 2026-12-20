@@ -35,10 +35,9 @@ const types = readFileSync(root + 'apps/web/src/types/database.ts', 'utf8');
 const tablesPart = types.slice(types.indexOf('Tables: {'), types.indexOf('Views: {'));
 // Matches both the CLI's raw output ("name": { ... }) and the committed, Prettier-formatted file (name: { ...; };),
 // with either line ending.
-const tables = [...tablesPart.matchAll(/"?([a-z_0-9]+)"?: \{\s+Row: \{\s+([^}]*?)\s+\};?\s+ComputedFields/g)].map(m => [
-  m[1],
-  [...m[2].matchAll(/^\s*"?([a-z_0-9]+)"?\??:/gm)].map(c => c[1]),
-]);
+const tables = [
+  ...tablesPart.matchAll(/^\s*"?([A-Za-z_0-9]+)"?: \{\s+Row: \{\s+([^}]*?)\s+\};?\s+ComputedFields/gm),
+].map(m => [m[1], [...m[2].matchAll(/^\s*"?([A-Za-z_0-9]+)"?\??:/gm)].map(c => c[1])]);
 if (tables.length === 0) {
   console.error('No tables found in apps/web/src/types/database.ts: run pnpm db:types.');
   process.exit(2);
