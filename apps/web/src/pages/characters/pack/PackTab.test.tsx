@@ -8,6 +8,8 @@ import * as charactersApi from '../../../data/characters';
 import { DataError } from '../../../data/errors';
 import type { Item, Transfer } from '../../../data/items';
 import * as api from '../../../data/items';
+import * as campaignsApi from '../../../data/campaigns';
+import { DEFAULT_SETTINGS } from '../../../lib/campaignSettings';
 import * as partyApi from '../../../data/party';
 import * as handoutsApi from '../../../data/handouts';
 import { AuthContext, type AuthState } from '../../../auth/authContext';
@@ -30,6 +32,10 @@ vi.mock('../../../data/items', async importOriginal => ({
   createItem: vi.fn(),
   updateItemRules: vi.fn(),
   forceMoveItem: vi.fn(),
+}));
+vi.mock('../../../data/campaigns', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../data/campaigns')>()),
+  getCampaign: vi.fn(),
 }));
 vi.mock('../../../data/characters', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../data/characters')>()),
@@ -116,7 +122,18 @@ function show({
   dmMode = false,
   viewer = 'u1',
   effects = [] as ReturnType<typeof hillGiantStrength>[],
+  settings = {} as Partial<typeof DEFAULT_SETTINGS>,
+  readOnly = false,
 } = {}) {
+  vi.mocked(campaignsApi.getCampaign).mockResolvedValue({
+    id: 'c1',
+    name: 'The Sunken Crown',
+    rulesEdition: '2024',
+    nextSessionAt: null,
+    gameSeconds: 0,
+    createdAt: '',
+    settings: { ...DEFAULT_SETTINGS, ...settings },
+  });
   vi.mocked(api.listCharacterItems).mockResolvedValue(carried);
   vi.mocked(api.listItems).mockResolvedValue([...carried, ROPE]);
   vi.mocked(api.listTransfers).mockResolvedValue(transfers);
@@ -139,7 +156,14 @@ function show({
           signOut: async () => {},
         }}
       >
-        <PackTab campaignId="c1" character={brannoc} effects={effects} clock={{ seconds: 0 }} dmMode={dmMode} />
+        <PackTab
+          campaignId="c1"
+          character={brannoc}
+          effects={effects}
+          clock={{ seconds: 0 }}
+          dmMode={dmMode}
+          readOnly={readOnly}
+        />
       </AuthContext.Provider>
     </QueryClientProvider>,
   );
@@ -304,5 +328,28 @@ describe('handouts in the Pack (P4-4)', () => {
     await screen.findByText('Carrying 69 lb');
     expect(screen.queryByRole('heading', { name: /^Handouts/ })).not.toBeInTheDocument();
     expect(handoutsApi.listHandouts).not.toHaveBeenCalled();
+  });
+});
+
+describe('the DM’s item rules (P4-10)', () => {
+  it('with gifting off a player has no Give button, and a DM still has', async () => {
+    const { unmount } = show({ settings: { allowItemGifting: false } });
+    await screen.findByText('Arrows');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Give Arrows' })).not.toBeInTheDocument());
+    unmount();
+    show({ settings: { allowItemGifting: false }, dmMode: true });
+    expect(await screen.findByRole('button', { name: 'Give Arrows' })).toBeInTheDocument();
+  });
+
+  it('with requirements off nothing is locked', async () => {
+    show({ settings: { itemStatRequirements: false } });
+    await screen.findByText('Arrows');
+    await waitFor(() => expect(screen.queryByText(/^Locked:/)).not.toBeInTheDocument());
+  });
+
+  it('a spectator sees the pack with its buttons and switches off', async () => {
+    show({ readOnly: true });
+    expect(await screen.findByRole('button', { name: 'Give Arrows' })).toBeDisabled();
+    for (const control of screen.getAllByRole('switch')) expect(control).toBeDisabled();
   });
 });

@@ -36,8 +36,16 @@ function world(roll: { id: string; dice: number[] } | null = null) {
   const calls: CreateArgs[] = [];
   const deps: CreateDeps = {
     userFromToken: token =>
-      Promise.resolve(token === 'token-player' ? 'player' : token === 'token-outsider' ? 'outsider' : null),
-    roleIn: (_c, user) => Promise.resolve(user === 'player' ? 'player' : null),
+      Promise.resolve(
+        token === 'token-player'
+          ? 'player'
+          : token === 'token-watcher'
+            ? 'watcher'
+            : token === 'token-outsider'
+              ? 'outsider'
+              : null,
+      ),
+    roleIn: (_c, user) => Promise.resolve(user === 'player' ? 'player' : user === 'watcher' ? 'spectator' : null),
     loadSrd: () => Promise.resolve(SRD),
     unusedAbilityRoll: () => Promise.resolve(roll),
     createCharacter: args => {
@@ -171,6 +179,10 @@ Deno.test('who may call it, and payloads of the wrong shape', async () => {
   assert.equal((await call(deps, null, { campaignId: CAMPAIGN, choices: fighter })).status, 401);
   assert.equal((await call(deps, 'token-forged', { campaignId: CAMPAIGN, choices: fighter })).status, 401);
   assert.equal((await call(deps, 'token-outsider', { campaignId: CAMPAIGN, choices: fighter })).status, 403);
+  assert.deepEqual(await call(deps, 'token-watcher', { campaignId: CAMPAIGN, choices: fighter }), {
+    status: 403,
+    body: { error: 'Spectators cannot create characters' },
+  });
   assert.deepEqual(await call(deps, 'token-player', { campaignId: 'nope', choices: fighter }), {
     status: 400,
     body: { error: 'campaignId is missing' },

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { Button, Tag } from '../../components/ui';
 import { friendlyMessage } from '../../data/errors';
+import { ROLE_LABELS } from '../../lib/members';
 import { useMembers, useRemoveMember } from '../../hooks/useMembers';
 import styles from './hub.module.css';
 
@@ -41,9 +42,9 @@ export function PeopleTab({ campaignId, canManage }: Props) {
               </span>
             )}
             <span className={styles.rowName}>{m.displayName}</span>
-            <Tag>{m.role === 'dm' ? 'DM' : 'Player'}</Tag>
+            <Tag>{ROLE_LABELS[m.role]}</Tag>
             {canManage &&
-              m.role === 'player' &&
+              m.role !== 'dm' &&
               (confirming === m.userId ? (
                 <span className={styles.confirm}>
                   <span>{`Remove ${m.displayName}?`}</span>

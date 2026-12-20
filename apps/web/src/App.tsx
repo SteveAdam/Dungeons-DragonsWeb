@@ -26,6 +26,7 @@ const CreateCharacterPage = lazy(() => import('./pages/characters/create/CreateC
 const LevelUpPage = lazy(() => import('./pages/characters/levelup/LevelUpPage'));
 const LibraryPage = lazy(() => import('./pages/library/LibraryPage'));
 const DialoguePage = lazy(() => import('./pages/dialogue/DialoguePage'));
+const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
 const GraphPage = lazy(() => import('./pages/graph/GraphPage'));
 
 export function App() {
@@ -69,6 +70,16 @@ export function App() {
             <ProtectedRoute>
               <Suspense fallback={<LoadingRunes>Unlocking the library…</LoadingRunes>}>
                 <LibraryPage />
+              </Suspense>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/campaigns/:campaignId/settings"
+          element={
+            <ProtectedRoute>
+              <Suspense fallback={<LoadingRunes>Opening the rule book…</LoadingRunes>}>
+                <SettingsPage />
               </Suspense>
             </ProtectedRoute>
           }

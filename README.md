@@ -112,7 +112,7 @@ Display menu, are saved in localStorage and are applied as `data-` attributes on
 **Layout kit** (`components/ui/Layout`): pages sit on a 12-column grid (`PageGrid`, `Cell span`), 6 columns from 700
 to 1099px and one column on phones, at most `--page-max` wide. The parts: `SectionTitle` (blackletter over a double
 rule), `Band` (a red line of news across the grid), `StepCard` (a numbered, dashed-rule link card) and `Dice` (corner
-decoration). The campaign hub is the first page on it: the chronicle spread and the table rules beside the DM desk,
+decoration). The campaign hub is the first page on it: the chronicle spread and the DM controls beside the DM desk,
 the band, then the tabs; the Maps tab is a gallery of tilted pictures. The character sheet is a book spread: who the
 character is on the left page (name, facts, experience, ability scores, saves, effects, equipment), what they can do on
 the right (armour, initiative, speed, proficiency, hit points, skills in two columns, attacks), with a shaded spine;
@@ -620,7 +620,7 @@ On a map, the DM switches between **Prep** (the editing tools) and **Table** (ru
 - Anyone at the table can ping a spot on the map they are viewing: pick **Ping** and click, or press and hold still anywhere on the map. Everyone viewing that map sees a ripple in the sender's colour with their name for three seconds. Nobody on another map or screen sees it.
 - One ping every two seconds per person. The sender's app holds back faster pings, and every receiver drops a person's pings that arrive faster than that.
 - Colours come from a palette of eight (`--ping-1` to `--ping-8` in `tokens.css`), given out in the order people joined the campaign. A receiver works out the sender's name and colour from the member list. It never trusts what the payload claims.
-- **Player pings** is a table rule on the campaign page (on by default; the DM can always ping). In the map's **Pings** menu the DM can mute one player for the session: 12 hours, or until unmuted (`ping_mutes`). The database refuses a muted player's pings, and pings while player pings are off (`can_ping`, checked in `send_realtime_event`).
+- **Player pings** is a rule in the campaign settings (on by default; the DM can always ping). In the map's **Pings** menu the DM can mute one player for the session: 12 hours, or until unmuted (`ping_mutes`). The database refuses a muted player's pings, and pings while player pings are off (`can_ping`, checked in `send_realtime_event`).
 - Screen readers hear "Ana pinged near Port Vellum" through a polite live region. The nearest pin on screen is named if one is within a tenth of the map's longer side. With reduced motion the ripple stands still, and the same words are written over the map.
 
 **Handouts** are images or texts the DM shows to players.
@@ -764,6 +764,28 @@ The player in the bottom-left corner sits in the app shell, so it carries on whi
 - All eight are made from tones and noise in `lib/audio/taskSounds.ts`; there are no recordings.
 - They are on for a DM and off for a player until they choose. Each can be switched off, and the volume and mute cover them all.
 - A roll sounds for the person who rolled. **Turn start** stays silent until turns exist (Phase 5).
+
+## Campaign settings and members (P4-10)
+
+`/campaigns/:id/settings` is the DM's page (**Campaign settings** on the campaign page, in DM mode): Members, Rules, Discord, Export and Danger zone. Migration `0036_campaign_settings.sql`.
+
+**Members**
+
+- **Spectator** is a third role. A spectator reads what a player reads and writes nothing: every non-DM write policy and function asks `can_play`, the Edge Functions refuse them, and the app switches the controls off. That includes the pause button.
+- **Removing a member** ends their access at once. Their characters stay with no owner, and the DM can give each one to another player. The app also leaves the campaign on the removed person's screen, through the live event `access`, which only the database sends.
+- **Invite link:** `/campaigns?join=CODE` fills in the code; joining still takes a press. A new code ends the old code and link.
+- **Last seen** is written when someone opens the campaign and every five minutes while it stays open. "Here now" comes from presence.
+
+**Rules**
+
+- `lib/campaignSettings.ts` is the typed list of settings with defaults. The database checks the same keys and values (`campaign_setting_ok`), and a test compares the two lists. A stored value that is not valid reads as its default.
+- Every change goes to `settings_log` (who, key, old, new), which is append-only and read by DMs.
+- **Milestone levelling, flanking and encumbrance** are stored but nothing uses them yet. The page says so beside each one.
+
+**Danger zone** (owner only)
+
+- **Transfer** makes another member the owner and a DM. The old owner stays a DM.
+- **Delete** asks for the campaign's name. Nobody can read the campaign from then on, and for 24 hours any of its DMs can restore it from the campaign list. An expired campaign is deleted for good the next time a DM's campaign list is read, so there is no scheduled job. Its map and handout image files stay in storage, where nobody can reach them.
 
 ## Feature uses and the simple short rest
 

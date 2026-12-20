@@ -13,6 +13,6 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
         Checking your seal…
       </p>
     );
-  if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!session) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />;
   return <>{children}</>;
 }

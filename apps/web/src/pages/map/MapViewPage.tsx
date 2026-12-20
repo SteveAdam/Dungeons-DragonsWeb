@@ -285,7 +285,7 @@ function MapView() {
   const muteList = mutes.data ?? NO_MUTES;
   const mutedMe = !isDm && muteList.some(m => m.userId === myId);
   const pingsEnabled = campaign.data?.pingsEnabled !== false;
-  const canPing = isDm || (pingsEnabled && !mutedMe);
+  const canPing = isDm || (pingsEnabled && !mutedMe && me?.role !== 'spectator');
   const mutePlayer = useMutePings(campaignId);
   const pingSize = useMemo(
     () => ({ width: map.data?.width ?? 0, height: map.data?.height ?? 0 }),

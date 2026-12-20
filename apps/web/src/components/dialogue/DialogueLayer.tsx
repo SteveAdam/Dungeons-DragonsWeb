@@ -48,7 +48,8 @@ export function DialogueLayer({ campaignId }: { campaignId: string }) {
     }),
   });
 
-  if (!isPlayer) return null;
+  // P4-10: a spectator whose character stands in the group hears the line and answers nothing
+  if (!isPlayer && role.data !== 'spectator') return null;
   const nameOf = (id: string) => characters.data?.find(c => c.id === id)?.name ?? 'your character';
   const lineRequestIds = new Set((line?.options ?? []).map(o => o.requestId).filter(Boolean));
   const offers = open.filter(r => !lineRequestIds.has(r.id));
@@ -83,7 +84,7 @@ export function DialogueLayer({ campaignId }: { campaignId: string }) {
     <div className={styles.layer}>
       {line && (
         <SpeechScroll
-          line={line}
+          line={isPlayer ? line : { ...line, options: [] }}
           chosen={chosen?.lineKey === line.lineKey ? chosen.index : null}
           onChoose={choose}
           chanceFor={chanceFor}

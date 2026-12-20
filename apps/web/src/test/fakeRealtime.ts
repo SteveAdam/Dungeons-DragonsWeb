@@ -27,7 +27,10 @@ export interface FakeCampaign {
   topicsOf(userId: string): string[];
 }
 
-export function createFakeCampaign(campaignId: string, roles: Record<string, 'dm' | 'player'>): FakeCampaign {
+export function createFakeCampaign(
+  campaignId: string,
+  roles: Record<string, 'dm' | 'player' | 'spectator'>,
+): FakeCampaign {
   const topics = new Map<string, Set<FakeSubscriber>>();
   const queue: (() => void)[] = [];
   let sequence = 0;
@@ -50,7 +53,7 @@ export function createFakeCampaign(campaignId: string, roles: Record<string, 'dm
   }
 
   function mayRaise(user: string, { target, type }: SendRequest) {
-    if (!isMember(user)) return false;
+    if (!isMember(user) || roles[user] === 'spectator') return false;
     if (isDm(user)) return true;
     if (target === 'campaign') return type === 'ping';
     // P4-6: a player may tell the DMs what they chose to say, nothing else

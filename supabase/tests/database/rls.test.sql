@@ -1,12 +1,12 @@
 -- =====================================================================
 -- Row level security tests (P0-6). Run with: pnpm db:test
 -- Everything happens inside one transaction that is rolled back at the end.
--- Test ids (T1 to T89) match the ticket and are used by scripts/mutation-check.mjs.
+-- Test ids (T1 to T101) match the ticket and are used by scripts/mutation-check.mjs.
 -- =====================================================================
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1063);
+select plan(1176);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2332,6 +2332,273 @@ select lives_ok($$ select simple_long_rest(tests.u('char:tor')); select simple_l
 select is(tests.used('char:tor') || tests.used('char:vex') || tests.used('char:ada'), '{}'::jsonb, 'T97: a long rest gives back every use');
 select is((select simple_short_rest_party(tests.u('campaign'))), (select count(*)::int from party_members where party_id = official_party(tests.u('campaign'))), 'T97: the party short rest rests every member');
 reset role;
+
+-- T98: spectators (P4-10): they read what players read and write nowhere. The player of the fixture, who owns
+-- characters, notes, messages and handouts by now, is turned into one.
+-- A row of a table for tests.writes to try to insert again, the caller's own if there is one.
+create function tests.sample(t text) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare
+  r jsonb;
+begin
+  execute format('select to_jsonb(x) from %1$I x where coalesce(to_jsonb(x) ->> ''campaign_id'', %2$L) = %2$L order by (to_jsonb(x)::text like %3$L) desc limit 1', t, tests.u('campaign'), '%' || auth.uid() || '%') into r;
+  return r;
+end $$;
+-- Every table with a policy that lets someone write, and what happens when the caller tries: 'refused', or what got
+-- through. Each attempt is undone. Only rows of the fixture campaign count: the player has characters elsewhere too.
+-- An insert that a trigger stops before row level security is asked (P0001, 22023, 23514) wrote nothing either; the
+-- list of policies further down is what proves those.
+create function tests.writes() returns table (tab text, cmd text, outcome text) language plpgsql as $$
+declare
+  t record;
+  row_json jsonb;
+  cols text;
+  one text;
+  here text;
+  n int;
+begin
+  for t in select distinct p.tablename::text as name from pg_policies p where p.schemaname = 'public' and p.cmd <> 'SELECT' order by 1 loop
+    select string_agg(quote_ident(attname), ', ' order by attnum), min(quote_ident(attname)) filter (where attnum = 1) into cols, one
+      from pg_attribute where attrelid = ('public.' || t.name)::regclass and attnum > 0 and not attisdropped and attgenerated = '';
+    row_json := tests.sample(t.name);
+    here := case when cols like '%campaign_id%' then format(' where campaign_id = %L', tests.u('campaign')) else '' end;
+    foreach cmd in array array['insert', 'update', 'delete'] loop
+      tab := t.name;
+      outcome := 'no sample';
+      if cmd <> 'insert' or row_json is not null then
+        begin
+          if cmd = 'insert' then
+            execute format('insert into %I (%s) overriding system value select %s from jsonb_populate_record(null::%I, $1)', t.name, cols, cols, t.name) using row_json;
+          elsif cmd = 'update' then
+            execute format('update %I set %s = %s', t.name, one, one) || here;
+          else
+            execute format('delete from %I', t.name) || here;
+          end if;
+          get diagnostics n = row_count;
+          outcome := case when n = 0 then 'refused' else n || ' rows' end;
+          raise exception 'undo' using errcode = 'ZZ001';
+        exception
+          when sqlstate 'ZZ001' then null;
+          when insufficient_privilege then outcome := 'refused';
+          when sqlstate 'P0001' or sqlstate '22023' or sqlstate '23514' then
+            outcome := case when cmd = 'insert' then 'refused' else sqlerrm end;
+          when others then outcome := sqlstate || ' ' || sqlerrm;
+        end;
+      end if;
+      return next;
+    end loop;
+  end loop;
+end $$;
+-- How many rows the caller reads in each table of the campaign.
+create function tests.reads() returns jsonb language plpgsql as $$
+declare
+  t text;
+  n int;
+  result jsonb := '{}';
+begin
+  for t in select c.relname from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attname = 'campaign_id' where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1 loop
+    begin
+      execute format('select count(*) from %I where campaign_id = %L', t, tests.u('campaign')) into n;
+    exception when insufficient_privilege then n := 0;
+    end;
+    if n > 0 then result := result || jsonb_build_object(t, n); end if;
+  end loop;
+  return result;
+end $$;
+create table tests.kept (k text primary key, v jsonb);
+grant select, insert on tests.kept to authenticated;
+grant execute on all functions in schema tests to authenticated, service_role;
+
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into player_notes (campaign_id, user_id, body) values (tests.u('campaign'), tests.u('user:player'), 'A private note');
+insert into messages (campaign_id, player_id, sender_id, body) values (tests.u('campaign'), tests.u('user:player'), tests.u('user:player'), 'Before');
+insert into handouts (id, campaign_id, title, kind, body) values (tests.u('handout:s'), tests.u('campaign'), 'For everyone', 'text', 'Come at dusk');
+
+select tests.act_as('player');
+insert into tests.kept values ('player reads', tests.reads());
+select ok((select v ?& array['messages', 'player_notes', 'characters', 'items', 'maps'] from tests.kept where k = 'player reads'), 'T98: the fixture gives the player something to read');
+select ok((select string_agg(tab || ' ' || cmd, ', ') like '%characters update%' from tests.writes() where outcome like '% rows'), 'T98: the sweep notices a player''s writes');
+select throws_ok($$ select set_member_role(tests.u('campaign'), tests.u('user:player'), 'spectator') $$, '42501', 'Only the DM can do that', 'T98: a player cannot change roles');
+select is_empty($$ update members set role = 'spectator' where user_id = tests.u('user:player') returning user_id $$, 'T98: nor directly');
+reset role;
+select tests.act_as('dm');
+select throws_ok($$ select set_member_role(tests.u('campaign'), tests.u('user:player'), 'dm') $$, '22023', 'A member is a player or a spectator', 'T98: nobody becomes a DM this way');
+select throws_ok($$ select set_member_role(tests.u('campaign'), tests.u('user:dm'), 'spectator') $$, '22023', 'Only a player or a spectator can change role', 'T98: nor does a DM stop being one');
+select throws_ok($$ update members set role = 'owner' where campaign_id = tests.u('campaign') and user_id = tests.u('user:player') $$, '23514', null, 'T98: there are three roles');
+select lives_ok($$ select set_member_role(tests.u('campaign'), tests.u('user:player'), 'spectator') $$, 'T98: the DM makes the player a spectator');
+reset role;
+select tests.act_as('player');
+select is(tests.reads(), (select v - 'character_drafts' from tests.kept where k = 'player reads'), 'T98: the spectator reads exactly what the player read');
+select is((select coalesce(string_agg(tab || ' ' || cmd || ': ' || outcome, ', '), 'nothing') from tests.writes() where outcome not in ('refused', 'no sample') and tab not in ('profiles', 'campaigns')), 'nothing', 'T98: and writes to no table');
+select is_empty($$ update campaigns set name = 'Mine' where id = tests.u('campaign') returning id $$, 'T98: nor to the campaign');
+select throws_ok($$ insert into messages (campaign_id, player_id, sender_id, body) values (tests.u('campaign'), tests.u('user:player'), tests.u('user:player'), 'Hello') $$, null, null, 'T98: no message to the DM');
+select throws_ok($$ select send_message(tests.u('campaign'), tests.u('user:player'), 'Hello') $$, '42501', null, 'T98: not through send_message either');
+select throws_ok($$ insert into character_drafts (campaign_id, user_id) values (tests.u('campaign'), tests.u('user:player')) $$, '42501', null, 'T98: no new character is begun');
+select throws_ok($$ select roll_ability_scores(tests.u('campaign')) $$, '42501', null, 'T98: no ability scores are rolled');
+select throws_ok($$ select request_pause(tests.u('campaign')) $$, '42501', null, 'T98: no pause is asked for');
+select throws_ok($$ select mark_thread_read(tests.u('campaign'), tests.u('user:player')) $$, '42501', null, 'T98: no thread is marked read');
+select throws_ok($$ select send_realtime_event(tests.u('campaign'), 'campaign', 'ping', '{}') $$, '42501', null, 'T98: no ping is sent');
+select throws_ok($$ select send_realtime_event(tests.u('campaign'), 'dm', 'dialogue_choice', '{}') $$, '42501', null, 'T98: no dialogue is answered');
+select is(can_ping(tests.u('campaign')), false, 'T98: pings are off for a spectator');
+select throws_ok($$ select use_feature(tests.u('char:tor'), 'Second Wind') $$, '42501', null, 'T98: their own character''s features are not spent');
+select throws_ok($$ select cast_spell(tests.u('char:vex'), 'fire-bolt', 0) $$, '42501', null, 'T98: no spell is cast');
+select throws_ok($$ select set_prepared_spells(tests.u('char:vex'), '{}') $$, '42501', null, 'T98: no spell is prepared');
+select throws_ok($$ select roll_hit_die(tests.u('char:tor')) $$, '42501', null, 'T98: no Hit Point Die is rolled');
+select throws_ok($$ select deposit_to_party(tests.u('char:brannoc'), '{"gp":1}', '') $$, '42501', null, 'T98: no coins are moved');
+select throws_ok($$ select equip_item((select entity_id from items where owner_id = tests.u('char:brannoc') limit 1)) $$, '42501', null, 'T98: no item is put on');
+select throws_ok($$ select offer_transfer((select entity_id from items where owner_id = tests.u('char:brannoc') limit 1), tests.u('char:kael')) $$, '42501', null, 'T98: no item is offered');
+select lives_ok($$ select mark_seen(tests.u('campaign')) $$, 'T98: a spectator''s visit is noted');
+select isnt((select last_seen_at from members where campaign_id = tests.u('campaign') and user_id = tests.u('user:player')), null, 'T98: as when they were last seen');
+select is(realtime_can_read('campaign:' || tests.u('campaign')), true, 'T98: a spectator hears the campaign live');
+select is(realtime_can_read('dm:' || tests.u('campaign')), false, 'T98: but not the DM''s channel');
+reset role;
+-- The whole list, so a function added later cannot forget spectators: whatever a player can call that changes data asks
+-- can_play, plays_character or is_dm (or calls a function that does), never is_member or owns_character.
+select is((select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
+           where p.pronamespace = 'public'::regnamespace and p.provolatile = 'v' and has_function_privilege('authenticated', p.oid, 'execute')
+             and p.prosrc ~ '(is_member|owns_character)\('), 'mark_seen', 'T98: only mark_seen writes for any member');
+select is((select string_agg(tablename || ': ' || policyname, ', ' order by tablename) from pg_policies where schemaname = 'public' and cmd <> 'SELECT'
+           and coalesce(qual, '') || coalesce(with_check, '') !~ '(is_dm|can_play|plays_character)\('), 'campaigns: create own campaigns, profiles: update own profile', 'T98: only your own profile and a new campaign are written without a role');
+select tests.act_as_service();
+select is(member_role(tests.u('campaign'), tests.u('user:player')), 'spectator', 'T98: the Edge Functions see the role');
+select throws_ok($$ select roll_d20(tests.u('user:player'), tests.u('campaign'), tests.u('char:tor'), 'check', 'Athletics', 0, 10, 'normal') $$, '42501', null, 'T98: a spectator rolls no dice');
+select throws_ok($$ select create_character_from_wizard(tests.u('user:player'), tests.u('campaign'), 'Nia', '{}', '[]', 0) $$, '42501', null, 'T98: creates no character');
+select throws_ok($$ select apply_level_up_from_function(tests.u('user:player'), tests.u('char:tor'), 2, '{}', '{}', 5) $$, '42501', null, 'T98: and levels none up');
+reset role;
+select tests.act_as('dm');
+select ok(tests.u('user:player') = any (show_handout(tests.u('handout:s'), 'everyone')), 'T98: a handout for everyone is shown to spectators');
+reset role;
+select tests.act_as('player');
+select is((select count(*)::int from handouts where id = tests.u('handout:s')), 1, 'T98: who can read it');
+select is(mark_handout_seen(tests.u('handout:s')), false, 'T98: without a seen mark');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select set_member_role(tests.u('campaign'), tests.u('user:player'), 'player') $$, 'T98: and a player again');
+reset role;
+select tests.act_as('player');
+select lives_ok($$ select send_message(tests.u('campaign'), tests.u('user:player'), 'Back') $$, 'T98: who can write');
+reset role;
+
+-- T99: the settings: checked, logged, the DM's alone
+create function tests.gift() returns uuid language sql stable security definer set search_path = public as $$
+  select i.entity_id from items i where i.owner_id = tests.u('char:brannoc') and not i.bound
+    and not exists (select 1 from item_transfers t where t.item_id = i.entity_id and t.status = 'pending') order by 1 limit 1
+$$;
+grant execute on function tests.gift() to authenticated;
+select tests.act_as('player');
+select throws_ok($$ select set_campaign_setting(tests.u('campaign'), 'flanking', 'true') $$, '42501', 'Only the DM can do that', 'T99: a player cannot change a setting');
+select is_empty($$ update campaigns set settings = '{}' where id = tests.u('campaign') returning id $$, 'T99: nor write the settings directly');
+select is((select count(*)::int from settings_log), 0, 'T99: nor read the log');
+select lives_ok($$ select cancel_transfer((offer_transfer(tests.gift(), tests.u('char:kael'), 1)).id) $$, 'T99: giving an item is allowed by default');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select set_campaign_setting(tests.u('campaign'), 'flanking', 'true') $$, 'T99: the DM changes one');
+select lives_ok($$ select set_campaign_setting(tests.u('campaign'), 'flanking', 'true') $$, 'T99: twice the same');
+select lives_ok($$ select set_campaign_setting(tests.u('campaign'), 'allowItemGifting', 'false') $$, 'T99: and another');
+select is((select (settings ->> 'flanking') || ' ' || (settings ->> 'allowItemGifting') from campaigns where id = tests.u('campaign')), 'true false', 'T99: both are kept');
+select is((select string_agg(key || ' ' || coalesce(old_value::text, '-') || ' ' || new_value::text || ' ' || (user_id = tests.u('user:dm'))::text, ', ' order by id) from settings_log where campaign_id = tests.u('campaign') and key in ('flanking', 'allowItemGifting')), 'flanking - true true, allowItemGifting - false true', 'T99: each change is logged once: who, which, from and to');
+select lives_ok($$ select set_daylight_hours(tests.u('campaign'), 7, 19) $$, 'T99: the daylight function still works');
+select is((select string_agg(key || ' ' || new_value::text, ', ' order by key) from settings_log where campaign_id = tests.u('campaign') and key like 'daylight%' and new_value in ('7', '19')), 'daylightEndHour 19, daylightStartHour 7', 'T99: and is logged too');
+select throws_ok($$ select set_campaign_setting(tests.u('campaign'), 'flanking', '"yes"') $$, '22023', null, 'T99: a toggle is true or false');
+select throws_ok($$ select set_campaign_setting(tests.u('campaign'), 'daylightStartHour', '24') $$, '22023', null, 'T99: an hour is 0 to 23');
+select throws_ok($$ select set_campaign_setting(tests.u('campaign'), 'searchCooldownMinutes', '1441') $$, '22023', null, 'T99: a cooldown is at most a day');
+select throws_ok($$ select set_campaign_setting(tests.u('campaign'), 'godMode', 'true') $$, '22023', 'That is not a valid value for the setting godMode', 'T99: an unknown setting is refused');
+select throws_ok($$ update campaigns set settings = settings || '{"pingsEnabled": 3}' where id = tests.u('campaign') $$, '22023', null, 'T99: also when written directly');
+select throws_ok($$ insert into settings_log (campaign_id, key) values (tests.u('campaign'), 'x') $$, '42501', null, 'T99: nobody writes the log');
+select throws_ok($$ delete from settings_log $$, '42501', null, 'T99: nor empties it');
+reset role;
+select throws_ok($$ update settings_log set key = 'x' $$, 'P0001', 'The settings log is append-only: entries cannot be changed or deleted', 'T99: not even the database owner changes it');
+select throws_ok($$ delete from settings_log $$, 'P0001', 'The settings log is append-only: entries cannot be changed or deleted', 'T99: or deletes from it');
+select tests.act_as('player');
+select throws_ok($$ select offer_transfer(tests.gift(), tests.u('char:kael'), 1) $$, '22023', 'The DM has turned off giving items to each other in this campaign', 'T99: players cannot give items when the rule is off');
+reset role;
+
+-- T100: the invite code, a removed member, and ownership
+select tests.act_as('player');
+select throws_ok($$ select rotate_invite_code(tests.u('campaign')) $$, '42501', null, 'T100: a player cannot rotate the invite code');
+select throws_ok($$ select give_character(tests.u('char:tor'), tests.u('user:player')) $$, '42501', null, 'T100: nor hand out characters');
+select throws_ok($$ select transfer_campaign(tests.u('campaign'), tests.u('user:player')) $$, '42501', null, 'T100: nor take the campaign');
+select throws_ok($$ select delete_campaign(tests.u('campaign'), 'Fixture campaign') $$, '42501', null, 'T100: nor delete it');
+reset role;
+insert into tests.kept select 'code', to_jsonb(invite_code) from campaign_secrets where campaign_id = tests.u('campaign');
+select tests.act_as('dm');
+insert into tests.kept values ('new code', to_jsonb(rotate_invite_code(tests.u('campaign'))));
+select is((select invite_code from campaign_secrets where campaign_id = tests.u('campaign')), (select v #>> '{}' from tests.kept where k = 'new code'), 'T100: the DM rotates the code');
+reset role;
+delete from members where campaign_id = tests.u('campaign') and user_id = tests.u('user:joiner');
+select tests.act_as('joiner');
+select throws_ok($$ select join_campaign((select v #>> '{}' from tests.kept where k = 'code')) $$, 'P0001', 'Invalid invite code', 'T100: the old code no longer works');
+select lives_ok($$ select join_campaign((select v #>> '{}' from tests.kept where k = 'new code')) $$, 'T100: the new one does');
+reset role;
+
+select tests.act_as('dm');
+select lives_ok($$ delete from members where campaign_id = tests.u('campaign') and user_id = tests.u('user:player') $$, 'T100: the DM removes the player');
+select is((select count(*)::int from characters where id in (tests.u('char:tor'), tests.u('char:vex'), tests.u('char:brannoc')) and owner_id is null), 3, 'T100: their characters stay, with no owner');
+reset role;
+select tests.act_as('player');
+select is(tests.reads(), '{}'::jsonb, 'T100: the removed player reads nothing of the campaign at once');
+select is((select count(*)::int from campaigns where id = tests.u('campaign')), 0, 'T100: not even the campaign');
+select is((select count(*)::int from handout_shares), 0, 'T100: nor what they were shown');
+select is((select coalesce(string_agg(tab || ' ' || cmd || ': ' || outcome, ', '), 'nothing') from tests.writes() where outcome not in ('refused', 'no sample') and tab not in ('profiles', 'campaigns')), 'nothing', 'T100: and writes nothing');
+select is(realtime_can_read('campaign:' || tests.u('campaign')), false, 'T100: nor joins the live channel');
+-- owner_id is null now: each of these once asked "owner_id = me", which is then neither true nor false
+select throws_ok($$ select get_here(tests.u('char:tor')) $$, '42501', null, 'T100: an unowned character is nobody''s to look around with');
+select throws_ok($$ select roll_hit_die(tests.u('char:tor')) $$, '42501', null, 'T100: nor to roll for');
+select throws_ok($$ select use_feature(tests.u('char:tor'), 'Second Wind') $$, '42501', null, 'T100: nor to play');
+reset role;
+select tests.act_as_service();
+select throws_ok($$ select roll_d20(tests.u('user:joiner'), tests.u('campaign'), tests.u('char:tor'), 'check', 'Athletics', 0, 10, 'normal') $$, '42501', null, 'T100: another player cannot roll for it');
+select throws_ok($$ select apply_level_up_from_function(tests.u('user:joiner'), tests.u('char:tor'), 2, '{}', '{}', 5) $$, '42501', null, 'T100: nor apply its level');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select offer_check(tests.u('campaign'), array[tests.u('char:tor')], 'athletics', 'check', 10, 'normal', null, true, 'Climb the wall', null) $$, 'T100: the DM can still offer it a check');
+select throws_ok($$ select give_character(tests.u('char:tor'), tests.u('user:outsider')) $$, '22023', null, 'T100: a character is not given to a stranger');
+select lives_ok($$ select give_character(tests.u('char:tor'), tests.u('user:joiner')) $$, 'T100: the DM gives it to another player');
+select throws_ok($$ select give_character(tests.u('char:tor'), tests.u('user:roller')) $$, '22023', 'That character already has an owner', 'T100: only while it has no owner');
+select throws_ok($$ update characters set owner_id = null where id = tests.u('char:tor') $$, 'P0001', 'A character keeps its owner and its campaign', 'T100: an owner is not taken away directly');
+select throws_ok($$ select transfer_campaign(tests.u('campaign'), tests.u('user:outsider')) $$, '22023', null, 'T100: the campaign does not go to a stranger');
+select lives_ok($$ select transfer_campaign(tests.u('campaign'), tests.u('user:joiner')) $$, 'T100: the owner transfers it');
+select is((select string_agg(role, ' ') from members where campaign_id = tests.u('campaign') and user_id in (tests.u('user:dm'), tests.u('user:joiner'))), 'dm dm', 'T100: the new owner is a DM and the old one stays one');
+select throws_ok($$ select transfer_campaign(tests.u('campaign'), tests.u('user:dm')) $$, '42501', 'Only the owner can transfer this campaign', 'T100: the old owner cannot take it back');
+select throws_ok($$ delete from members where campaign_id = tests.u('campaign') and user_id = tests.u('user:joiner') $$, 'P0001', 'The owner stays a DM: transfer the campaign first', 'T100: nor remove the new owner');
+select throws_ok($$ select delete_campaign(tests.u('campaign'), 'Fixture campaign') $$, '42501', 'Only the owner can delete this campaign', 'T100: nor delete it');
+reset role;
+
+-- T101: deleting a campaign: closed at once, restorable for 24 hours, then gone with everything in it
+select tests.act_as('joiner');
+select throws_ok($$ select delete_campaign(tests.u('campaign'), 'fixture') $$, '22023', 'Type the name of the campaign exactly as it is', 'T101: the name must match');
+select is_empty($$ delete from campaigns where id = tests.u('campaign') returning id $$, 'T101: the row is not deleted directly');
+select throws_ok($$ update campaigns set deleted_at = now() where id = tests.u('campaign') $$, 'P0001', 'Delete and restore a campaign from its settings', 'T101: nor marked directly');
+select lives_ok($$ select delete_campaign(tests.u('campaign'), ' Fixture campaign ') $$, 'T101: the owner deletes it');
+select is(tests.reads(), '{}'::jsonb, 'T101: the owner reads nothing in it');
+select is((select count(*)::int from campaigns where id = tests.u('campaign')), 0, 'T101: nor lists it');
+select throws_ok($$ select set_campaign_setting(tests.u('campaign'), 'flanking', 'false') $$, '42501', null, 'T101: nor changes it');
+select is((select string_agg(name, ', ') from deleted_campaigns()), 'Fixture campaign', 'T101: it is among the campaigns to restore');
+reset role;
+select tests.act_as('outsider');
+select is((select count(*)::int from deleted_campaigns()), 0, 'T101: for its DMs only');
+select throws_ok($$ select restore_campaign(tests.u('campaign')) $$, '42501', null, 'T101: a stranger cannot restore it');
+select throws_ok($$ select join_campaign((select v #>> '{}' from tests.kept where k = 'new code')) $$, 'P0001', 'Invalid invite code', 'T101: its invite code does not work');
+reset role;
+select tests.act_as_service();
+select is(member_role(tests.u('campaign'), tests.u('user:dm')), null, 'T101: the Edge Functions see no members');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select restore_campaign(tests.u('campaign')) $$, 'T101: another DM restores it');
+select ok((select count(*) from maps where campaign_id = tests.u('campaign')) > 0, 'T101: with everything in it');
+reset role;
+select tests.act_as('joiner');
+select lives_ok($$ select delete_campaign(tests.u('campaign'), 'Fixture campaign') $$, 'T101: deleted again');
+reset role;
+select set_config('app.campaign_admin', 'on', true);
+update campaigns set deleted_at = now() - interval '24 hours 1 minute' where id = tests.u('campaign');
+select set_config('app.campaign_admin', '', true);
+select tests.act_as('joiner');
+select throws_ok($$ select restore_campaign(tests.u('campaign')) $$, '22023', 'This campaign can no longer be restored', 'T101: after 24 hours it cannot be restored');
+select throws_ok($$ select purge_deleted_campaigns() $$, '42501', null, 'T101: nobody calls the clean-up directly');
+select is((select count(*)::int from deleted_campaigns()), 0, 'T101: the campaign list clears it out');
+reset role;
+select is((select count(*)::int from campaigns where id = tests.u('campaign')), 0, 'T101: the row is gone');
+select is(tests.reads(), '{}'::jsonb, 'T101: and nothing of it is left in any table');
 
 select * from finish();
 rollback;

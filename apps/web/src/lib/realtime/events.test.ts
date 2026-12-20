@@ -30,6 +30,7 @@ const VALID: RealtimeEvent[] = [
   { type: 'spotlight', payload: { groupId: ID, summary: 'In the vault' } },
   { type: 'turn', payload: { name: 'Sera', round: 2 } },
   { type: 'toast', payload: { message: 'Hello' } },
+  { type: 'access', payload: { change: 'removed' } },
   {
     type: 'fog_stroke',
     payload: {

@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthState } from '../auth/authContext';
+import { markSeen } from '../data/members';
 import { CampaignRealtime, getRealtime, setRealtimeTransport } from '../lib/realtime';
 import { useToasts } from '../state/toasts';
 import { createFakeCampaign, type FakeCampaign } from '../test/fakeRealtime';
@@ -10,10 +11,11 @@ import { queryKeys } from './queryKeys';
 import { useLiveClock } from './useCampaigns';
 import { useCharacters } from './useCharacters';
 import { usePartyGroups } from './useHere';
-import { useLiveCampaign } from './useLiveCampaign';
+import { SEEN_EVERY_MS, useLiveCampaign } from './useLiveCampaign';
 import { useMembers, useMyRole } from './useMembers';
 
 vi.mock('./useMembers', () => ({ useMembers: vi.fn(), useMyRole: vi.fn() }));
+vi.mock('../data/members', () => ({ markSeen: vi.fn(async () => {}) }));
 vi.mock('./useCharacters', () => ({ useCharacters: vi.fn() }));
 vi.mock('./useHere', () => ({ usePartyGroups: vi.fn() }));
 vi.mock('./useCampaigns', () => ({ useLiveClock: vi.fn() }));
@@ -31,7 +33,7 @@ let client: QueryClient;
 /** Other people's connections a test opened; stopped after each test, pass or fail. */
 let others: CampaignRealtime[] = [];
 
-type Role = 'dm' | 'player' | null;
+type Role = 'dm' | 'player' | 'spectator' | null;
 
 function given({
   role = 'player',
@@ -54,7 +56,7 @@ function given({
 }
 
 /** Mounts the hook as this person, then lets every channel join. */
-async function mount(me: string | null = PAT) {
+async function mount(me: string | null = PAT, onLost?: () => void) {
   setRealtimeTransport(fake.connect(me ?? PAT));
   const session = me ? ({ user: { id: me, email: 'someone@example.test' } } as AuthState['session']) : null;
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -64,7 +66,7 @@ async function mount(me: string | null = PAT) {
       </AuthContext.Provider>
     </QueryClientProvider>
   );
-  const hook = renderHook(() => useLiveCampaign(CAMPAIGN), { wrapper });
+  const hook = renderHook(() => useLiveCampaign(CAMPAIGN, onLost), { wrapper });
   await act(async () => {});
   act(() => fake.flush());
   return hook;
@@ -216,5 +218,56 @@ describe('gaps and newcomers', () => {
     await newcomer.start();
     act(() => fake.flush());
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.members(CAMPAIGN) });
+  });
+});
+
+describe('access (P4-10)', () => {
+  const access = (change: string) =>
+    act(() => {
+      fake.inject(`user:${CAMPAIGN}:${PAT}`, 'access', {
+        id: GROUP,
+        sender: DM,
+        senderRole: 'dm',
+        sentAt: new Date().toISOString(),
+        data: { change },
+      });
+      fake.flush();
+    });
+
+  it('notes that this person is here, and again while they stay', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const hook = await mount();
+      expect(markSeen).toHaveBeenCalledTimes(1);
+      act(() => void vi.advanceTimersByTime(SEEN_EVERY_MS));
+      expect(markSeen).toHaveBeenCalledTimes(2);
+      hook.unmount();
+      vi.advanceTimersByTime(SEEN_EVERY_MS);
+      expect(markSeen).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['removed', 'The DM has removed you from this campaign.'],
+    ['deleted', 'This campaign has been deleted.'],
+  ])('%s: leaves, says why, and forgets what was read', async (change, message) => {
+    const onLost = vi.fn();
+    await mount(PAT, onLost);
+    client.setQueryData(['entities', CAMPAIGN], ['secret']);
+    access(change);
+    expect(onLost).toHaveBeenCalledTimes(1);
+    expect(useToasts.getState().toasts.map(t => t.message)).toEqual([message]);
+    expect(client.getQueryData(['entities', CAMPAIGN])).toBeUndefined();
+  });
+
+  it('a new role reads everything again and stays', async () => {
+    const onLost = vi.fn();
+    await mount(PAT, onLost);
+    const again = vi.spyOn(client, 'invalidateQueries');
+    access('role');
+    expect(again).toHaveBeenCalledWith();
+    expect(onLost).not.toHaveBeenCalled();
   });
 });

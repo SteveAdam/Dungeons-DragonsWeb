@@ -110,7 +110,16 @@ function SearchOdds({
  * edge opens it (a bottom sheet on phones). Everything listed comes masked from get_here, so hidden entries never
  * reach the browser; a search goes through the server.
  */
-export function HerePanel({ campaignId, characterId }: { campaignId: string; characterId: string }) {
+export function HerePanel({
+  campaignId,
+  characterId,
+  readOnly = false,
+}: {
+  campaignId: string;
+  characterId: string;
+  /** P4-10: a spectator looks around but cannot search. */
+  readOnly?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const here = useHere(characterId);
   const [searching, setSearching] = useState(false);
@@ -199,17 +208,19 @@ export function HerePanel({ campaignId, characterId }: { campaignId: string; cha
               {data.entries.length === 0 && data.hints.length === 0 && (
                 <p className={styles.prose}>Nothing stands out yet.</p>
               )}
-              <Button
-                className={iconClasses.host}
-                onClick={e => {
-                  setAnchor(e.currentTarget);
-                  setLastSearch(null);
-                  setSearching(true);
-                }}
-              >
-                <Search {...ICON_PROPS} className={iconClasses.icon} />
-                Search
-              </Button>
+              {!readOnly && (
+                <Button
+                  className={iconClasses.host}
+                  onClick={e => {
+                    setAnchor(e.currentTarget);
+                    setLastSearch(null);
+                    setSearching(true);
+                  }}
+                >
+                  <Search {...ICON_PROPS} className={iconClasses.icon} />
+                  Search
+                </Button>
+              )}
               {lastSearch && (
                 <p className={styles.result} aria-live="polite">
                   {lastSearch.length === 0

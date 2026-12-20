@@ -17,10 +17,13 @@ import {
   type LevelUpProblem,
 } from '../_shared/rules-engine/index.ts';
 
+/** P4-10: a spectator reads what a player reads and changes nothing. */
+export type MemberRole = 'dm' | 'player' | 'spectator';
+
 export interface StoredCharacter {
   id: string;
   campaignId: string;
-  ownerId: string;
+  ownerId: string | null;
   name: string;
   sheet: unknown;
   xp: number;
@@ -39,7 +42,7 @@ export interface ApplyArgs {
 
 export interface LevelUpDeps {
   userFromToken(token: string): Promise<string | null>;
-  roleIn(campaignId: string, userId: string): Promise<'dm' | 'player' | null>;
+  roleIn(campaignId: string, userId: string): Promise<MemberRole | null>;
   loadCharacter(characterId: string): Promise<StoredCharacter | null>;
   /** The SRD class by name (srd_classes), or null. */
   loadClass(name: string): Promise<LevelUpClass | null>;
@@ -110,7 +113,7 @@ export async function handle(req: Request, deps: LevelUpDeps): Promise<Response>
     const character = await deps.loadCharacter(body.characterId);
     if (!character) throw new HttpError(404, 'We could not find that character');
     const role = await deps.roleIn(character.campaignId, userId);
-    if (character.ownerId !== userId && role !== 'dm') {
+    if (role !== 'dm' && (role !== 'player' || character.ownerId !== userId)) {
       throw new HttpError(403, 'You can only level up your own character');
     }
 

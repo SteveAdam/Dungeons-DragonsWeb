@@ -40,6 +40,9 @@ function world(
     brannoc?: Partial<CharacterRecord>;
     effects?: EffectRow[];
     items?: ItemRow[];
+    /** P4-10: what the campaign's members who are not the DM are, and whether item requirements count. */
+    role?: 'player' | 'spectator';
+    itemRequirements?: boolean;
     rollError?: { code: string; message: string };
     /** P3-3: what search_region or move_group answers. */
     rpcResult?: { data: unknown; error: { code?: string; message: string } | null };
@@ -71,11 +74,12 @@ function world(
   };
   const deps: RollDeps = {
     userFromToken: token => Promise.resolve(USERS[token as keyof typeof USERS] ?? null),
-    roleIn: (_c, user) => Promise.resolve(user === 'dm' ? 'dm' : user === 'outsider' ? null : 'player'),
+    roleIn: (_c, user) => Promise.resolve(user === 'dm' ? 'dm' : user === 'outsider' ? null : (over.role ?? 'player')),
     loadCharacter: id => Promise.resolve(characters[id] ?? null),
     loadEffects: () => Promise.resolve(over.effects ?? []),
     loadItems: () => Promise.resolve(over.items ?? GEAR),
     gameSeconds: () => Promise.resolve(0),
+    itemRequirements: () => Promise.resolve(over.itemRequirements ?? true),
     loadWeatherContext: () =>
       Promise.resolve(over.weather ?? { position: null, maps: {}, zonesByMap: {}, links: {}, calendar: null }),
     weatherDay: () => Promise.resolve(over.weatherRow ?? null),
@@ -229,6 +233,16 @@ Deno.test('unauthorised: no token, a bad token, or a stranger to the campaign', 
   const outsider = await call(deps, 'token-outsider', { action: 'roll', ...athletics });
   assert.equal(outsider.status, 403);
   assert.equal(outsider.body.error, 'Only members of this campaign can roll here');
+  assert.equal(calls.length, 0);
+});
+
+Deno.test('P4-10: a spectator sees the odds of their own character and rolls nothing', async () => {
+  const { deps, calls } = world({ role: 'spectator' });
+  assert.equal((await call(deps, 'token-player', { action: 'preview', ...athletics })).status, 200);
+  const roll = await call(deps, 'token-player', { action: 'roll', ...athletics });
+  assert.deepEqual(roll, { status: 403, body: { error: 'Spectators cannot roll' } });
+  const search = await call(deps, 'token-player', { action: 'search', campaignId: CAMPAIGN, characterId: BRANNOC_ID });
+  assert.equal(search.status, 403);
   assert.equal(calls.length, 0);
 });
 

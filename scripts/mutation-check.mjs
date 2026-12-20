@@ -2,7 +2,7 @@
 // Mutation check for the row level security suite: proves the tests fail when a protection is removed.
 //
 // For each mutation it copies supabase/tests/database/rls.test.sql, injects broken SQL at the line marked
-// "@mutation-point", runs that copy, and checks that the tests guarding that protection (T1 to T89) fail.
+// "@mutation-point", runs that copy, and checks that the tests guarding that protection (T1 to T101) fail.
 // Other tests may fail too: removing a write protection lets earlier tests change data, which breaks later ones.
 // The broken SQL runs inside the test's own transaction, which is rolled back, so your real policies are
 // never touched and there is nothing to restore.
@@ -1289,6 +1289,66 @@ create policy "dm writes positions" on graph_positions for all to authenticated 
     why: 'connected players would not see a revealed relationship appear',
     sql: `create or replace function reveal_in_web(p_kind text, p_id uuid) returns boolean language plpgsql volatile security definer set search_path = public as $$ declare c uuid; begin if p_kind = 'entity' then c := entity_campaign(p_id); elsif p_kind = 'link' then c := (select campaign_id from entity_links where id = p_id); else raise exception 'x' using errcode = '22023'; end if; if c is null or not is_dm(c) then raise exception 'x' using errcode = '42501'; end if; if p_kind = 'entity' then update entities set visible_to_players = true where id = p_id and not visible_to_players; else update entity_links set hidden = false where id = p_id and hidden; end if; return found; end $$;`,
     fails: ['T96'],
+  },
+  {
+    name: 'spectators may play (P4-10)',
+    why: 'a spectator could write wherever a player can',
+    sql: `create or replace function can_play(c uuid) returns boolean language sql stable security definer set search_path = public as $$ select is_member(c) $$;`,
+    fails: ['T98'],
+  },
+  {
+    name: 'a spectator writes through a character they own (P4-10)',
+    why: 'a player turned spectator could still spend, equip and give what their character has',
+    sql: `create or replace function plays_character(c uuid) returns boolean language sql stable security definer set search_path = public as $$ select owns_character(c) $$;`,
+    fails: ['T98'],
+  },
+  {
+    name: 'the Edge Functions roll for a spectator (P4-10)',
+    why: 'the service role bypasses the policies, so roll_d20 has to ask the role itself',
+    sql: `create or replace function member_role(p_campaign uuid, p_user uuid) returns text language sql stable security definer set search_path = public as $$ select case m.role when 'spectator' then 'player' else m.role end from members m where m.campaign_id = p_campaign and m.user_id = p_user $$;`,
+    fails: ['T98', 'T101'],
+  },
+  {
+    name: 'a removed member keeps their characters (P4-10)',
+    why: 'the characters would be stuck with someone who cannot open the campaign, and nobody could take them over',
+    sql: `drop trigger members_after_delete_trg on members;`,
+    fails: ['T100'],
+  },
+  {
+    name: 'a setting change is not logged (P4-10)',
+    why: 'a rule could change with no record of who changed it',
+    sql: `drop trigger campaigns_settings_logged_trg on campaigns;`,
+    fails: ['T99'],
+  },
+  {
+    name: 'any setting is accepted (P4-10)',
+    why: 'a misspelt or impossible setting would be stored and silently ignored',
+    sql: `drop trigger campaigns_settings_check_trg on campaigns;`,
+    fails: ['T99'],
+  },
+  {
+    name: 'players change the rules (P4-10)',
+    why: 'set_campaign_setting bypasses the policies, so it has to ask for a DM',
+    sql: `create or replace function set_campaign_setting(p_campaign uuid, p_key text, p_value jsonb) returns void language plpgsql security definer set search_path = public as $$ begin update campaigns set settings = settings || jsonb_build_object(p_key, p_value) where id = p_campaign; end $$;`,
+    fails: ['T99'],
+  },
+  {
+    name: 'rotating keeps the old invite code (P4-10)',
+    why: 'someone removed could come straight back with the code they know',
+    sql: `create or replace function rotate_invite_code(p_campaign uuid) returns text language plpgsql security definer set search_path = public as $$ begin perform require_dm(p_campaign); return (select invite_code from campaign_secrets where campaign_id = p_campaign); end $$;`,
+    fails: ['T100'],
+  },
+  {
+    name: 'a deleted campaign stays open (P4-10)',
+    why: 'its members could go on reading and writing it',
+    sql: `create or replace function is_member(c uuid) returns boolean language sql stable security definer set search_path = public as $$ select exists (select 1 from members where campaign_id = c and user_id = auth.uid()) $$;`,
+    fails: ['T101'],
+  },
+  {
+    name: 'any DM deletes the campaign (P4-10)',
+    why: 'deleting and transferring belong to the owner',
+    sql: `create or replace function delete_campaign(p_campaign uuid, p_name text) returns void language plpgsql security definer set search_path = public as $$ begin perform require_dm(p_campaign); perform set_config('app.campaign_admin', 'on', true); update campaigns set deleted_at = now() where id = p_campaign; perform set_config('app.campaign_admin', '', true); end $$;`,
+    fails: ['T100'],
   },
 ];
 

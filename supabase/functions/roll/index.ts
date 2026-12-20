@@ -3,7 +3,7 @@
 // It reads with the service role (the caller's token is checked first, and handler.ts decides what they may do),
 // and calls public.roll_d20, search_region and move_group, which only the service role may execute.
 import { createClient } from '@supabase/supabase-js';
-import { handle, type RollDeps, type WeatherZoneRecord } from './handler.ts';
+import { handle, type RollDeps, type MemberRole, type WeatherZoneRecord } from './handler.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -20,10 +20,8 @@ const deps: RollDeps = {
     return error ? null : (data.user?.id ?? null);
   },
   async roleIn(campaignId, userId) {
-    const row = orThrow(
-      await admin.from('members').select('role').eq('campaign_id', campaignId).eq('user_id', userId).maybeSingle(),
-    );
-    return row ? (row.role as 'dm' | 'player') : null;
+    // P4-10: null for a stranger and for everyone in a deleted campaign
+    return orThrow(await admin.rpc('member_role', { p_campaign: campaignId, p_user: userId })) as MemberRole | null;
   },
   async loadCharacter(characterId) {
     const row = orThrow(
@@ -80,6 +78,10 @@ const deps: RollDeps = {
   async gameSeconds(campaignId) {
     const row = orThrow(await admin.from('campaigns').select('game_seconds').eq('id', campaignId).single());
     return Number(row?.game_seconds ?? 0);
+  },
+  async itemRequirements(campaignId) {
+    const row = orThrow(await admin.from('campaigns').select('settings').eq('id', campaignId).single());
+    return (row?.settings as { itemStatRequirements?: unknown } | null)?.itemStatRequirements !== false;
   },
   async loadGroup(groupId) {
     const group = orThrow(await admin.from('party_groups').select('campaign_id').eq('id', groupId).maybeSingle());

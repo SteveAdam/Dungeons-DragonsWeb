@@ -16,6 +16,9 @@ import {
   type CreationSrd,
 } from '../_shared/rules-engine/index.ts';
 
+/** P4-10: a spectator reads what a player reads and changes nothing. */
+export type MemberRole = 'dm' | 'player' | 'spectator';
+
 export interface CreateArgs {
   p_actor: string;
   p_campaign: string;
@@ -30,7 +33,7 @@ export interface CreateDeps {
   /** The user id for an access token, or null when the token is missing, expired or forged. */
   userFromToken(token: string): Promise<string | null>;
   /** The caller's role in the campaign, or null when they are not a member. */
-  roleIn(campaignId: string, userId: string): Promise<'dm' | 'player' | null>;
+  roleIn(campaignId: string, userId: string): Promise<MemberRole | null>;
   /** The SRD rows (srd_species, srd_classes, srd_backgrounds, srd_spells, srd_weapons, srd_armor). */
   loadSrd(): Promise<CreationSrd>;
   /** The player's unused ability roll in the campaign: its id and its 24 d6. */
@@ -81,6 +84,7 @@ export async function handle(req: Request, deps: CreateDeps): Promise<Response> 
 
     const role = await deps.roleIn(body.campaignId, userId);
     if (!role) throw new HttpError(403, 'Only members of this campaign can create a character here');
+    if (role === 'spectator') throw new HttpError(403, 'Spectators cannot create characters');
 
     const srd = await deps.loadSrd();
     if (srd.classes.length === 0) throw new HttpError(503, 'The SRD has not been imported yet (pnpm srd:import)');

@@ -55,6 +55,8 @@ const payloads = {
   spotlight: z.object({ groupId: id.nullable(), summary: z.string().max(200).nullable() }).strict(),
   turn: z.object({ name: z.string().min(1).max(120), round: z.number().int().min(1) }).strict(),
   toast: z.object({ message: shortText }).strict(),
+  // P4-10: what this person may see has changed. Only the database sends it (announce_access).
+  access: z.object({ change: z.enum(['removed', 'role', 'deleted']) }).strict(),
   fog_stroke: z
     .object({
       mapId: id,
@@ -86,6 +88,7 @@ export const realtimeEventSchema = z.discriminatedUnion('type', [
   event('spotlight'),
   event('turn'),
   event('toast'),
+  event('access'),
   event('fog_stroke'),
   event('group_moved'),
   event('dialogue_choice'),

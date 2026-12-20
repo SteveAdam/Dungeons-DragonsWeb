@@ -10,9 +10,10 @@ import styles from './calendar.module.css';
 export function PrivateNotes({ campaignId }: { campaignId: string }) {
   const role = useMyRole(campaignId);
   const isPlayer = role.data === 'player';
-  const notes = usePrivateNotes(campaignId, isPlayer);
+  const canRead = isPlayer || role.data === 'spectator';
+  const notes = usePrivateNotes(campaignId, canRead);
   const remove = useDeletePrivateNote(campaignId);
-  if (!isPlayer || !notes.data || notes.data.length === 0) return null;
+  if (!canRead || !notes.data || notes.data.length === 0) return null;
 
   return (
     <section aria-labelledby="private-notes" className={styles.privateNotes}>
@@ -25,14 +26,16 @@ export function PrivateNotes({ campaignId }: { campaignId: string }) {
         {notes.data.map(n => (
           <li key={n.id} className={styles.privateNote}>
             <p className={styles.privateText}>{n.body}</p>
-            <Button
-              variant="ghost"
-              aria-label="Remove this private note"
-              disabled={remove.isPending}
-              onClick={() => remove.mutate(n.id)}
-            >
-              <Trash2 {...ICON_PROPS} />
-            </Button>
+            {isPlayer && (
+              <Button
+                variant="ghost"
+                aria-label="Remove this private note"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(n.id)}
+              >
+                <Trash2 {...ICON_PROPS} />
+              </Button>
+            )}
           </li>
         ))}
       </ul>

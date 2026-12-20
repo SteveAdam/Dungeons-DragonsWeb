@@ -3,7 +3,6 @@
 // lasts three seconds, and every ping is also put into words for the polite live region.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { setPingsEnabled } from '../data/campaigns';
 import { listPingMutes, mutePings, unmutePings } from '../data/pings';
 import {
   createPingGate,
@@ -35,15 +34,6 @@ export function useMutePings(campaignId: string) {
     mutationFn: ({ userId, muted }: { userId: string; muted: boolean }) =>
       muted ? mutePings(campaignId, userId) : unmutePings(campaignId, userId),
     onSuccess: () => client.invalidateQueries({ queryKey: pingMutesKey(campaignId) }),
-  });
-}
-
-/** DM only: whether players may ping (the DM always can). */
-export function useSetPingsEnabled(campaignId: string) {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (on: boolean) => setPingsEnabled(campaignId, on),
-    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.campaign(campaignId), exact: true }),
   });
 }
 

@@ -4,7 +4,7 @@ import { pendingLevels, type LevelUpClass } from '@dnd-manager/rules-engine';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ScrollText } from 'lucide-react';
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
 import { ErrorNotice } from '../../../components/ErrorNotice';
 import { Cell, IconLink, OrnateDivider, PageGrid, Paper } from '../../../components/ui';
 import { getHitDieRoll, type AppliedLevel } from '../../../data/levelup';
@@ -12,6 +12,7 @@ import { listSrdClasses, listSrdSpells } from '../../../data/srd';
 import { queryKeys } from '../../../hooks/queryKeys';
 import { useCampaign } from '../../../hooks/useCampaigns';
 import { useCharacter } from '../../../hooks/useCharacters';
+import { useMyRole } from '../../../hooks/useMembers';
 import { useToasts } from '../../../state/toasts';
 import styles from '../create/create.module.css';
 import { LevelUpFlow } from './LevelUpFlow';
@@ -20,6 +21,7 @@ export default function LevelUpPage() {
   const { campaignId = '', characterId = '' } = useParams();
   const client = useQueryClient();
   const campaign = useCampaign(campaignId);
+  const role = useMyRole(campaignId);
   const character = useCharacter(characterId);
   const classes = useQuery({ queryKey: ['srd', 'classes'], queryFn: listSrdClasses, staleTime: Infinity });
   const spells = useQuery({ queryKey: ['srd', 'spells'], queryFn: listSrdSpells, staleTime: Infinity });
@@ -45,6 +47,8 @@ export default function LevelUpPage() {
   const cls = classes.data?.find(c => c.name === sheet?.className) as LevelUpClass | undefined;
   const pending = sheet ? pendingLevels(sheet) : 0;
 
+  // P4-10: a spectator cannot level up
+  if (role.data === 'spectator') return <Navigate to={back} replace />;
   return (
     <PageGrid className={styles.page}>
       <Cell>

@@ -23,6 +23,7 @@ import {
   resolveRollMode,
   SKILLS,
   successChance,
+  withoutRequirements,
   type Ability,
   type CharacterSheet,
   type CharacterState,
@@ -45,6 +46,9 @@ import {
   absoluteDayFromSeconds,
 } from '../_shared/rules-engine/index.ts';
 
+/** P4-10: a spectator reads what a player reads and changes nothing. */
+export type MemberRole = 'dm' | 'player' | 'spectator';
+
 export type RollKind = 'check' | 'save' | 'attack';
 const KINDS: readonly RollKind[] = ['check', 'save', 'attack'];
 const MODES: readonly RollMode[] = ['normal', 'advantage', 'disadvantage'];
@@ -52,7 +56,7 @@ const MODES: readonly RollMode[] = ['normal', 'advantage', 'disadvantage'];
 export interface CharacterRecord {
   id: string;
   campaignId: string;
-  ownerId: string;
+  ownerId: string | null;
   name: string;
   /** The sheet jsonb, as stored. Checked before use. */
   sheet: unknown;
@@ -103,12 +107,14 @@ export interface RollDeps {
   /** The user id for an access token, or null when the token is missing, expired or forged. */
   userFromToken(token: string): Promise<string | null>;
   /** The caller's role in the campaign, or null when they are not a member. */
-  roleIn(campaignId: string, userId: string): Promise<'dm' | 'player' | null>;
+  roleIn(campaignId: string, userId: string): Promise<MemberRole | null>;
   loadCharacter(characterId: string): Promise<CharacterRecord | null>;
   loadEffects(characterId: string): Promise<EffectRow[]>;
   /** The items the character carries (P2-7): equipped ones give armour class, attacks and effects. */
   loadItems(characterId: string): Promise<ItemRow[]>;
   gameSeconds(campaignId: string): Promise<number>;
+  /** P4-10: whether items' own ability score requirements count (campaigns.settings.itemStatRequirements). */
+  itemRequirements(campaignId: string): Promise<boolean>;
   /** Calls public.roll_d20 with the service role. */
   rollD20(args: RollD20Args): Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
   /** P3-3: the group's campaign and the characters in it, or null when there is no such group. */
@@ -562,15 +568,16 @@ export function bestPassives(members: readonly Record<string, number>[]): Record
 
 /** What the server knows about a character: its checked sheet, effects, items, state and the clock. */
 async function characterContext(character: CharacterRecord, deps: RollDeps) {
-  const [effectRows, itemRows, gameSeconds] = await Promise.all([
+  const [effectRows, itemRows, gameSeconds, requirements] = await Promise.all([
     deps.loadEffects(character.id),
     deps.loadItems(character.id),
     deps.gameSeconds(character.campaignId),
+    deps.itemRequirements(character.campaignId),
   ]);
+  const gear = { sheet: sheetOf(character), items: itemRows.map(itemOf) };
   return {
-    sheet: sheetOf(character),
+    ...(requirements ? gear : withoutRequirements(gear)),
     effects: effectRows.map(effectOf),
-    items: itemRows.map(itemOf),
     gameSeconds,
     state: { conditions: character.conditions as Condition[], exhaustion: character.exhaustion } as CharacterState,
   };
@@ -606,7 +613,7 @@ async function moveGroup(input: MoveGroupInput, userId: string, deps: RollDeps):
 async function answerRequest(
   input: RollInput,
   userId: string,
-  role: 'dm' | 'player',
+  role: MemberRole,
   c: Awaited<ReturnType<typeof characterContext>>,
   deps: RollDeps,
 ): Promise<Response> {
@@ -645,7 +652,7 @@ async function answerRequest(
 
 /** The whole request: CORS, the token, the body, who may roll for whom, then preview or roll. */
 /** Today's weather for the group: a fixed row if the day has one, else the climate's. Players' views become history. */
-async function weatherHere(input: WeatherHereInput, role: 'dm' | 'player', deps: RollDeps): Promise<Response> {
+async function weatherHere(input: WeatherHereInput, role: MemberRole, deps: RollDeps): Promise<Response> {
   const context = await deps.loadWeatherContext(input.campaignId, input.characterId);
   const here = context.position ? context.maps[context.position.mapId] : undefined;
   if (!context.position || !here) return json(200, { weather: null });
@@ -667,7 +674,7 @@ async function weatherHere(input: WeatherHereInput, role: 'dm' | 'player', deps:
       weather: { zoneId: zone.id, day, condition, temperature, wind, trend: 'steady', overridden, note },
     });
   }
-  if (role !== 'dm') {
+  if (role === 'player') {
     const { condition, temperature, wind } = generated;
     await deps.recordWeatherDay(zone.id, day, { condition, temperature, wind });
   }
@@ -706,6 +713,7 @@ export async function handle(req: Request, deps: RollDeps): Promise<Response> {
       throw new HttpError(403, 'You can only roll for your own character');
     }
     if (input.action === 'weather-here') return await weatherHere(input, role, deps);
+    if (role === 'spectator' && input.action !== 'preview') throw new HttpError(403, 'Spectators cannot roll');
     const c = await characterContext(character, deps);
     if (input.action === 'search') {
       // P3-3: one d20 with the Perception bonus, logged; each entry compares it with the bonus in its own skill

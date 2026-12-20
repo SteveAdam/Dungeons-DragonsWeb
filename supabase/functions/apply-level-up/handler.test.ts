@@ -43,9 +43,19 @@ function world(over: Partial<StoredCharacter> = {}, roll: { id: string; die: num
   const calls: ApplyArgs[] = [];
   const deps: LevelUpDeps = {
     userFromToken: t =>
-      Promise.resolve({ 'token-owner': 'owner', 'token-other': 'other', 'token-dm': 'dm' }[t] ?? null),
+      Promise.resolve(
+        { 'token-owner': 'owner', 'token-other': 'other', 'token-dm': 'dm', 'token-watcher': 'watcher' }[t] ?? null,
+      ),
     roleIn: (_c, user) =>
-      Promise.resolve(user === 'dm' ? 'dm' : user === 'other' || user === 'owner' ? 'player' : null),
+      Promise.resolve(
+        user === 'dm'
+          ? 'dm'
+          : user === 'other' || user === 'owner'
+            ? 'player'
+            : user === 'watcher'
+              ? 'spectator'
+              : null,
+      ),
     loadCharacter: id =>
       Promise.resolve(
         id === CHARACTER
@@ -132,6 +142,14 @@ Deno.test('a rolled gain uses the server’s own roll of the Hit Point Die, and 
 Deno.test('a second account cannot apply someone else’s level-up; the DM can', async () => {
   const { deps, calls } = world();
   assert.equal((await call(deps, 'token-other', { characterId: CHARACTER, choices: average(2) })).status, 403);
+  // P4-10: a spectator does not level even a character of their own, and an unowned one is the DM's alone
+  const watched = world({ ownerId: 'watcher' });
+  assert.equal(
+    (await call(watched.deps, 'token-watcher', { characterId: CHARACTER, choices: average(2) })).status,
+    403,
+  );
+  const unowned = world({ ownerId: null });
+  assert.equal((await call(unowned.deps, 'token-other', { characterId: CHARACTER, choices: average(2) })).status, 403);
   assert.equal(calls.length, 0);
   assert.equal((await call(deps, 'token-dm', { characterId: CHARACTER, choices: average(2) })).status, 200);
   assert.equal((await call(deps, null, { characterId: CHARACTER, choices: average(2) })).status, 401);

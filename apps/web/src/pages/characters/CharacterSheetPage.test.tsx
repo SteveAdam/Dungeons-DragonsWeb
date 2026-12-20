@@ -75,7 +75,7 @@ const brannoc: Character = {
 };
 // the potions below are drunk at game time 0, where the campaign's game clock (gameSeconds) stands
 
-function setUp(role: 'dm' | 'player', effects = [] as ReturnType<typeof hillGiantStrength>[]) {
+function setUp(role: 'dm' | 'player' | 'spectator', effects = [] as ReturnType<typeof hillGiantStrength>[]) {
   vi.mocked(membersApi.getMyRole).mockResolvedValue(role);
   vi.mocked(membersApi.listMembers).mockResolvedValue([
     { userId: 'u-player', role: 'player', joinedAt: '', displayName: 'Joel', avatarUrl: null },
@@ -468,5 +468,27 @@ describe('rolling from the sheet', () => {
     expect(rollsApi.previewRoll).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'attack', key: 'longsword', target: 16 }),
     );
+  });
+});
+
+describe('spectators and characters without a player (P4-10)', () => {
+  it('a spectator reads every number and can press nothing on the sheet', async () => {
+    setUp('spectator');
+    const sheet = await renderSheet();
+    expect(await screen.findByText('Spectator: you can read, not change')).toBeInTheDocument();
+    expect(within(sheet).getAllByText('+6').length).toBeGreaterThan(0);
+    const buttons = within(sheet).getAllByRole('button');
+    expect(buttons.length).toBeGreaterThan(20);
+    for (const b of buttons) expect(b).toBeDisabled();
+    expect(within(sheet).queryByRole('link', { name: 'Level up' })).not.toBeInTheDocument();
+    // moving between the sections is reading
+    expect(screen.getByRole('tab', { name: 'Pack' })).toBeEnabled();
+  });
+
+  it('says when a character has no player', async () => {
+    setUp('dm');
+    vi.mocked(charactersApi.getCharacter).mockResolvedValue({ ...brannoc, ownerId: null });
+    await renderSheet();
+    expect(await screen.findByText('No player')).toBeInTheDocument();
   });
 });

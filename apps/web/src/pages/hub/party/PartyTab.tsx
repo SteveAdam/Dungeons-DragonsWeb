@@ -6,6 +6,7 @@ import type { CharacterSummary } from '../../../data/characters';
 import { friendlyMessage } from '../../../data/errors';
 import { toPurse, type Party, type Wallet } from '../../../data/party';
 import { useCharacters } from '../../../hooks/useCharacters';
+import { useMyRole } from '../../../hooks/useMembers';
 import { useLedger, useParty, useSplitPartyGold, useWallets } from '../../../hooks/useParty';
 import hub from '../hub.module.css';
 import { PartyShortRestButton } from '../../characters/features/ShortRestButton';
@@ -33,6 +34,7 @@ export function PartyTab({ campaignId, dmMode }: Props) {
   const characters = useCharacters(campaignId);
   const wallets = useWallets(campaignId);
   const ledger = useLedger(campaignId);
+  const role = useMyRole(campaignId);
 
   const failed = [party, characters, wallets].find(q => q.isError);
   if (failed) return <ErrorNotice error={failed.error} onRetry={() => failed.refetch()} />;
@@ -109,7 +111,8 @@ export function PartyTab({ campaignId, dmMode }: Props) {
           <AwardCoinsForm campaignId={campaignId} party={party.data} characters={characters.data} />
         </section>
       ) : (
-        mine.length > 0 && (
+        mine.length > 0 &&
+        role.data !== 'spectator' && (
           <section aria-labelledby="party-deposit" className={styles.section}>
             <h2 id="party-deposit" className={styles.heading}>
               Deposit into the pool

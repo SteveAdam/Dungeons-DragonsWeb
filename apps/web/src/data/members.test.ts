@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { supabase } from '../lib/supabase';
 import { fakeQuery } from '../test/fakeQuery';
-import { getMyRole, listMembers, removeMember } from './members';
+import { getMyRole, listMembers, markSeen, removeMember, setMemberRole } from './members';
 
 vi.mock('../lib/supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn(), auth: { getSession: vi.fn() } } }));
 
@@ -96,5 +96,41 @@ describe('removeMember', () => {
       kind: 'validation',
       message: 'A campaign must keep at least one DM.',
     });
+  });
+});
+
+describe('spectators and last seen (P4-10)', () => {
+  it('reads the role and the time, with spectators after players', async () => {
+    from({
+      data: [
+        { user_id: 'u-sam', role: 'spectator', joined_at: '2026-01-01', last_seen_at: null },
+        { user_id: 'u-pia', role: 'player', joined_at: '2026-01-02', last_seen_at: '2026-02-01' },
+      ],
+      error: null,
+    });
+    from({ data: [], error: null });
+    expect((await listMembers('c1')).map(m => [m.userId, m.role, m.lastSeenAt])).toEqual([
+      ['u-pia', 'player', '2026-02-01'],
+      ['u-sam', 'spectator', null],
+    ]);
+  });
+
+  it('says what to do when the owner is removed', async () => {
+    from({ data: null, error: { code: 'P0001', message: 'The owner stays a DM: transfer the campaign first' } });
+    await expect(removeMember('c1', 'u-dm')).rejects.toMatchObject({
+      message: 'The owner cannot be removed. Transfer the campaign first.',
+    });
+  });
+
+  it('changes a role and marks me as seen through the database', async () => {
+    vi.mocked(supabase.rpc).mockReturnValue(fakeQuery({ data: null, error: null }) as never);
+    await setMemberRole('c1', 'u-pia', 'spectator');
+    expect(supabase.rpc).toHaveBeenCalledWith('set_member_role', {
+      p_campaign: 'c1',
+      p_user: 'u-pia',
+      p_role: 'spectator',
+    });
+    await markSeen('c1');
+    expect(supabase.rpc).toHaveBeenCalledWith('mark_seen', { p_campaign: 'c1' });
   });
 });

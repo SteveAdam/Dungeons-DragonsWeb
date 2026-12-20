@@ -4,7 +4,7 @@
 // and calls public.create_character_from_wizard, which only the service role may execute.
 import { createClient } from '@supabase/supabase-js';
 import type { CreationSrd } from '../_shared/rules-engine/index.ts';
-import { handle, type CreateDeps } from './handler.ts';
+import { handle, type CreateDeps, type MemberRole } from './handler.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -27,10 +27,8 @@ const deps: CreateDeps = {
     return error ? null : (data.user?.id ?? null);
   },
   async roleIn(campaignId, userId) {
-    const row = orThrow(
-      await admin.from('members').select('role').eq('campaign_id', campaignId).eq('user_id', userId).maybeSingle(),
-    );
-    return row ? (row.role as 'dm' | 'player') : null;
+    // P4-10: null for a stranger and for everyone in a deleted campaign
+    return orThrow(await admin.rpc('member_role', { p_campaign: campaignId, p_user: userId })) as MemberRole | null;
   },
   async loadSrd() {
     const [species, classes, backgrounds, spells, weapons, armor] = await Promise.all([

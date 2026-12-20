@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BRANNOC, BRANNOC_ITEMS, hillGiantStrength } from './fixtures';
-import { carriedWeight, itemEffects, type InventoryItem } from './items';
+import { carriedWeight, itemEffects, withoutRequirements, type InventoryItem } from './items';
 import { computeSheet } from './sheet';
 
 const clock = { seconds: 0 };
@@ -79,6 +79,21 @@ describe('items on the sheet (P2-7)', () => {
 
   it('without items, the Phase 1 sheet fields are used as before', () => {
     expect(computeSheet(BRANNOC, [], clock).armorClass.value).toBe(18);
+  });
+
+  it('withoutRequirements unlocks an item the character is too weak for, and keeps the Strength of heavy armour', () => {
+    const weak = { ...BRANNOC, abilityScores: { ...BRANNOC.abilityScores, str: 8 } };
+    const gear = equip(
+      BRANNOC_ITEMS.filter(i => i.definition.requirements?.length || i.id === 'chain-mail').map(i => i.id),
+    );
+    const usable = (g: { sheet: typeof weak; items: InventoryItem[] }) =>
+      computeSheet(g.sheet, [], clock, undefined, g.items).attacks.map(a => a.usable);
+    expect(usable({ sheet: weak, items: gear })).toContain(false);
+    const free = withoutRequirements({ sheet: weak, items: gear });
+    expect(usable(free)).not.toContain(false);
+    expect(computeSheet(free.sheet, [], clock, undefined, free.items).speed).toEqual(
+      computeSheet(weak, [], clock, undefined, gear).speed,
+    );
   });
 
   it('carriedWeight adds weight times quantity, for display', () => {

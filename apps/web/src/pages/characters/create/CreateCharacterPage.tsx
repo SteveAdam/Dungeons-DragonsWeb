@@ -1,10 +1,11 @@
 // P2-9: /campaigns/:campaignId/characters/new. Loads the SRD records and the player's draft, then the wizard.
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
-import { useParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
 import { ErrorNotice } from '../../../components/ErrorNotice';
 import { Cell, IconLink, OrnateDivider, PageGrid, Paper } from '../../../components/ui';
 import { getDraft, loadCreationSrd } from '../../../data/creation';
+import { useMyRole } from '../../../hooks/useMembers';
 import { queryKeys } from '../../../hooks/queryKeys';
 import styles from './create.module.css';
 import { Wizard } from './Wizard';
@@ -20,8 +21,11 @@ export default function CreateCharacterPage() {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
+  const role = useMyRole(campaignId);
   const failed = [srd, draft].find(q => q.isError);
 
+  // P4-10: a spectator has no character to make
+  if (role.data === 'spectator') return <Navigate to={`/campaigns/${campaignId}/characters`} replace />;
   return (
     <PageGrid className={styles.page}>
       <Cell>

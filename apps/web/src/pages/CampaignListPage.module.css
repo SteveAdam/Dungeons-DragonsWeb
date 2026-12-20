@@ -94,3 +94,33 @@
   color: var(--wax-red);
   font-weight: 700;
 }
+
+/* P4-10: what a DM deleted in the last 24 hours */
+.deleted {
+  margin-top: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.25rem;
+  color: var(--ink);
+}
+
+.deletedList {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deletedList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+}
+
+.until {
+  flex: 1;
+  color: var(--ink-faded);
+  font-style: italic;
+}

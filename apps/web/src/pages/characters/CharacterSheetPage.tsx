@@ -1,7 +1,7 @@
 // P1-7: the read-only Sheet tab. Every number comes from computeSheet in the rules engine; this page only lays
 // them out. Tapping a save, skill or attack opens the odds popup, which shows the server's own preview of the roll
 // (P2-2) and rolls through the roll Edge Function: the bonus is never sent from here.
-import { computeSheet, type ComputedRoll } from '@dnd-manager/rules-engine';
+import { computeSheet, withoutRequirements, type ComputedRoll } from '@dnd-manager/rules-engine';
 import { Backpack, BookOpen, ChevronRight, Dices, ScrollText, Swords, TrendingUp, UserRound } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
@@ -36,9 +36,10 @@ import { useDetails } from '../../hooks/useSpells';
 import { listSrdClasses, listSrdSpells } from '../../data/srd';
 import { useQuery } from '@tanstack/react-query';
 import type { LevelUpClass } from '@dnd-manager/rules-engine';
-import { useMembers } from '../../hooks/useMembers';
+import { useMembers, useMyRole } from '../../hooks/useMembers';
 import { durationText, timeLeft } from '../../lib/gameClock';
 import { useShowDmIndicator } from '../../state/dmIndicator';
+import { ReadOnly } from '../../components/ReadOnly';
 import { HerePanel } from './here/HerePanel';
 import styles from './CharacterSheetPage.module.css';
 import { EffectsTool } from './EffectsTool';
@@ -75,6 +76,9 @@ export function CharacterSheetPage() {
   const secrets = useEffectSecrets(characterId, effectIds, dmMode);
   const remove = useRemoveEffect(characterId);
   const members = useMembers(campaignId);
+  // P4-10: a spectator reads their sheet and changes nothing
+  const readOnly = useMyRole(campaignId).data === 'spectator';
+  const needsStats = campaign.data?.settings?.itemStatRequirements !== false;
   const gameSeconds = campaign.data?.gameSeconds ?? 0;
   const clock = useMemo(() => ({ seconds: gameSeconds }), [gameSeconds]);
   const [dc, setDc] = useState('');
@@ -83,13 +87,12 @@ export function CharacterSheetPage() {
     null,
   );
 
-  const sheet = useMemo(
-    () =>
-      character.data && items.data
-        ? computeSheet(character.data.sheet, effects.data ?? [], clock, undefined, items.data)
-        : null,
-    [character.data, effects.data, items.data, clock],
-  );
+  const sheet = useMemo(() => {
+    if (!character.data || !items.data) return null;
+    const all = { sheet: character.data.sheet, items: items.data };
+    const gear = needsStats ? all : withoutRequirements(all);
+    return computeSheet(gear.sheet, effects.data ?? [], clock, undefined, gear.items);
+  }, [character.data, effects.data, items.data, clock, needsStats]);
 
   // P2-11: the Spells tab is for casters only; it needs the class table and the spell list
   const isCaster = !!character.data?.sheet.spellcastingAbility;
@@ -186,6 +189,8 @@ export function CharacterSheetPage() {
       <Cell className={styles.topBar}>
         {crumb}
         {owner && <span className={styles.player}>{`Played by ${owner.displayName}`}</span>}
+        {data.ownerId === null && <span className={styles.player}>No player</span>}
+        {readOnly && <Tag>Spectator: you can read, not change</Tag>}
         {isDm && <Toggle checked={dmMode} onChange={setDmMode} label="DM mode" />}
       </Cell>
       {dmMode && (
@@ -198,7 +203,7 @@ export function CharacterSheetPage() {
           </Paper>
         </Cell>
       )}
-      <HerePanel campaignId={campaignId} characterId={characterId} />
+      <HerePanel campaignId={campaignId} characterId={characterId} readOnly={readOnly} />
       <Cell className={styles.body}>
         <RibbonTabs
           aria-label="Character sections"
@@ -211,7 +216,9 @@ export function CharacterSheetPage() {
 
         {activeTab === 'details' ? (
           <Paper as="section" texture="full" role="tabpanel" aria-label="Details" className={styles.sheet}>
-            <DetailsTab characterId={characterId} campaignId={campaignId} />
+            <ReadOnly when={readOnly}>
+              <DetailsTab characterId={characterId} campaignId={campaignId} />
+            </ReadOnly>
           </Paper>
         ) : activeTab === 'spells' ? (
           <Paper as="section" texture="full" role="tabpanel" aria-label="Spells" className={styles.sheet}>
@@ -228,7 +235,7 @@ export function CharacterSheetPage() {
               (() => {
                 const cls = classes.data.find(c => c.name === data.sheet.className) as LevelUpClass | undefined;
                 return cls ? (
-                  <>
+                  <ReadOnly when={readOnly}>
                     <div className={styles.targets}>
                       <label htmlFor={`${id}-spell-ac`}>Target armour class</label>
                       <Input
@@ -265,7 +272,7 @@ export function CharacterSheetPage() {
                         })
                       }
                     />
-                  </>
+                  </ReadOnly>
                 ) : (
                   <p className={styles.muted}>{`The SRD has no class called ${data.sheet.className}.`}</p>
                 );
@@ -280,226 +287,238 @@ export function CharacterSheetPage() {
               effects={effects.data ?? []}
               clock={clock}
               dmMode={dmMode}
+              readOnly={readOnly}
             />
           </Paper>
         ) : (
           // The book spread: who the character is on the left page, what they can do on the right. The pages sit side
           // by side on wide screens and stack on narrower ones.
           <section role="tabpanel" aria-label="Sheet" className={styles.spread}>
-            <Paper as="div" texture="full" className={`${styles.leaf} ${styles.leafLeft}`}>
-              <header className={styles.header}>
-                <div className={styles.title}>
-                  <h1 className={styles.name}>{data.name}</h1>
-                  <p className={styles.muted}>{data.sheet.species}</p>
-                </div>
-                <div className={styles.facts}>
-                  <Box label="Class and level">{`${data.sheet.className} ${sheet.level}`}</Box>
-                  <Box label="Background">{data.sheet.background}</Box>
-                  <Box label="Alignment">{details.data?.alignment || data.sheet.alignment}</Box>
-                </div>
-              </header>
+            <ReadOnly when={readOnly}>
+              <Paper as="div" texture="full" className={`${styles.leaf} ${styles.leafLeft}`}>
+                <header className={styles.header}>
+                  <div className={styles.title}>
+                    <h1 className={styles.name}>{data.name}</h1>
+                    <p className={styles.muted}>{data.sheet.species}</p>
+                  </div>
+                  <div className={styles.facts}>
+                    <Box label="Class and level">{`${data.sheet.className} ${sheet.level}`}</Box>
+                    <Box label="Background">{data.sheet.background}</Box>
+                    <Box label="Alignment">{details.data?.alignment || data.sheet.alignment}</Box>
+                  </div>
+                </header>
 
-              <div className={styles.box}>
-                <div className={styles.boxHead}>
-                  <span className={styles.label}>Experience</span>
-                  <span className={styles.muted}>
-                    {sheet.xp.nextLevelAt === null
-                      ? `${thousands(sheet.xp.total)}: the highest level`
-                      : `${thousands(sheet.xp.total)} of ${thousands(sheet.xp.nextLevelAt)} for Level ${sheet.xp.level + 1}`}
+                <div className={styles.box}>
+                  <div className={styles.boxHead}>
+                    <span className={styles.label}>Experience</span>
+                    <span className={styles.muted}>
+                      {sheet.xp.nextLevelAt === null
+                        ? `${thousands(sheet.xp.total)}: the highest level`
+                        : `${thousands(sheet.xp.total)} of ${thousands(sheet.xp.nextLevelAt)} for Level ${sheet.xp.level + 1}`}
+                    </span>
+                  </div>
+                  <Bar label="Experience" value={sheet.xp.intoLevel} max={sheet.xp.intoLevel + sheet.xp.toNext} />
+                </div>
+
+                <section aria-label="Ability scores" className={styles.abilitySection}>
+                  <SectionTitle>Ability scores</SectionTitle>
+                  <div className={styles.abilities}>
+                    {Object.values(sheet.abilities).map(a => (
+                      <div key={a.ability} className={styles.ability}>
+                        <span className={styles.label}>{a.label}</span>
+                        <b className={a.score !== a.base ? styles.boosted : ''}>{a.score}</b>
+                        <span>{signed(a.modifier)}</span>
+                        {a.applied.length > 0 && <span className={styles.small}>{`${a.applied[0].name}`}</span>}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <RollList
+                  title="Saving throws"
+                  rows={sheet.saves.map(s => ({
+                    key: s.ability,
+                    label: s.label,
+                    roll: s,
+                    marks: s.proficient ? 1 : 0,
+                  }))}
+                  onPick={(anchor, row) =>
+                    open(anchor, `${row.label} saving throw`, 'save', row.label, row.key, row.roll)
+                  }
+                />
+
+                <section aria-labelledby={`${id}-effects`} className={styles.box}>
+                  <h2 id={`${id}-effects`} className={styles.label}>
+                    Active effects
+                  </h2>
+                  {sheet.activeEffects.length === 0 ? (
+                    <p className={styles.muted}>None</p>
+                  ) : (
+                    <ul className={styles.chips}>
+                      {sheet.activeEffects.map(e => (
+                        <li key={e.id}>
+                          <Tag>{`${e.name} · ${durationText(e, clock)}`}</Tag>
+                          {dmMode && !e.id.startsWith('item:') && (
+                            <button
+                              type="button"
+                              className={styles.endEffect}
+                              disabled={remove.isPending}
+                              onClick={() => remove.mutate(e.id)}
+                            >
+                              {`End ${e.name}`}
+                            </button>
+                          )}
+                          {dmMode && secrets.data?.get(e.id) && (
+                            <span className={styles.secret}>{`DM only: ${secrets.data.get(e.id)}`}</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {remove.isError && (
+                    <p role="alert" className={styles.error}>
+                      {friendlyMessage(remove.error)}
+                    </p>
+                  )}
+                  {dmMode && <EffectsTool characterId={characterId} />}
+                </section>
+
+                <FeatureUses
+                  characterId={characterId}
+                  className={data.sheet.className}
+                  level={sheet.level}
+                  abilityScores={data.sheet.abilityScores}
+                  dmMode={dmMode}
+                />
+
+                <section aria-labelledby={`${id}-equipment`} className={styles.box}>
+                  <h2 id={`${id}-equipment`} className={styles.label}>
+                    Equipment
+                  </h2>
+                  <ul className={styles.list}>
+                    {data.sheet.equipment.map(item => (
+                      <li key={item}>{item}</li>
+                    ))}
+                    {sheet.attacks
+                      .filter(a => !a.usable || a.unlockedBy)
+                      .map(a => (
+                        <li key={`gear-${a.id}`}>
+                          {a.name}
+                          <span className={styles.small}>
+                            {a.unlockedBy
+                              ? `Usable for ${a.unlockedBy.expiresAtSeconds ? timeLeft(a.unlockedBy.expiresAtSeconds, clock) : 'now'}, thanks to ${a.unlockedBy.name}`
+                              : a.lockReasons.join('; ')}
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                  {lockedWeapons.length > 0 && (
+                    <p className={styles.muted}>Locked items cannot be used until the need is met.</p>
+                  )}
+                </section>
+              </Paper>
+
+              <Paper as="div" texture="full" className={`${styles.leaf} ${styles.leafRight}`}>
+                <div className={styles.stats}>
+                  <Stat label="Armour" value={String(sheet.armorClass.value)} />
+                  <Stat label="Initiative" value={signed(sheet.initiative.bonus)} />
+                  <Stat label="Speed" value={String(sheet.speed.value)} />
+                  <Stat label="Proficiency" value={signed(sheet.proficiencyBonus)} />
+                </div>
+                <p className={styles.muted}>{`Passive Perception ${sheet.passivePerception}`}</p>
+
+                <div className={styles.box}>
+                  <div className={styles.boxHead}>
+                    <span className={styles.label}>Hit points</span>
+                    <span>
+                      {`${sheet.hp.current} of ${sheet.hp.max}${sheet.hp.temp ? ` (+${sheet.hp.temp} temporary)` : ''} · Hit dice ${sheet.hitDice.remaining}${sheet.hitDice.die}`}
+                    </span>
+                  </div>
+                  <Bar label="Hit points" value={sheet.hp.current} max={sheet.hp.max} health />
+                </div>
+
+                <div className={styles.targets}>
+                  <span>
+                    <label htmlFor={`${id}-dc`}>DC</label>
+                    <Input
+                      id={`${id}-dc`}
+                      type="number"
+                      inputMode="numeric"
+                      placeholder="Ask your DM"
+                      value={dc}
+                      onChange={e => setDc(e.target.value)}
+                    />
+                  </span>
+                  <span>
+                    <label htmlFor={`${id}-ac`}>Target armour class</label>
+                    <Input
+                      id={`${id}-ac`}
+                      type="number"
+                      inputMode="numeric"
+                      placeholder="Ask your DM"
+                      value={ac}
+                      onChange={e => setAc(e.target.value)}
+                    />
                   </span>
                 </div>
-                <Bar label="Experience" value={sheet.xp.intoLevel} max={sheet.xp.intoLevel + sheet.xp.toNext} />
-              </div>
 
-              <section aria-label="Ability scores" className={styles.abilitySection}>
-                <SectionTitle>Ability scores</SectionTitle>
-                <div className={styles.abilities}>
-                  {Object.values(sheet.abilities).map(a => (
-                    <div key={a.ability} className={styles.ability}>
-                      <span className={styles.label}>{a.label}</span>
-                      <b className={a.score !== a.base ? styles.boosted : ''}>{a.score}</b>
-                      <span>{signed(a.modifier)}</span>
-                      {a.applied.length > 0 && <span className={styles.small}>{`${a.applied[0].name}`}</span>}
-                    </div>
-                  ))}
-                </div>
-              </section>
+                <RollList
+                  title="Skills"
+                  hint="tap to roll"
+                  large
+                  rows={sheet.skills.map(s => ({
+                    key: s.key,
+                    label: s.label,
+                    roll: s,
+                    marks: s.expertise ? 2 : s.proficient ? 1 : 0,
+                  }))}
+                  onPick={(anchor, row) => open(anchor, `${row.label} check`, 'check', row.label, row.key, row.roll)}
+                />
 
-              <RollList
-                title="Saving throws"
-                rows={sheet.saves.map(s => ({ key: s.ability, label: s.label, roll: s, marks: s.proficient ? 1 : 0 }))}
-                onPick={(anchor, row) =>
-                  open(anchor, `${row.label} saving throw`, 'save', row.label, row.key, row.roll)
-                }
-              />
-
-              <section aria-labelledby={`${id}-effects`} className={styles.box}>
-                <h2 id={`${id}-effects`} className={styles.label}>
-                  Active effects
-                </h2>
-                {sheet.activeEffects.length === 0 ? (
-                  <p className={styles.muted}>None</p>
-                ) : (
-                  <ul className={styles.chips}>
-                    {sheet.activeEffects.map(e => (
-                      <li key={e.id}>
-                        <Tag>{`${e.name} · ${durationText(e, clock)}`}</Tag>
-                        {dmMode && !e.id.startsWith('item:') && (
+                <section aria-labelledby={`${id}-attacks`} className={styles.attacks}>
+                  <SectionTitle id={`${id}-attacks`}>Attacks</SectionTitle>
+                  <ul className={styles.list}>
+                    {sheet.attacks
+                      .filter(a => a.usable)
+                      .map(a => (
+                        <li key={a.id}>
                           <button
                             type="button"
-                            className={styles.endEffect}
-                            disabled={remove.isPending}
-                            onClick={() => remove.mutate(e.id)}
+                            className={styles.attack}
+                            onClick={e => open(e.currentTarget, a.name, 'attack', a.name, a.id, a)}
                           >
-                            {`End ${e.name}`}
+                            <span>
+                              {a.name}
+                              {a.mastery && <span className={styles.muted}>{` · ${a.mastery}`}</span>}
+                              {a.unlockedBy && (
+                                <span className={styles.small}>
+                                  {`usable for ${a.unlockedBy.expiresAtSeconds ? timeLeft(a.unlockedBy.expiresAtSeconds, clock) : 'now'} (${a.unlockedBy.name})`}
+                                </span>
+                              )}
+                            </span>
+                            <b className={styles.big}>{signed(a.bonus)}</b>
+                            <span>{`${a.damage} ${a.damageType}`}</span>
                           </button>
-                        )}
-                        {dmMode && secrets.data?.get(e.id) && (
-                          <span className={styles.secret}>{`DM only: ${secrets.data.get(e.id)}`}</span>
-                        )}
-                      </li>
-                    ))}
+                        </li>
+                      ))}
                   </ul>
+                </section>
+
+                {sheet.xp.pending > 0 && (
+                  <div className={styles.levelUp}>
+                    <Tag>{`Level up available: ${sheet.xp.pending} ${sheet.xp.pending === 1 ? 'level' : 'levels'} (level ${sheet.xp.level} by XP)`}</Tag>
+                    {!readOnly && (
+                      <IconLink to={`/campaigns/${campaignId}/characters/${characterId}/level-up`} icon={TrendingUp}>
+                        Level up
+                      </IconLink>
+                    )}
+                    <span
+                      className={styles.small}
+                    >{`The sheet stays at level ${sheet.level} until you level up.`}</span>
+                  </div>
                 )}
-                {remove.isError && (
-                  <p role="alert" className={styles.error}>
-                    {friendlyMessage(remove.error)}
-                  </p>
-                )}
-                {dmMode && <EffectsTool characterId={characterId} />}
-              </section>
-
-              <FeatureUses
-                characterId={characterId}
-                className={data.sheet.className}
-                level={sheet.level}
-                abilityScores={data.sheet.abilityScores}
-                dmMode={dmMode}
-              />
-
-              <section aria-labelledby={`${id}-equipment`} className={styles.box}>
-                <h2 id={`${id}-equipment`} className={styles.label}>
-                  Equipment
-                </h2>
-                <ul className={styles.list}>
-                  {data.sheet.equipment.map(item => (
-                    <li key={item}>{item}</li>
-                  ))}
-                  {sheet.attacks
-                    .filter(a => !a.usable || a.unlockedBy)
-                    .map(a => (
-                      <li key={`gear-${a.id}`}>
-                        {a.name}
-                        <span className={styles.small}>
-                          {a.unlockedBy
-                            ? `Usable for ${a.unlockedBy.expiresAtSeconds ? timeLeft(a.unlockedBy.expiresAtSeconds, clock) : 'now'}, thanks to ${a.unlockedBy.name}`
-                            : a.lockReasons.join('; ')}
-                        </span>
-                      </li>
-                    ))}
-                </ul>
-                {lockedWeapons.length > 0 && (
-                  <p className={styles.muted}>Locked items cannot be used until the need is met.</p>
-                )}
-              </section>
-            </Paper>
-
-            <Paper as="div" texture="full" className={`${styles.leaf} ${styles.leafRight}`}>
-              <div className={styles.stats}>
-                <Stat label="Armour" value={String(sheet.armorClass.value)} />
-                <Stat label="Initiative" value={signed(sheet.initiative.bonus)} />
-                <Stat label="Speed" value={String(sheet.speed.value)} />
-                <Stat label="Proficiency" value={signed(sheet.proficiencyBonus)} />
-              </div>
-              <p className={styles.muted}>{`Passive Perception ${sheet.passivePerception}`}</p>
-
-              <div className={styles.box}>
-                <div className={styles.boxHead}>
-                  <span className={styles.label}>Hit points</span>
-                  <span>
-                    {`${sheet.hp.current} of ${sheet.hp.max}${sheet.hp.temp ? ` (+${sheet.hp.temp} temporary)` : ''} · Hit dice ${sheet.hitDice.remaining}${sheet.hitDice.die}`}
-                  </span>
-                </div>
-                <Bar label="Hit points" value={sheet.hp.current} max={sheet.hp.max} health />
-              </div>
-
-              <div className={styles.targets}>
-                <span>
-                  <label htmlFor={`${id}-dc`}>DC</label>
-                  <Input
-                    id={`${id}-dc`}
-                    type="number"
-                    inputMode="numeric"
-                    placeholder="Ask your DM"
-                    value={dc}
-                    onChange={e => setDc(e.target.value)}
-                  />
-                </span>
-                <span>
-                  <label htmlFor={`${id}-ac`}>Target armour class</label>
-                  <Input
-                    id={`${id}-ac`}
-                    type="number"
-                    inputMode="numeric"
-                    placeholder="Ask your DM"
-                    value={ac}
-                    onChange={e => setAc(e.target.value)}
-                  />
-                </span>
-              </div>
-
-              <RollList
-                title="Skills"
-                hint="tap to roll"
-                large
-                rows={sheet.skills.map(s => ({
-                  key: s.key,
-                  label: s.label,
-                  roll: s,
-                  marks: s.expertise ? 2 : s.proficient ? 1 : 0,
-                }))}
-                onPick={(anchor, row) => open(anchor, `${row.label} check`, 'check', row.label, row.key, row.roll)}
-              />
-
-              <section aria-labelledby={`${id}-attacks`} className={styles.attacks}>
-                <SectionTitle id={`${id}-attacks`}>Attacks</SectionTitle>
-                <ul className={styles.list}>
-                  {sheet.attacks
-                    .filter(a => a.usable)
-                    .map(a => (
-                      <li key={a.id}>
-                        <button
-                          type="button"
-                          className={styles.attack}
-                          onClick={e => open(e.currentTarget, a.name, 'attack', a.name, a.id, a)}
-                        >
-                          <span>
-                            {a.name}
-                            {a.mastery && <span className={styles.muted}>{` · ${a.mastery}`}</span>}
-                            {a.unlockedBy && (
-                              <span className={styles.small}>
-                                {`usable for ${a.unlockedBy.expiresAtSeconds ? timeLeft(a.unlockedBy.expiresAtSeconds, clock) : 'now'} (${a.unlockedBy.name})`}
-                              </span>
-                            )}
-                          </span>
-                          <b className={styles.big}>{signed(a.bonus)}</b>
-                          <span>{`${a.damage} ${a.damageType}`}</span>
-                        </button>
-                      </li>
-                    ))}
-                </ul>
-              </section>
-
-              {sheet.xp.pending > 0 && (
-                <div className={styles.levelUp}>
-                  <Tag>{`Level up available: ${sheet.xp.pending} ${sheet.xp.pending === 1 ? 'level' : 'levels'} (level ${sheet.xp.level} by XP)`}</Tag>
-                  <IconLink to={`/campaigns/${campaignId}/characters/${characterId}/level-up`} icon={TrendingUp}>
-                    Level up
-                  </IconLink>
-                  <span className={styles.small}>{`The sheet stays at level ${sheet.level} until you level up.`}</span>
-                </div>
-              )}
-            </Paper>
+              </Paper>
+            </ReadOnly>
           </section>
         )}
       </Cell>

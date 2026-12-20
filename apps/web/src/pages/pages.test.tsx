@@ -88,6 +88,7 @@ function signInAs(role: 'dm' | 'player') {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(campaignsApi.listDeletedCampaigns).mockResolvedValue([]);
   localStorage.clear();
   useDmModeStore.setState({ dmMode: true });
 });
@@ -99,6 +100,23 @@ describe('campaign list', () => {
     expect(await screen.findByText('No campaigns yet')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Campaign name' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Invite code' })).toBeInTheDocument();
+  });
+
+  it('an invite link fills in the code, and joining still takes a press (P4-10)', async () => {
+    renderAt('/campaigns?join=7F3A9C21');
+    expect(await screen.findByRole('textbox', { name: 'Invite code' })).toHaveValue('7F3A9C21');
+    expect(campaignsApi.joinCampaign).not.toHaveBeenCalled();
+  });
+
+  it('lets a DM restore a campaign deleted in the last day (P4-10)', async () => {
+    vi.mocked(campaignsApi.listDeletedCampaigns).mockResolvedValueOnce([
+      { id: 'c9', name: 'Lost Mine', restoreUntil: '2026-12-21T18:00:00Z' },
+    ]);
+    const user = userEvent.setup();
+    renderAt('/campaigns');
+    await user.click(await screen.findByRole('button', { name: 'Restore Lost Mine' }));
+    expect(campaignsApi.restoreCampaign).toHaveBeenCalledWith('c9');
+    await waitFor(() => expect(screen.queryByText('Lost Mine')).not.toBeInTheDocument());
   });
 
   it('lists my campaigns as links to their hubs', async () => {
@@ -344,15 +362,14 @@ describe('hub navigation and errors', () => {
     expect(await screen.findByText('No handouts yet')).toBeInTheDocument();
   });
 
-  it('a DM turns player pings off as a table rule', async () => {
+  it('leads the DM, in DM mode only, to the campaign settings (P4-10)', async () => {
     signInAs('dm');
-    vi.mocked(campaignsApi.setPingsEnabled).mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderAt('/campaigns/c1');
-    const toggle = await screen.findByRole('switch', { name: 'Player pings' });
-    expect(toggle).toBeChecked();
-    await user.click(screen.getByText('Player pings'));
-    expect(campaignsApi.setPingsEnabled).toHaveBeenCalledWith('c1', false);
+    const link = await screen.findByRole('link', { name: 'Campaign settings' });
+    expect(link).toHaveAttribute('href', '/campaigns/c1/settings');
+    await user.click(screen.getByRole('switch', { name: 'DM mode' }));
+    expect(screen.queryByRole('link', { name: 'Campaign settings' })).not.toBeInTheDocument();
   });
 
   it('sends an unknown tab back to Maps', async () => {

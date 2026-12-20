@@ -24,7 +24,8 @@ import { ToastRegion } from './ToastRegion';
 import { DeskFrame, GameIcon, ICON_PROPS, IconLink, iconClasses } from './ui';
 
 function LiveCampaign({ campaignId }: { campaignId: string }) {
-  useLiveCampaign(campaignId);
+  const navigate = useNavigate();
+  useLiveCampaign(campaignId, () => navigate('/campaigns', { replace: true }));
   return null;
 }
 

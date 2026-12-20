@@ -47,7 +47,9 @@ export function useGroupBroadcast(campaignId: string) {
   return useCallback(
     (group: Pick<PartyGroup, 'id' | 'characterIds'>, payload: PayloadOf<'group_moved'>, everyone = false) => {
       if (!realtime) return;
-      const owners = new Set((people ?? []).filter(c => group.characterIds.includes(c.id)).map(c => c.ownerId));
+      const owners = new Set(
+        (people ?? []).filter(c => group.characterIds.includes(c.id)).flatMap(c => c.ownerId ?? []),
+      );
       owners.delete(realtime.userId);
       if (!everyone) for (const user of owners) void realtime.send({ user }, 'group_moved', payload);
       if (shared || everyone) void realtime.send('campaign', 'group_moved', payload);

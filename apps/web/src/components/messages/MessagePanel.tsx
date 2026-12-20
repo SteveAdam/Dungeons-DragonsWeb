@@ -74,7 +74,7 @@ export function MessagePanel({ campaignId }: { campaignId: string }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, setOpen]);
 
-  if (!open || !role.data) return null;
+  if (!open || !role.data || role.data === 'spectator') return null;
   const players = (members.data ?? []).filter(m => m.role === 'player');
   const threadOf = isDm ? playerId : (me ?? null);
   const nameOf = (id: string) => players.find(p => p.userId === id)?.displayName ?? 'A player';

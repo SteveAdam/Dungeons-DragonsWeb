@@ -1,11 +1,20 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { Button, Cell, Input, PageGrid, Paper, SectionTitle, Tag } from '../components/ui';
 import { friendlyMessage } from '../data/errors';
-import { useCampaigns, useCreateCampaign, useJoinCampaign } from '../hooks/useCampaigns';
+import {
+  useCampaigns,
+  useCreateCampaign,
+  useDeletedCampaigns,
+  useJoinCampaign,
+  useRestoreCampaign,
+} from '../hooks/useCampaigns';
 import styles from './CampaignListPage.module.css';
+
+const restoreUntil = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { weekday: 'long', hour: '2-digit', minute: '2-digit' });
 
 export function CampaignListPage() {
   const navigate = useNavigate();
@@ -13,7 +22,11 @@ export function CampaignListPage() {
   const create = useCreateCampaign();
   const join = useJoinCampaign();
   const [name, setName] = useState('');
-  const [code, setCode] = useState('');
+  // P4-10: an invite link carries the code; joining still takes a press of the button
+  const [params] = useSearchParams();
+  const [code, setCode] = useState(params.get('join') ?? '');
+  const deleted = useDeletedCampaigns();
+  const restore = useRestoreCampaign();
 
   function onCreate(e: FormEvent) {
     e.preventDefault();
@@ -69,6 +82,35 @@ export function CampaignListPage() {
               </li>
             ))}
           </ul>
+        )}
+        {deleted.data && deleted.data.length > 0 && (
+          <Paper as="section" texture="flat" aria-labelledby="deleted-campaigns" className={styles.deleted}>
+            <h2 id="deleted-campaigns" className={styles.panelTitle}>
+              Deleted campaigns
+            </h2>
+            <p className={styles.hint}>A deleted campaign can be restored for 24 hours. After that it is gone.</p>
+            {restore.isError && (
+              <p role="alert" className={styles.error}>
+                {friendlyMessage(restore.error)}
+              </p>
+            )}
+            <ul className={styles.deletedList}>
+              {deleted.data.map(c => (
+                <li key={c.id}>
+                  <span className={styles.name}>{c.name}</span>
+                  <span className={styles.until}>{`until ${restoreUntil(c.restoreUntil)}`}</span>
+                  <Button
+                    variant="ghost"
+                    aria-label={`Restore ${c.name}`}
+                    disabled={restore.isPending}
+                    onClick={() => restore.mutate(c.id)}
+                  >
+                    Restore
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Paper>
         )}
       </Cell>
 

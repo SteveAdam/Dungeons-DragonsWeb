@@ -68,7 +68,9 @@ export function useFogBroadcast(campaignId: string, map: CampaignMap | undefined
       if (!realtime || !map) return;
       if (event.kind !== 'reload' && map.fogMode === 'per_group' && event.groupId) {
         const group = groups.find(g => g.id === event.groupId);
-        const owners = new Set((people ?? []).filter(c => group?.characterIds.includes(c.id)).map(c => c.ownerId));
+        const owners = new Set(
+          (people ?? []).filter(c => group?.characterIds.includes(c.id)).flatMap(c => c.ownerId ?? []),
+        );
         owners.delete(realtime.userId);
         for (const user of owners) void realtime.send({ user }, 'fog_stroke', event);
         return;

@@ -131,6 +131,7 @@ export type Database = {
       campaigns: {
         Row: {
           created_at: string;
+          deleted_at: string | null;
           game_seconds: number;
           id: string;
           name: string;
@@ -142,6 +143,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           created_at?: string;
+          deleted_at?: string | null;
           game_seconds?: number;
           id?: string;
           name: string;
@@ -152,6 +154,7 @@ export type Database = {
         };
         Update: {
           created_at?: string;
+          deleted_at?: string | null;
           game_seconds?: number;
           id?: string;
           name?: string;
@@ -234,20 +237,20 @@ export type Database = {
           campaign_id: string;
           character_id: string;
           updated_at: string;
-          used: Json;
+          used: NonNullable<Json>;
         };
         ComputedFields: never;
         Insert: {
           campaign_id: string;
           character_id: string;
           updated_at?: string;
-          used?: Json;
+          used?: NonNullable<Json>;
         };
         Update: {
           campaign_id?: string;
           character_id?: string;
           updated_at?: string;
-          used?: Json;
+          used?: NonNullable<Json>;
         };
         Relationships: [
           {
@@ -319,7 +322,7 @@ export type Database = {
           id: string;
           level_applied: number;
           name: string;
-          owner_id: string;
+          owner_id: string | null;
           sheet: NonNullable<Json>;
           xp: number;
         };
@@ -333,7 +336,7 @@ export type Database = {
           id?: string;
           level_applied?: number;
           name: string;
-          owner_id?: string;
+          owner_id?: string | null;
           sheet?: NonNullable<Json>;
           xp?: number;
         };
@@ -346,7 +349,7 @@ export type Database = {
           id?: string;
           level_applied?: number;
           name?: string;
-          owner_id?: string;
+          owner_id?: string | null;
           sheet?: NonNullable<Json>;
           xp?: number;
         };
@@ -1730,6 +1733,7 @@ export type Database = {
         Row: {
           campaign_id: string;
           joined_at: string;
+          last_seen_at: string | null;
           role: string;
           user_id: string;
         };
@@ -1737,12 +1741,14 @@ export type Database = {
         Insert: {
           campaign_id: string;
           joined_at?: string;
+          last_seen_at?: string | null;
           role?: string;
           user_id: string;
         };
         Update: {
           campaign_id?: string;
           joined_at?: string;
+          last_seen_at?: string | null;
           role?: string;
           user_id?: string;
         };
@@ -2693,6 +2699,45 @@ export type Database = {
           },
         ];
       };
+      settings_log: {
+        Row: {
+          campaign_id: string;
+          created_at: string;
+          id: number;
+          key: string;
+          new_value: Json | null;
+          old_value: Json | null;
+          user_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          campaign_id: string;
+          created_at?: string;
+          id?: never;
+          key: string;
+          new_value?: Json | null;
+          old_value?: Json | null;
+          user_id?: string | null;
+        };
+        Update: {
+          campaign_id?: string;
+          created_at?: string;
+          id?: never;
+          key?: string;
+          new_value?: Json | null;
+          old_value?: Json | null;
+          user_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'settings_log_campaign_id_fkey';
+            columns: ['campaign_id'];
+            isOneToOne: false;
+            referencedRelation: 'campaigns';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       spawn_pins: {
         Row: {
           content_id: string | null;
@@ -3182,6 +3227,7 @@ export type Database = {
         };
       };
       advance_clock: { Args: { p_campaign: string; p_reason?: string; p_seconds: number }; Returns: number };
+      announce_access: { Args: { p_campaign: string; p_change: string; p_user: string }; Returns: undefined };
       append_to_session: { Args: { p_page: string; p_text: string }; Returns: string };
       apply_effect: {
         Args: {
@@ -3297,7 +3343,9 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      campaign_setting_ok: { Args: { p_key: string; p_value: Json }; Returns: boolean };
       can_ping: { Args: { p_campaign: string }; Returns: boolean };
+      can_play: { Args: { c: string }; Returns: boolean };
       can_read_handout_image: { Args: { object_name: string }; Returns: boolean };
       can_read_item: { Args: { i: string }; Returns: boolean };
       can_read_map_image: { Args: { object_name: string }; Returns: boolean };
@@ -3321,6 +3369,7 @@ export type Database = {
       };
       character_campaign: { Args: { c: string }; Returns: string };
       check_source: { Args: { p_source: string }; Returns: undefined };
+      class_column: { Args: { p_class: string; p_column: string; p_level: number }; Returns: number };
       class_slots: { Args: { p_class: string; p_level: number }; Returns: number[] };
       clear_fog: { Args: { p_group: string; p_map: string; p_mode: string }; Returns: number };
       close_check: { Args: { p_request: string }; Returns: undefined };
@@ -3436,9 +3485,19 @@ export type Database = {
       create_official_party: { Args: { c: string }; Returns: string };
       d20: { Args: Record<PropertyKey, never>; Returns: number };
       decline_transfer: { Args: { p_transfer: string }; Returns: undefined };
+      delete_campaign: { Args: { p_campaign: string; p_name: string }; Returns: undefined };
       delete_custom_content: { Args: { p_id: string }; Returns: undefined };
       delete_entity: { Args: { p_entity: string }; Returns: undefined };
       delete_folder: { Args: { p_folder: string }; Returns: undefined };
+      deleted_campaigns: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          deleted_at: string;
+          id: string;
+          name: string;
+          restore_until: string;
+        }[];
+      };
       deposit_to_party: { Args: { p_character: string; p_coins: Json; p_note?: string }; Returns: undefined };
       details_from_sheet: { Args: { s: Json }; Returns: Json };
       details_ok: { Args: { d: Json }; Returns: boolean };
@@ -3475,6 +3534,31 @@ export type Database = {
         };
       };
       evaluate_spawn: { Args: { daytime: boolean; rule: Json }; Returns: number };
+      feature_uses_after_short_rest: { Args: { p_character: string; p_used: Json }; Returns: Json };
+      feature_uses_for: {
+        Args: { p_character: string };
+        Returns: {
+          campaign_id: string;
+          character_id: string;
+          updated_at: string;
+          used: NonNullable<Json>;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'character_feature_uses';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      feature_uses_max: {
+        Args: { p_class: string; p_level: number; p_sheet: Json };
+        Returns: {
+          max: number;
+          name: string;
+          pool: boolean;
+          recovery: string;
+        }[];
+      };
       fog_points_valid: { Args: { max_points: number; p: Json }; Returns: boolean };
       folder_campaign: { Args: { object_name: string }; Returns: string };
       force_move_item: {
@@ -3494,6 +3578,7 @@ export type Database = {
         }[];
       };
       get_table_pause: { Args: { p_campaign: string }; Returns: Json };
+      give_character: { Args: { p_character: string; p_user: string }; Returns: undefined };
       group_campaign: { Args: { g: string }; Returns: string };
       group_entrance_counts: {
         Args: { p_map: string };
@@ -3552,8 +3637,10 @@ export type Database = {
       map_campaign: { Args: { m: string }; Returns: string };
       map_is_revealed: { Args: { m: string }; Returns: boolean };
       mark_handout_seen: { Args: { p_handout: string }; Returns: boolean };
+      mark_seen: { Args: { p_campaign: string }; Returns: undefined };
       mark_thread_read: { Args: { p_campaign: string; p_player: string }; Returns: number };
       max_spell_level: { Args: { p_class: string; p_level: number }; Returns: number };
+      member_role: { Args: { p_campaign: string; p_user: string }; Returns: string };
       message_threads: {
         Args: { p_campaign: string };
         Returns: {
@@ -3705,6 +3792,8 @@ export type Database = {
       };
       pin_campaign: { Args: { p: string }; Returns: string };
       pin_is_revealed: { Args: { p: string }; Returns: boolean };
+      plays_character: { Args: { c: string }; Returns: boolean };
+      purge_deleted_campaigns: { Args: Record<PropertyKey, never>; Returns: number };
       realtime_can_read: { Args: { p_topic: string }; Returns: boolean };
       realtime_can_track: { Args: { p_topic: string }; Returns: boolean };
       record_discovery: { Args: { p_content: string; p_group: string; p_state: string }; Returns: boolean };
@@ -3757,6 +3846,7 @@ export type Database = {
       require_owner_or_dm: { Args: { p_character: string }; Returns: undefined };
       reresolve_links: { Args: { p_campaign: string; p_names: string[] }; Returns: undefined };
       resolve_link: { Args: { p_campaign: string; p_name: string }; Returns: Record<string, unknown> };
+      restore_campaign: { Args: { p_campaign: string }; Returns: undefined };
       resume_table: { Args: { p_campaign: string }; Returns: undefined };
       reveal_content: { Args: { p_content: string; p_group: string; p_state: string }; Returns: undefined };
       reveal_in_web: { Args: { p_id: string; p_kind: string }; Returns: boolean };
@@ -3921,6 +4011,7 @@ export type Database = {
       };
       roll_pool: { Args: { count: number; sides: number }; Returns: number[] };
       roll_random_encounter: { Args: { p_region: string }; Returns: Json };
+      rotate_invite_code: { Args: { p_campaign: string }; Returns: string };
       say_line: {
         Args: {
           p_group_ids: string[];
@@ -3951,6 +4042,7 @@ export type Database = {
         Args: { p_campaign: string; p_channel: string; p_event: string; p_payload: Json; p_target?: string };
         Returns: Json;
       };
+      set_campaign_setting: { Args: { p_campaign: string; p_key: string; p_value: Json }; Returns: undefined };
       set_daylight_hours: { Args: { p_campaign: string; p_end: number; p_start: number }; Returns: undefined };
       set_entity_visibility: {
         Args: { p_entity: string; p_visible: boolean };
@@ -4010,6 +4102,7 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      set_member_role: { Args: { p_campaign: string; p_role: string; p_user: string }; Returns: undefined };
       set_prepared_spells: { Args: { p_character: string; p_prepared: string[] }; Returns: Json };
       set_spotlight: { Args: { p_campaign: string; p_group: string; p_summary?: string }; Returns: undefined };
       shares_campaign: { Args: { other: string }; Returns: boolean };
@@ -4076,6 +4169,7 @@ export type Database = {
       };
       split_party_gold: { Args: { p_party: string }; Returns: undefined };
       target_campaign: { Args: { p_target_id: string; p_target_type: string }; Returns: string };
+      transfer_campaign: { Args: { p_campaign: string; p_user: string }; Returns: undefined };
       unattune_item: {
         Args: { p_item: string };
         Returns: {

@@ -157,3 +157,17 @@ export function equippedGear(
     weapons,
   };
 }
+
+/**
+ * P4-10: the same gear with the items' own ability score requirements left out, for a campaign whose DM has switched
+ * that rule off. The Strength of heavy armour is a core rule and stays.
+ */
+export function withoutRequirements<S extends { weapons: SheetWeapon[] }>(gear: {
+  sheet: S;
+  items: readonly InventoryItem[];
+}): { sheet: S; items: InventoryItem[] } {
+  return {
+    sheet: { ...gear.sheet, weapons: gear.sheet.weapons.map(w => ({ ...w, requirements: [] })) },
+    items: gear.items.map(i => ({ ...i, definition: { ...i.definition, requirements: [] } })),
+  };
+}

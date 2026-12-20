@@ -22,7 +22,8 @@ export function MessagesButton({ campaignId }: { campaignId: string }) {
     nameOf: id => members.data?.find(m => m.userId === id)?.displayName ?? 'A player',
   });
 
-  if (!role.data) return null;
+  // P4-10: a spectator has no thread with the DM
+  if (!role.data || role.data === 'spectator') return null;
   const unread = (threads.data ?? []).reduce((n, t) => n + t.unread, 0);
   return (
     <button

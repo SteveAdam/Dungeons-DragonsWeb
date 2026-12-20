@@ -3,15 +3,22 @@ import { useEffect } from 'react';
 import {
   advanceClock,
   createCampaign,
+  deleteCampaign,
   getCampaign,
   getInviteCode,
   joinCampaign,
   listCampaigns,
-  setOptionalFeats,
-  setPrepareAfterRestOnly,
+  listDeletedCampaigns,
+  listSettingChanges,
+  restoreCampaign,
+  rotateInviteCode,
+  setCampaignSetting,
   subscribeToClock,
+  transferCampaign,
+  withSettings,
   type Campaign,
 } from '../data/campaigns';
+import type { CampaignSettings, SettingKey } from '../lib/campaignSettings';
 import { queryKeys } from './queryKeys';
 
 export const useCampaigns = () => useQuery({ queryKey: queryKeys.campaigns, queryFn: listCampaigns });
@@ -68,31 +75,77 @@ export function useAdvanceClock(campaignId: string) {
   });
 }
 
-/** Keeps the cached game time current while a screen is open: the DM's moves arrive over realtime. */
+/** Keeps the cached game time and rules current while a screen is open: the DM's changes arrive over realtime. */
 export function useLiveClock(campaignId: string | undefined) {
   const client = useQueryClient();
   useEffect(() => {
     if (!campaignId) return;
-    return subscribeToClock(campaignId, gameSeconds =>
-      client.setQueryData<Campaign>(queryKeys.campaign(campaignId), old => (old ? { ...old, gameSeconds } : old)),
+    const patch = (change: Partial<Campaign>) =>
+      client.setQueryData<Campaign>(queryKeys.campaign(campaignId), old => (old ? { ...old, ...change } : old));
+    return subscribeToClock(
+      campaignId,
+      gameSeconds => patch({ gameSeconds }),
+      settings => patch(withSettings(settings)),
     );
   }, [campaignId, client]);
 }
 
-/** DM only (P2-10): the optional feat rule (a feat instead of an Ability Score Improvement). */
-export function useSetOptionalFeats(campaignId: string) {
+/** DM only (P4-10): changes one setting, then reads the campaign and the log again. */
+export function useSetCampaignSetting(campaignId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (on: boolean) => setOptionalFeats(campaignId, on),
-    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.campaign(campaignId), exact: true }),
+    mutationFn: ({ key, value }: { key: SettingKey; value: CampaignSettings[SettingKey] }) =>
+      setCampaignSetting(campaignId, key, value),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.campaign(campaignId), exact: true }),
+        client.invalidateQueries({ queryKey: queryKeys.settingChanges(campaignId) }),
+      ]),
   });
 }
 
-/** DM only (P2-11): whether prepared spells change only after a long rest. */
-export function useSetPrepareAfterRestOnly(campaignId: string) {
+/** DM only: the latest changes to the settings. */
+export const useSettingChanges = (campaignId: string) =>
+  useQuery({ queryKey: queryKeys.settingChanges(campaignId), queryFn: () => listSettingChanges(campaignId) });
+
+/** DM only: a new invite code; the old one stops working. */
+export function useRotateInviteCode(campaignId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (on: boolean) => setPrepareAfterRestOnly(campaignId, on),
-    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.campaign(campaignId), exact: true }),
+    mutationFn: () => rotateInviteCode(campaignId),
+    onSuccess: code => client.setQueryData(queryKeys.inviteCode(campaignId), code),
+  });
+}
+
+/** Owner only. */
+export function useTransferCampaign(campaignId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => transferCampaign(campaignId, userId),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.campaign(campaignId), exact: true }),
+        client.invalidateQueries({ queryKey: queryKeys.members(campaignId) }),
+      ]),
+  });
+}
+
+/** Owner only. */
+export function useDeleteCampaign(campaignId: string) {
+  return useMutation({ mutationFn: (name: string) => deleteCampaign(campaignId, name) });
+}
+
+export const useDeletedCampaigns = () =>
+  useQuery({ queryKey: queryKeys.deletedCampaigns, queryFn: listDeletedCampaigns });
+
+export function useRestoreCampaign() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (campaignId: string) => restoreCampaign(campaignId),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.campaigns, exact: true }),
+        client.invalidateQueries({ queryKey: queryKeys.deletedCampaigns }),
+      ]),
   });
 }

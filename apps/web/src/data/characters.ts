@@ -8,7 +8,8 @@ import { DataError, toDataError } from './errors';
 export interface Character {
   id: string;
   campaignId: string;
-  ownerId: string;
+  /** Null for a character whose player has left the campaign (P4-10): the DM's to hand on. */
+  ownerId: string | null;
   name: string;
   sheet: CharacterSheet;
   createdAt: string;
@@ -17,7 +18,8 @@ export interface Character {
 export interface CharacterSummary {
   id: string;
   campaignId: string;
-  ownerId: string;
+  /** Null for a character whose player has left the campaign (P4-10): the DM's to hand on. */
+  ownerId: string | null;
   name: string;
   xp: number;
   /** The level the sheet is built to; levels above it that XP has reached are pending (P2-6). */
@@ -151,4 +153,10 @@ export async function applyEffect(characterId: string, e: NewEffect): Promise<Ef
     throw toDataError(error);
   }
   return toEffect(data as EffectRow);
+}
+
+/** DM only (P4-10): a character with no owner goes to a player of the campaign. */
+export async function giveCharacter(characterId: string, userId: string): Promise<void> {
+  const { error } = await supabase.rpc('give_character', { p_character: characterId, p_user: userId });
+  if (error) throw error.code === '22023' ? new DataError('validation', `${error.message}.`) : toDataError(error);
 }

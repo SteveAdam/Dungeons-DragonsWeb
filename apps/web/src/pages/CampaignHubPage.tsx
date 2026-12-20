@@ -7,6 +7,7 @@ import {
   Map as MapIcon,
   Scroll,
   ScrollText,
+  Settings,
   Tent,
   Users,
   Waypoints,
@@ -14,15 +15,14 @@ import {
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { Band, Cell, Dice, IconLink, PageGrid, Paper, RibbonTabs, Toggle } from '../components/ui';
-import { friendlyMessage, toDataError } from '../data/errors';
+import { toDataError } from '../data/errors';
 import { ClockWidget } from '../components/ClockWidget';
 import { WeatherCard } from '../components/WeatherCard';
 import { useAuth } from '../auth/authContext';
 import { useCharacters } from '../hooks/useCharacters';
-import { useCampaign, useInviteCode, useSetOptionalFeats, useSetPrepareAfterRestOnly } from '../hooks/useCampaigns';
+import { useCampaign, useInviteCode } from '../hooks/useCampaigns';
 import { useDmMode } from '../hooks/useDmMode';
 import { useMembers } from '../hooks/useMembers';
-import { useSetPingsEnabled } from '../hooks/usePings';
 import { useCalendar } from '../hooks/useCalendar';
 import { calendarClock } from '../lib/gameClock';
 import { useShowDmIndicator } from '../state/dmIndicator';
@@ -66,9 +66,6 @@ export function CampaignHubPage() {
   const members = useMembers(campaignId);
   const { isDm, dmMode, setDmMode } = useDmMode(campaignId);
   const invite = useInviteCode(campaignId, dmMode);
-  const feats = useSetOptionalFeats(campaignId ?? '');
-  const prepareRule = useSetPrepareAfterRestOnly(campaignId ?? '');
-  const pingRule = useSetPingsEnabled(campaignId ?? '');
   useShowDmIndicator(dmMode);
 
   if (!campaignId) return <Navigate to="/campaigns" replace />;
@@ -116,7 +113,7 @@ export function CampaignHubPage() {
         minute: '2-digit',
       })
     : null;
-  // In DM mode the desk (invitation and clock) takes the right third of the grid, two rows tall; the table rules sit
+  // In DM mode the desk (invitation and clock) takes the right third of the grid, two rows tall; the DM's controls sit
   // under the chronicle. Without the desk the chronicle spans the page.
   const desk = dmMode;
 
@@ -156,58 +153,21 @@ export function CampaignHubPage() {
         {isDm && (
           // the switches sit on parchment: ink text never goes straight onto the brick
           <Cell span={desk ? 8 : 12} spanMd={6} className={styles.rulesCell}>
-            <Paper as="section" texture="flat" aria-label="Table rules" className={styles.rules}>
-              {dmMode && (
-                <div className={styles.dmSwitch}>
-                  <Toggle
-                    checked={campaign.data.optionalFeats ?? false}
-                    disabled={feats.isPending}
-                    onChange={on => feats.mutate(on)}
-                    label="Optional feats"
-                  />
-                  <p className={styles.dmHint}>
-                    {feats.isError
-                      ? friendlyMessage(feats.error)
-                      : 'Lets players take a feat instead of an Ability Score Improvement (the feats themselves come later).'}
-                  </p>
-                </div>
-              )}
-              {dmMode && (
-                <div className={styles.dmSwitch}>
-                  <Toggle
-                    checked={campaign.data.prepareAfterRestOnly ?? true}
-                    disabled={prepareRule.isPending}
-                    onChange={on => prepareRule.mutate(on)}
-                    label="Prepare spells after a rest"
-                  />
-                  <p className={styles.dmHint}>
-                    {prepareRule.isError
-                      ? friendlyMessage(prepareRule.error)
-                      : 'Players change their prepared spells only after a long rest, before they next cast with a slot.'}
-                  </p>
-                </div>
-              )}
-              {dmMode && (
-                <div className={styles.dmSwitch}>
-                  <Toggle
-                    checked={campaign.data.pingsEnabled ?? true}
-                    disabled={pingRule.isPending}
-                    onChange={on => pingRule.mutate(on)}
-                    label="Player pings"
-                  />
-                  <p className={styles.dmHint}>
-                    {pingRule.isError
-                      ? friendlyMessage(pingRule.error)
-                      : 'Players can point at a spot on the map for everyone to see. You can always ping.'}
-                  </p>
-                </div>
-              )}
+            <Paper as="section" texture="flat" aria-label="DM controls" className={styles.rules}>
               <div className={styles.dmSwitch}>
                 <Toggle checked={dmMode} onChange={setDmMode} label="DM mode" />
                 <p className={styles.dmHint}>
                   {dmMode ? 'Switch off to see exactly what players see.' : 'You are previewing the player view.'}
                 </p>
               </div>
+              {dmMode && (
+                <div className={styles.dmSwitch}>
+                  <IconLink to={`/campaigns/${campaignId}/settings`} icon={Settings}>
+                    Campaign settings
+                  </IconLink>
+                  <p className={styles.dmHint}>Members, the rules of your table, and the danger zone.</p>
+                </div>
+              )}
             </Paper>
           </Cell>
         )}
