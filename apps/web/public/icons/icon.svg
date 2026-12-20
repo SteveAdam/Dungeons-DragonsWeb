@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- placeholder: a d20 in the app's gold on its dark desk; the die stays inside the maskable safe circle -->
+  <rect width="512" height="512" fill="#1e1610" />
+  <g fill="none" stroke="#c9a24b" stroke-width="14" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M256 106l130 75v150l-130 75-130-75V181z" fill="#120c07" />
+    <path d="M256 176l78 136H178z" fill="#8e2a22" />
+    <path d="M256 106v70M126 181l130-5 130 5M126 181l52 131M386 181l-52 131M126 331l52-19M386 331l-52-19M178 312l78 94 78-94" />
+  </g>
+</svg>

@@ -7,6 +7,8 @@ import type { Here } from '../../../data/here';
 import * as hereApi from '../../../data/here';
 import type { RollRow } from '../../../data/rolls';
 import * as rollsApi from '../../../data/rolls';
+import { useHereSheet } from '../../../state/hereSheet';
+import { axeViolations } from '../../../test/axe';
 import { HerePanel } from './HerePanel';
 
 vi.mock('../../../data/here');
@@ -51,11 +53,11 @@ const roll = (kept: number): RollRow => ({
 
 let notify: (text: string) => void = () => {};
 
-function renderPanel() {
+function renderPanel(props: { sheet?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <HerePanel campaignId={CAMPAIGN} characterId={BRANNOC} />
+      <HerePanel campaignId={CAMPAIGN} characterId={BRANNOC} {...props} />
     </QueryClientProvider>,
   );
 }
@@ -185,5 +187,36 @@ describe('the Here tab (P3-3)', () => {
     expect(await within(panel).findByText(/not with a group yet/)).toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
     expect(hereApi.subscribeToNotices).not.toHaveBeenCalled();
+  });
+});
+
+describe('the phone shell sheet (P4-11)', () => {
+  beforeEach(() => useHereSheet.setState({ open: true }));
+
+  it('is open without a press, folds to its handle, and tells the rest of the screen its height', async () => {
+    const user = userEvent.setup();
+    const { unmount, container } = renderPanel({ sheet: true });
+    const sheet = screen.getByRole('complementary', { name: 'Here' });
+    expect(await within(sheet).findByText('Orsa the hedge witch')).toBeVisible();
+    const handle = within(sheet).getByRole('button', { name: 'Here: Mourning Wood' });
+    expect(handle).toHaveAttribute('aria-expanded', 'true');
+    expect(document.documentElement.dataset.hereSheet).toBe('open');
+    expect(await axeViolations(container)).toEqual([]);
+
+    await user.click(handle);
+    expect(handle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(sheet).getByText('Orsa the hedge witch')).not.toBeVisible();
+    expect(document.documentElement.dataset.hereSheet).toBe('closed');
+
+    unmount();
+    expect(document.documentElement.dataset.hereSheet).toBeUndefined();
+  });
+
+  it('still tells of a discovery while it is folded', async () => {
+    useHereSheet.setState({ open: false });
+    renderPanel({ sheet: true });
+    await screen.findByRole('button', { name: 'Here: Mourning Wood' });
+    act(() => notify('You notice a mossy shrine.'));
+    expect(await screen.findByText('You notice a mossy shrine.')).toBeVisible();
   });
 });

@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1176);
+select plan(1185);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2078,6 +2078,25 @@ select throws_ok($$ insert into safety_events (campaign_id, kind, anonymous, use
 select tests.act_as('outsider');
 select throws_ok($$ select request_pause(tests.u('campaign'), true) $$, '42501', null, 'T93: a non-member cannot ask for a pause');
 select throws_ok($$ select get_table_pause(tests.u('campaign')) $$, '42501', null, 'T93: nor see whether the table is paused');
+reset role;
+
+-- T102: the DM's action bar (P4-11): pausing your own table is not rate limited, and Inspiration is the DM's to give
+select tests.act_as('dm');
+select lives_ok($$ select request_pause(tests.u('campaign')) $$, 'T102: a DM pauses again at once');
+select lives_ok($$ select resume_table(tests.u('campaign')) $$, 'T102: and resumes');
+select lives_ok($$ select set_inspiration(tests.u('char:brannoc'), true) $$, 'T102: the DM gives Inspiration');
+select is((select sheet -> 'inspiration' from characters where id = tests.u('char:brannoc')), 'true'::jsonb, 'T102: and the sheet says so');
+select throws_ok($$ select set_inspiration(tests.u('char:brannoc'), null) $$, '22023', null, 'T102: it is on or off');
+reset role;
+select tests.act_as('player');
+select throws_ok($$ select set_inspiration(tests.u('char:brannoc'), false) $$, '42501', 'Only the DM can do that', 'T102: a player cannot change it, not even on their own character');
+reset role;
+select tests.act_as('outsider');
+select throws_ok($$ select set_inspiration(tests.u('char:brannoc'), false) $$, '42501', 'Only the DM can do that', 'T102: nor anyone outside the campaign');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select set_inspiration(tests.u('char:brannoc'), false) $$, 'T102: the DM takes it back');
+select is((select sheet -> 'inspiration' from characters where id = tests.u('char:brannoc')), 'false'::jsonb, 'T102: and it is gone');
 reset role;
 
 -- T94: the NPC dialogue tool (P4-6). Mira speaks to group A (Brannoc and Ivo, the player's); group B is Kael (the

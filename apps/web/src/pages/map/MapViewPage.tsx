@@ -55,6 +55,8 @@ import {
 } from '../../hooks/useFog';
 import { useCreateGroup, usePartyGroups } from '../../hooks/useHere';
 import { useDmMode } from '../../hooks/useDmMode';
+import { useMedia } from '../../hooks/useMedia';
+import { usePlayerShell } from '../../hooks/usePlayerShell';
 import {
   useCreatePin,
   useMap,
@@ -104,6 +106,9 @@ import { BRUSH_MAX, BRUSH_MIN, FogToolbar } from './fog/FogToolbar';
 import { GroupStrip } from './table/GroupStrip';
 import { GroupTracker } from './table/GroupTracker';
 import { ModeSwitch } from './table/ModeSwitch';
+import { HerePanel } from '../characters/here/HerePanel';
+import { ActionBar } from './live/ActionBar';
+import { LiveTools } from './live/LiveTools';
 
 const NO_SUB_MAPS: ReadonlySet<string> = new Set();
 const NO_TRAIL: MapTrailStep[] = [];
@@ -142,6 +147,12 @@ function MapView() {
   // prep mode. Everyone else already has the table view.
   const [mode, setMode] = useMapMode(campaignId);
   const table = dmMode && mode === 'table';
+  // P4-11: the live table's shape: three columns on a tablet held sideways or wider, two under the map on one held
+  // upright, one on a phone. A player on a phone gets the shell: the map, with what is here in a sheet over it.
+  const threePanes = useMedia('panes');
+  const narrow = useMedia('below-tablet');
+  const panes = threePanes ? 'three' : narrow ? 'one' : 'two';
+  const { shell } = usePlayerShell(dmMode ? undefined : campaignId);
 
   const map = useMap(mapId, dmMode);
   const pins = usePins(mapId, dmMode);
@@ -531,6 +542,34 @@ function MapView() {
   }
 
   const current = map.data;
+  const toggleFogTools = () => {
+    setFogTools(v => !v);
+    setBrushMode(null);
+  };
+  const tracker = table && (
+    <GroupTracker
+      groups={groupList}
+      vitals={vitals.data ?? NO_VITALS}
+      mapId={mapId}
+      regions={regionList}
+      selectedGroupId={selectedGroupId}
+      spotlight={spotlight.data ?? null}
+      sharePositions={campaign.data?.shareGroupPositions === true}
+      busy={placeGroup.isPending || setSpotlight.isPending || createGroup.isPending || share.isPending}
+      onSelect={setSelectedGroupId}
+      onJump={target => navigate(`/campaigns/${campaignId}/maps/${target}`)}
+      onBringHere={group => commitToken(group, { x: current.width / 2, y: current.height / 2 })}
+      onMoveToRegion={(group, regionId) => {
+        const region = regionList.find(r => r.id === regionId);
+        if (!region) return;
+        const move = group.mapId !== mapId || group.regionId !== regionId ? { mapId, regionId } : null;
+        placeGroup.mutate({ group, point: { x: region.cx, y: region.cy }, move });
+      }}
+      onSpotlight={(groupId, summary) => setSpotlight.mutate({ groupId, summary })}
+      onNewGroup={() => createGroup.mutate(nextGroup(groupList))}
+      onShare={on => share.mutate(on)}
+    />
+  );
   const size = { width: current.width, height: current.height };
   const cell = gridCellPx(size, current.tools);
   const actionError =
@@ -553,7 +592,7 @@ function MapView() {
     replaceFogM.error ??
     setMapFog.error;
   return (
-    <PageGrid className={styles.mapGrid}>
+    <PageGrid className={`${styles.mapGrid} ${table ? styles.live : ''} ${shell ? styles.phoneShell : ''}`}>
       {/* the red band: where you are in the layers, and the way up */}
       <Cell className={styles.topBar}>
         {breadcrumb}
@@ -581,7 +620,7 @@ function MapView() {
       </Cell>
 
       {/* the tool rail: DM tools, then the view tools; a row of its own on narrower screens */}
-      <Cell span={2} spanMd={6} className={styles.rail}>
+      <Cell span={table ? 12 : 2} spanMd={6} className={`${styles.rail} ${table ? styles.railRow : ''}`}>
         {dmMode && !table && (
           <div role="toolbar" aria-label="Map tools" className={styles.tools}>
             <Button
@@ -687,7 +726,7 @@ function MapView() {
             <Ruler {...ICON_PROPS} className={iconClasses.icon} />
             {measuring ? 'Stop measuring' : 'Measure'}
           </Button>
-          {canPing && (
+          {canPing && !shell && (
             <Button
               variant={pinging ? 'primary' : 'ghost'}
               aria-pressed={pinging}
@@ -714,18 +753,6 @@ function MapView() {
           )}
           {table && (
             <>
-              <Button
-                variant={fogTools ? 'primary' : 'ghost'}
-                aria-pressed={fogTools}
-                className={iconClasses.host}
-                onClick={() => {
-                  setFogTools(v => !v);
-                  setBrushMode(null);
-                }}
-              >
-                <EyeOff {...ICON_PROPS} className={iconClasses.icon} />
-                Reveal fog
-              </Button>
               <Button
                 variant={showTokens ? 'primary' : 'ghost'}
                 aria-pressed={showTokens}
@@ -761,7 +788,7 @@ function MapView() {
         </div>
       </Cell>
 
-      <Cell span={10} spanMd={6} className={styles.body}>
+      <Cell span={table ? 12 : 10} spanMd={6} className={styles.body}>
         {measuring && (
           <MeasureBar
             points={route}
@@ -777,6 +804,7 @@ function MapView() {
         {dmMode && fogTools && (
           <FogToolbar
             enabled={fogOn}
+            compact={table}
             perGroup={perGroup}
             brush={brushMode}
             radius={brushRadius}
@@ -826,7 +854,9 @@ function MapView() {
           </p>
         )}
 
-        <div className={styles.layout}>
+        <div className={styles.layout} data-panes={table ? panes : undefined} data-fog-tools={fogTools || undefined}>
+          {/* first in the document where it is first on screen, so Tab goes left to right */}
+          {panes === 'three' && tracker}
           <section
             aria-label="Map"
             className={styles.frame}
@@ -949,30 +979,8 @@ function MapView() {
             )}
           </section>
 
-          {table && (
-            <GroupTracker
-              groups={groupList}
-              vitals={vitals.data ?? NO_VITALS}
-              mapId={mapId}
-              regions={regionList}
-              selectedGroupId={selectedGroupId}
-              spotlight={spotlight.data ?? null}
-              sharePositions={campaign.data?.shareGroupPositions === true}
-              busy={placeGroup.isPending || setSpotlight.isPending || createGroup.isPending || share.isPending}
-              onSelect={setSelectedGroupId}
-              onJump={target => navigate(`/campaigns/${campaignId}/maps/${target}`)}
-              onBringHere={group => commitToken(group, { x: current.width / 2, y: current.height / 2 })}
-              onMoveToRegion={(group, regionId) => {
-                const region = regionList.find(r => r.id === regionId);
-                if (!region) return;
-                const move = group.mapId !== mapId || group.regionId !== regionId ? { mapId, regionId } : null;
-                placeGroup.mutate({ group, point: { x: region.cx, y: region.cy }, move });
-              }}
-              onSpotlight={(groupId, summary) => setSpotlight.mutate({ groupId, summary })}
-              onNewGroup={() => createGroup.mutate(nextGroup(groupList))}
-              onShare={on => share.mutate(on)}
-            />
-          )}
+          {panes !== 'three' && tracker}
+          {table && <LiveTools campaignId={campaignId} />}
           {selected && (
             <PinPanel
               pin={selected}
@@ -1032,6 +1040,32 @@ function MapView() {
           />
         )}
       </Cell>
+      {table && (
+        <ActionBar
+          campaignId={campaignId}
+          groups={groupList}
+          selectedGroupId={selectedGroupId}
+          revealing={fogTools}
+          onReveal={toggleFogTools}
+        />
+      )}
+      {shell && canPing && (
+        <button
+          type="button"
+          className={styles.pingButton}
+          aria-pressed={pinging}
+          onClick={() => {
+            setPingNote(null);
+            toggleTool('ping');
+          }}
+        >
+          <Radio {...ICON_PROPS} />
+          {pinging ? 'Stop pinging' : 'Ping'}
+        </button>
+      )}
+      {shell && (
+        <HerePanel sheet campaignId={campaignId} characterId={shell.characterId} readOnly={me?.role === 'spectator'} />
+      )}
     </PageGrid>
   );
 }

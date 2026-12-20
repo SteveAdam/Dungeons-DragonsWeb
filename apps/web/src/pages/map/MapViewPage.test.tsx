@@ -26,7 +26,11 @@ import * as pingsApi from '../../data/pings';
 import { AuthContext, type AuthState } from '../../auth/authContext';
 import { openCampaignRealtime, setRealtimeTransport } from '../../lib/realtime';
 import { createFakeCampaign, type FakeCampaign } from '../../test/fakeRealtime';
+import { axeViolations } from '../../test/axe';
 import { aGroup } from '../../test/groupFixtures';
+import { setViewport } from '../../test/viewport';
+import * as charactersApi from '../../data/characters';
+import { useHereSheet } from '../../state/hereSheet';
 import { useDmModeStore } from '../../state/dmModeStore';
 import { useMapModeStore } from '../../state/mapMode';
 import type { MapCanvasProps } from './MapCanvas';
@@ -1203,9 +1207,9 @@ describe('table mode and group tokens (P4-2)', () => {
     await goTable(user);
     expect(screen.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('toolbar', { name: 'Map tools' })).not.toBeInTheDocument();
-    // a minimal toolbar: reveal fog (not built yet), the group tokens, measure
+    // a minimal toolbar: the group tokens; revealing fog is on the action bar (P4-11), measure
     const view = screen.getByRole('toolbar', { name: 'View' });
-    expect(within(view).getByRole('button', { name: 'Reveal fog' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Reveal fog' })).toHaveAttribute('aria-pressed', 'false');
     expect(within(view).getByRole('button', { name: 'Group tokens' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(view).getByRole('button', { name: 'Measure' })).toBeInTheDocument();
     expect(within(view).queryByRole('button', { name: /Layers/ })).not.toBeInTheDocument();
@@ -1696,5 +1700,71 @@ describe('pings (P4-4)', () => {
     renderMap(MAP);
     await screen.findByRole('button', { name: 'Ping' });
     expect(screen.queryByText('Pings')).not.toBeInTheDocument();
+  });
+});
+
+describe('the layouts of the live table (P4-11)', () => {
+  const vanguard = aGroup({ id: 'g1', name: 'Vanguard', mapId: 'm1', x: 900, y: 700, characterIds: ['ch1'] });
+  const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const openTable = async () => {
+    signInAs('dm');
+    vi.mocked(groupsApi.listGroups).mockResolvedValue([vanguard]);
+    const user = userEvent.setup();
+    const view = renderMap();
+    await user.click(await screen.findByRole('button', { name: 'Table' }));
+    await screen.findByRole('complementary', { name: 'Party groups' });
+    return view;
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [360, 740, 'one'],
+    [600, 960, 'one'],
+    [768, 1024, 'two'],
+    [1024, 768, 'three'],
+    [1366, 768, 'three'],
+  ])('lays out the DM table at %i x %i as %s', async (width, height, panes) => {
+    setViewport(width, height);
+    const { container } = await openTable();
+    const tracker = screen.getByRole('complementary', { name: 'Party groups' });
+    const frame = screen.getByRole('region', { name: 'Map' });
+    const tools = screen.getByRole('complementary', { name: 'Table tools' });
+    expect(tracker.closest('[data-panes]')).toHaveAttribute('data-panes', panes);
+    // the order of the document is the order on screen: groups left of the map, or under it
+    expect(before(tracker, frame)).toBe(panes === 'three');
+    expect(before(frame, tools)).toBe(true);
+    expect(within(screen.getByRole('toolbar', { name: 'Table actions' })).getAllByRole('button')).toHaveLength(7);
+    expect(document.documentElement.dataset.bottomBar).toBe('actions');
+    if (width === 1024) expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('follows the tablet as it is turned', async () => {
+    const view = setViewport(1024, 768);
+    await openTable();
+    act(() => view.resize(768, 1024));
+    const tracker = screen.getByRole('complementary', { name: 'Party groups' });
+    expect(tracker.closest('[data-panes]')).toHaveAttribute('data-panes', 'two');
+  });
+
+  it.each([
+    [360, true],
+    [600, false],
+    [1366, false],
+  ])('for a player at %i px, the Here sheet over the map: %s', async (width, shell) => {
+    setViewport(width, 740);
+    useHereSheet.setState({ open: true });
+    signInAs('player');
+    vi.mocked(charactersApi.listCharacters).mockResolvedValue([
+      { id: 'ch1', campaignId: 'c1', ownerId: ME, name: 'Aldric', xp: 0, levelApplied: 1 },
+    ]);
+    renderMap();
+    await screen.findByRole('button', { name: 'pin: The Drowned Rat' });
+    if (shell) expect(await screen.findByRole('complementary', { name: 'Here' })).toBeInTheDocument();
+    else expect(screen.queryByRole('complementary', { name: 'Here' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Ping' })).toHaveLength(1);
+    expect(screen.queryByRole('toolbar', { name: 'Table actions' })).not.toBeInTheDocument();
   });
 });

@@ -1291,6 +1291,18 @@ create policy "dm writes positions" on graph_positions for all to authenticated 
     fails: ['T96'],
   },
   {
+    name: 'a player gives themselves Inspiration (P4-11)',
+    why: 'Inspiration would be worth nothing if anyone could take it',
+    sql: `create or replace function set_inspiration(p_character uuid, p_on boolean) returns void language plpgsql volatile security definer set search_path = public as $$ begin perform require_owner_or_dm(p_character); if p_on is null then raise exception 'x' using errcode = '22023'; end if; perform set_config('request.jwt.claims', '', true); update characters set sheet = jsonb_set(sheet, '{inspiration}', to_jsonb(p_on)) where id = p_character; end $$;`,
+    fails: ['T102'],
+  },
+  {
+    name: 'the DM waits five minutes to pause again (P4-11)',
+    why: 'the action bar would refuse to pause a table that was resumed a moment ago',
+    sql: `do $do$ begin execute replace(pg_get_functiondef('request_pause(uuid, boolean)'::regprocedure), 'if not is_dm(p_campaign) then', 'if true then'); end $do$;`,
+    fails: ['T102'],
+  },
+  {
     name: 'spectators may play (P4-10)',
     why: 'a spectator could write wherever a player can',
     sql: `create or replace function can_play(c uuid) returns boolean language sql stable security definer set search_path = public as $$ select is_member(c) $$;`,

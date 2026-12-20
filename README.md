@@ -787,6 +787,28 @@ The player in the bottom-left corner sits in the app shell, so it carries on whi
 - **Transfer** makes another member the owner and a DM. The old owner stays a DM.
 - **Delete** asks for the campaign's name. Nobody can read the campaign from then on, and for 24 hours any of its DMs can restore it from the campaign list. An expired campaign is deleted for good the next time a DM's campaign list is read, so there is no scheduled job. Its map and handout image files stay in storage, where nobody can reach them.
 
+## Tablet and phone layouts (P4-11)
+
+Breakpoints live in `apps/web/src/styles/breakpoints.ts` and nowhere else. CSS asks for them by name, `@media (--phone)`; components ask with `useMedia('phone')`. `pnpm check:tokens` fails on a width typed into a media query.
+
+**The DM's live table** (map page, Table)
+
+- 768 px and wider, held sideways: party groups, map and tools (Dialogue, Combat, Notes) side by side. Upright, the groups and tools go under the map; below 768 px everything is one column.
+- The action bar along the bottom has Reveal, Roll for party, Award XP, Inspiration, Start combat, Undo and Pause table. Combat and undo wait for later work: they can be focused and say why.
+- Inspiration is set by `set_inspiration` (migration `0037_live_session_actions.sql`, DM only), and the player is told with a toast. The same migration lets a DM pause as often as they like.
+
+**The player's phone** (under 600 px, for a player with a character)
+
+- Bottom navigation: Here, Sheet, Pack, Notes. Here is the map with the Here sheet over it; pressing it again folds the sheet. The dice popup fills the screen.
+- The header is one row of icons. The clock, display settings, campaigns and signing out are in its menu.
+
+**Both**
+
+- A press on a campaign in the list opens the tab you left. A plain address opens what it says.
+- "Keep screen on" uses the Screen Wake Lock while a campaign is live. It is hidden where the browser cannot do it.
+- The app can be installed (`apps/web/public/manifest.webmanifest`, placeholder icons). There is no service worker, so nothing private is stored for offline use.
+- `--bottom-bar` and `--here-sheet` (`tokens.css`) are the heights of what is fixed to the bottom. Anything else placed there must be offset by them.
+
 ## Feature uses and the simple short rest
 
 Level 1 to 3 class features with limited uses are tracked on the sheet's **Feature uses** box: Rage, Bardic

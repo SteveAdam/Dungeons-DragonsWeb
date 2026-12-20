@@ -1,5 +1,5 @@
 /* The layout kit: a 12-column page grid and the parts laid on it (see the "Layout kit" design board).
-   12 columns from 1100px, 6 from 700px, 1 below; a cell's span shrinks with the columns. */
+   12 columns from 1100px, 6 from 768px, 1 below; a cell's span shrinks with the columns. */
 
 .grid {
   display: grid;
@@ -18,7 +18,7 @@
   grid-column: span var(--span, 12);
 }
 
-@media (max-width: 1099px) {
+@media (--below-desk) {
   .grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
@@ -28,7 +28,7 @@
   }
 }
 
-@media (max-width: 699px) {
+@media (--below-tablet) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
     padding-inline: 1rem;

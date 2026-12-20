@@ -1,0 +1,275 @@
+/* P4-11: the DM's live table: the tool column, the action bar and the cards it opens. */
+
+/* THE ACTION BAR: iron, with a gold rule, fixed to the bottom. --bottom-bar (tokens.css) is its height. */
+.bar {
+  position: fixed;
+  z-index: 33;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  box-sizing: border-box;
+  height: var(--bottom-bar);
+  border-top: 2px solid var(--gold-dark);
+  background: var(--texture-grain), var(--iron);
+}
+
+.actions {
+  display: flex;
+  align-items: stretch;
+  justify-content: safe center;
+  gap: 0.25rem;
+  height: 100%;
+  padding: 0.2rem 0.5rem calc(0.2rem + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  overflow-x: auto;
+}
+
+.action {
+  display: grid;
+  flex: 1 0 auto;
+  align-content: center;
+  justify-items: center;
+  gap: 0.15rem;
+  min-width: 5rem;
+  max-width: 9rem;
+  min-height: var(--tap);
+  padding: 0.2rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 0.25rem;
+  background: none;
+  color: var(--gold);
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.action > svg {
+  font-size: 1.35rem;
+}
+
+.action:focus-visible {
+  outline-offset: -3px;
+}
+
+.action:hover:not([aria-disabled='true']) {
+  background: var(--highlight);
+}
+
+/* open or on: a gold frame as well as the lighter ground */
+.action[aria-pressed='true'],
+.action[aria-expanded='true'] {
+  border-color: var(--gold);
+  background: var(--highlight);
+}
+
+.action[data-danger] {
+  color: var(--paper);
+}
+
+.action[data-danger] > svg {
+  color: var(--ember);
+}
+
+.action[aria-disabled='true'],
+.action:disabled {
+  color: color-mix(in srgb, var(--paper) 55%, var(--iron));
+  cursor: not-allowed;
+}
+
+/* A CARD FROM THE BAR */
+.sheet {
+  position: fixed;
+  z-index: 42;
+  bottom: calc(var(--bottom-bar) + 0.75rem);
+  left: 50%;
+  display: grid;
+  gap: 0.75rem;
+  box-sizing: border-box;
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - var(--bottom-bar) - 2rem);
+  overflow-y: auto;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--ink);
+  box-shadow: var(--paper-drop);
+  color: var(--ink);
+  transform: translateX(-50%);
+}
+
+.sheet:focus-visible {
+  outline: var(--focus-ring);
+}
+
+.sheetClose {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+}
+
+.sheetTitle {
+  margin: 0 3rem 0 0;
+  color: var(--wax-red);
+  font-size: 1.35rem;
+}
+
+.form {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.field {
+  display: grid;
+  flex: 1 1 9rem;
+  gap: 0.2rem;
+  min-width: 0;
+  font-family: var(--font-ui);
+}
+
+.short {
+  flex: 0 1 5rem;
+}
+
+.select,
+.textarea,
+.field select {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap);
+  box-sizing: border-box;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.25rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-family: var(--font-body);
+}
+
+.textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.list {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.outcome {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px dotted var(--gold-dark);
+}
+
+.outcomeName {
+  flex: 1;
+  font-weight: 700;
+}
+
+.tally {
+  margin: 0 0 0.25rem;
+  font-family: var(--font-heading);
+  font-size: 1.15rem;
+}
+
+.good {
+  color: var(--verdigris);
+}
+
+.bad {
+  color: var(--wax-red);
+}
+
+.muted {
+  margin: 0;
+  color: var(--ink-faded);
+  font-style: italic;
+}
+
+.alert {
+  margin: 0;
+  color: var(--wax-red);
+  font-weight: 700;
+}
+
+/* THE TOOL COLUMN */
+.tools {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+  padding: 0 0.8rem 0.9rem;
+  color: var(--ink);
+}
+
+/* three ribbons share the column, however narrow it is */
+.toolTabs {
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+  margin: 0 -0.8rem;
+  padding: 0 0.4rem;
+}
+
+.toolTabs > button {
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  padding-inline: 0.15rem;
+  font-size: 0.95rem;
+}
+
+.toolBody {
+  margin-top: 0.6rem;
+  min-width: 0;
+}
+
+.reading {
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--rule);
+  background: var(--ink-wash);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (--phone) {
+  .actions {
+    justify-content: flex-start;
+  }
+
+  .sheet {
+    bottom: var(--bottom-bar);
+    left: 0;
+    width: 100%;
+    border-inline: none;
+    transform: none;
+  }
+}
+
+/* small tablets: all seven actions fit without scrolling */
+@media (--below-desk) {
+  .actions {
+    gap: 0;
+    padding-inline: 0.25rem;
+  }
+
+  .action {
+    min-width: 4.25rem;
+    padding-inline: 0.3rem;
+  }
+}

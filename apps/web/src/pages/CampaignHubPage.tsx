@@ -12,7 +12,8 @@ import {
   Users,
   Waypoints,
 } from 'lucide-react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { Band, Cell, Dice, IconLink, PageGrid, Paper, RibbonTabs, Toggle } from '../components/ui';
 import { toDataError } from '../data/errors';
@@ -25,7 +26,9 @@ import { useDmMode } from '../hooks/useDmMode';
 import { useMembers } from '../hooks/useMembers';
 import { useCalendar } from '../hooks/useCalendar';
 import { calendarClock } from '../lib/gameClock';
+import { usePlayerShell } from '../hooks/usePlayerShell';
 import { useShowDmIndicator } from '../state/dmIndicator';
+import { isResume, useLastTabStore } from '../state/lastTab';
 import styles from './CampaignHubPage.module.css';
 import { CalendarTab } from './hub/calendar/CalendarTab';
 import { NotesTab } from './hub/notes/NotesTab';
@@ -67,9 +70,21 @@ export function CampaignHubPage() {
   const { isDm, dmMode, setDmMode } = useDmMode(campaignId);
   const invite = useInviteCode(campaignId, dmMode);
   useShowDmIndicator(dmMode);
+  // P4-11: coming from the list of campaigns, open the tab this person left; a plain address opens what it says
+  const resuming = isResume(useLocation().state) && tab === undefined;
+  const { shell, pending: shellPending } = usePlayerShell(campaignId);
+  const lastTab = useLastTabStore(s => (campaignId ? s.tabs[campaignId]?.hub : undefined));
+  const remember = useLastTabStore(s => s.remember);
+  useEffect(() => {
+    if (campaignId && isTab(tab)) remember(campaignId, 'hub', tab);
+  }, [campaignId, tab, remember]);
 
   if (!campaignId) return <Navigate to="/campaigns" replace />;
   if (tab !== undefined && !isTab(tab)) return <Navigate to={`/campaigns/${campaignId}/maps`} replace />;
+  if (resuming && !shellPending) {
+    if (shell) return <Navigate to={shell.links[shell.last]} replace />;
+    if (isTab(lastTab)) return <Navigate to={`/campaigns/${campaignId}/${lastTab}`} replace />;
+  }
   // the handouts tab is the DM's: anyone else (or the DM previewing the player view) lands on the maps
   const activeTab: TabId = isTab(tab) && (tab !== HANDOUTS_TAB.id || dmMode) ? tab : 'maps';
 
@@ -116,6 +131,7 @@ export function CampaignHubPage() {
   // In DM mode the desk (invitation and clock) takes the right third of the grid, two rows tall; the DM's controls sit
   // under the chronicle. Without the desk the chronicle spans the page.
   const desk = dmMode;
+  const compact = !!shell && tab !== undefined;
 
   return (
     <>
@@ -126,22 +142,27 @@ export function CampaignHubPage() {
           </IconLink>
         </Cell>
 
-        {/* The chronicle spread: the campaign's title page, left-aligned on the grid. */}
-        <Cell as="header" span={desk ? 8 : 12} spanMd={6} className={styles.spreadCell}>
-          <Paper className={styles.spread}>
-            <p className={styles.kicker}>The chronicle of</p>
-            <h1 className={styles.name}>{campaign.data.name}</h1>
-            <p aria-hidden="true" className={styles.ornament}>
-              <span>✦</span>
-            </p>
-            <ul className={styles.chips} aria-label="About this campaign">
-              <li>{`D&D 5e · ${campaign.data.rulesEdition} rules`}</li>
-              <li>{memberLabel}</li>
-              <li>{calendarClock(campaign.data.gameSeconds, calendar.data)}</li>
-            </ul>
-          </Paper>
-          <Dice style={{ left: '-0.5rem', bottom: '-1.2rem', transform: 'rotate(-14deg)' }} />
-        </Cell>
+        {/* The chronicle spread: the campaign's title page, left-aligned on the grid. In the phone shell a tab opens on
+            its own contents instead (P4-11): the title page stays on the campaign's own address. */}
+        {compact ? (
+          <h1 className="visually-hidden">{campaign.data.name}</h1>
+        ) : (
+          <Cell as="header" span={desk ? 8 : 12} spanMd={6} className={styles.spreadCell}>
+            <Paper className={styles.spread}>
+              <p className={styles.kicker}>The chronicle of</p>
+              <h1 className={styles.name}>{campaign.data.name}</h1>
+              <p aria-hidden="true" className={styles.ornament}>
+                <span>✦</span>
+              </p>
+              <ul className={styles.chips} aria-label="About this campaign">
+                <li>{`D&D 5e · ${campaign.data.rulesEdition} rules`}</li>
+                <li>{memberLabel}</li>
+                <li>{calendarClock(campaign.data.gameSeconds, calendar.data)}</li>
+              </ul>
+            </Paper>
+            <Dice style={{ left: '-0.5rem', bottom: '-1.2rem', transform: 'rotate(-14deg)' }} />
+          </Cell>
+        )}
 
         {desk && (
           <Cell as="aside" span={4} spanMd={6} aria-label="DM desk" className={styles.desk}>
@@ -172,16 +193,18 @@ export function CampaignHubPage() {
           </Cell>
         )}
 
-        <Cell>
-          <Band
-            items={[
-              nextSession ? `Next session: ${nextSession}` : null,
-              `In the world it is ${calendarClock(campaign.data.gameSeconds, calendar.data)}`,
-            ]}
-          />
-        </Cell>
+        {!compact && (
+          <Cell>
+            <Band
+              items={[
+                nextSession ? `Next session: ${nextSession}` : null,
+                `In the world it is ${calendarClock(campaign.data.gameSeconds, calendar.data)}`,
+              ]}
+            />
+          </Cell>
+        )}
 
-        {myCharacter && (
+        {myCharacter && !compact && (
           <Cell>
             <WeatherCard campaignId={campaignId} characterId={myCharacter.id} />
           </Cell>

@@ -42,7 +42,7 @@
 }
 
 /* Phones: the ribbons share the row instead of wrapping. */
-@media (max-width: 30rem) {
+@media (--phone) {
   .tabs {
     flex-wrap: nowrap;
     gap: 0.3rem;

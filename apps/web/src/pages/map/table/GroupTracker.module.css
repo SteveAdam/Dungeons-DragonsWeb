@@ -1,8 +1,11 @@
 .tracker {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 0.75rem;
-  padding: 0.8rem 0.9rem;
+  min-width: 0;
+  padding: 0.8rem 0.7rem;
+  container-type: inline-size;
   color: var(--ink);
 }
 
@@ -31,6 +34,7 @@
 
 .groups {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   margin: 0;
   padding: 0;
@@ -39,6 +43,7 @@
 
 .group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.4rem;
   padding: 0.6rem 0.7rem;
   border: 1px solid var(--gold-dark);
@@ -180,4 +185,31 @@
   gap: 0.3rem;
   padding-top: 0.6rem;
   border-top: 1px solid var(--gold-dark);
+}
+
+/* P4-11: in the live table's narrow column a member's bar takes a line of its own, and buttons the whole width */
+@container (max-width: 17rem) {
+  .member {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .bar {
+    order: 1;
+    grid-column: 1 / -1;
+  }
+
+  .group {
+    padding-inline: 0.5rem;
+  }
+
+  .row > button,
+  .head > button {
+    flex: 1 1 100%;
+    padding-inline: 0.5rem;
+  }
+
+  .select {
+    width: 100%;
+    min-width: 0;
+  }
 }

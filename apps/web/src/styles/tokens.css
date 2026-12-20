@@ -112,10 +112,17 @@
   --font-body: 'IM Fell English', Georgia, serif;
   --font-plain: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
-  /* layout kit: the page grid. 12 columns from 1100px, 6 from 700px, 1 below (see components/ui/Layout). */
+  /* layout kit: the page grid. 12 columns, then 6, then 1 (see components/ui/Layout).
+     The widths where layouts change are in styles/breakpoints.ts: @media cannot read a custom property. */
   --page-max: 85rem;
   --page-gutter: 1.5rem;
   --page-margin: 2.5rem;
+
+  --tap: 2.75rem; /* 44px: the smallest a touch target may be */
+  /* P4-11: what is fixed to the bottom of the screen, and how high it is (hooks/useBottomBar sets data-bottom-bar; the
+     Here sheet over the phone map sets data-here-sheet). Anything else at the bottom sits above both. */
+  --bottom-bar: 0px;
+  --here-sheet: 0px;
 
   --focus-ring: 3px solid var(--gold);
 
@@ -166,6 +173,23 @@
   --ping-6: #e07a2e;
   --ping-7: #d65b9a;
   --ping-8: #7fb83a;
+}
+
+/* the safe area is the part of a phone's screen under its home bar */
+:root[data-bottom-bar='nav'] {
+  --bottom-bar: calc(3.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+:root[data-bottom-bar='actions'] {
+  --bottom-bar: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+:root[data-here-sheet='closed'] {
+  --here-sheet: 3rem;
+}
+
+:root[data-here-sheet='open'] {
+  --here-sheet: 42dvh;
 }
 
 /* Reduce texture: flat surfaces, no shadows. */

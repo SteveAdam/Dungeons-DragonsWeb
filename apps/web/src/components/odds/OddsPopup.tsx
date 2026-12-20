@@ -14,6 +14,7 @@ import {
   type RollModeReason,
 } from '@dnd-manager/rules-engine';
 import { X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { friendlyMessage } from '../../data/errors';
 import type { RollRow } from '../../data/rolls';
@@ -174,8 +175,15 @@ function OddsDialog({ onClose, check, onRoll, anchor, waiting, problem, hideOdds
     }
   }
 
-  return (
-    <div className={styles.backdrop} onClick={onClose}>
+  // outside the page, so that on a phone it can cover the header and the bottom navigation (P4-11)
+  return createPortal(
+    <div
+      className={styles.backdrop}
+      onClick={e => {
+        e.stopPropagation();
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <Paper
         as="div"
         ref={dialog}
@@ -186,7 +194,6 @@ function OddsDialog({ onClose, check, onRoll, anchor, waiting, problem, hideOdds
         aria-describedby={`${id}-subtitle`}
         className={`${styles.card} ${place ? styles.anchored : ''}`}
         style={place}
-        onClick={e => e.stopPropagation()}
         onKeyDown={onKeyDown}
       >
         {/* the Roll button comes first, so it is the first thing reached by keyboard */}
@@ -306,7 +313,8 @@ function OddsDialog({ onClose, check, onRoll, anchor, waiting, problem, hideOdds
           </p>
         )}
       </Paper>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

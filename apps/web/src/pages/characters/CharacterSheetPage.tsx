@@ -4,7 +4,7 @@
 import { computeSheet, withoutRequirements, type ComputedRoll } from '@dnd-manager/rules-engine';
 import { Backpack, BookOpen, ChevronRight, Dices, ScrollText, Swords, TrendingUp, UserRound } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { OddsPopup, type OddsCheck } from '../../components/odds/OddsPopup';
 import {
@@ -39,6 +39,7 @@ import type { LevelUpClass } from '@dnd-manager/rules-engine';
 import { useMembers, useMyRole } from '../../hooks/useMembers';
 import { durationText, timeLeft } from '../../lib/gameClock';
 import { useShowDmIndicator } from '../../state/dmIndicator';
+import { usePlayerShell } from '../../hooks/usePlayerShell';
 import { ReadOnly } from '../../components/ReadOnly';
 import { HerePanel } from './here/HerePanel';
 import styles from './CharacterSheetPage.module.css';
@@ -78,6 +79,9 @@ export function CharacterSheetPage() {
   const members = useMembers(campaignId);
   // P4-10: a spectator reads their sheet and changes nothing
   const readOnly = useMyRole(campaignId).data === 'spectator';
+  // P4-11: in the phone shell the Here tab is in the bottom navigation, and opens over this page only with no map yet
+  const { shell } = usePlayerShell(campaignId);
+  const hereAsked = useSearchParams()[0].has('here');
   const needsStats = campaign.data?.settings?.itemStatRequirements !== false;
   const gameSeconds = campaign.data?.gameSeconds ?? 0;
   const clock = useMemo(() => ({ seconds: gameSeconds }), [gameSeconds]);
@@ -203,7 +207,9 @@ export function CharacterSheetPage() {
           </Paper>
         </Cell>
       )}
-      <HerePanel campaignId={campaignId} characterId={characterId} readOnly={readOnly} />
+      {(!shell || hereAsked) && (
+        <HerePanel campaignId={campaignId} characterId={characterId} readOnly={readOnly} sheet={!!shell} />
+      )}
       <Cell className={styles.body}>
         <RibbonTabs
           aria-label="Character sections"
@@ -300,6 +306,7 @@ export function CharacterSheetPage() {
                   <div className={styles.title}>
                     <h1 className={styles.name}>{data.name}</h1>
                     <p className={styles.muted}>{data.sheet.species}</p>
+                    {data.sheet.inspiration && <Tag>Inspiration</Tag>}
                   </div>
                   <div className={styles.facts}>
                     <Box label="Class and level">{`${data.sheet.className} ${sheet.level}`}</Box>

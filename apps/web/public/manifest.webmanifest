@@ -1,0 +1,17 @@
+{
+  "name": "D&D Manager",
+  "short_name": "D&D Manager",
+  "description": "Maps, characters and notes for your table. Players see only what the DM reveals.",
+  "id": "/",
+  "start_url": "/campaigns",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1e1610",
+  "theme_color": "#120c07",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

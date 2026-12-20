@@ -15,7 +15,7 @@
   box-shadow: var(--paper-drop);
 }
 
-@media (max-width: 760px) {
+@media (--below-tablet) {
   .book {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -349,7 +349,7 @@
   gap: 1rem;
 }
 
-@media (max-width: 1100px) {
+@media (--below-desk) {
   .writeAndPreview {
     grid-template-columns: minmax(0, 1fr);
   }

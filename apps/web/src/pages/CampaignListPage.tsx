@@ -11,6 +11,7 @@ import {
   useJoinCampaign,
   useRestoreCampaign,
 } from '../hooks/useCampaigns';
+import { RESUME } from '../state/lastTab';
 import styles from './CampaignListPage.module.css';
 
 const restoreUntil = (iso: string) =>
@@ -75,7 +76,7 @@ export function CampaignListPage() {
           <ul className={styles.list}>
             {campaigns.data.map(c => (
               <li key={c.id}>
-                <Link to={`/campaigns/${c.id}`} className={styles.card}>
+                <Link to={`/campaigns/${c.id}`} state={RESUME} className={styles.card}>
                   <span className={styles.name}>{c.name}</span>
                   <Tag>{`${c.rulesEdition} rules`}</Tag>
                 </Link>

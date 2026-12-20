@@ -1,0 +1,41 @@
+/* P4-11: the phone's bottom navigation. --bottom-bar (tokens.css) is its height, safe area included. */
+.nav {
+  position: fixed;
+  z-index: 33;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  box-sizing: border-box;
+  height: var(--bottom-bar);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-top: 2px solid var(--gold-dark);
+  background: var(--texture-grain), var(--iron);
+}
+
+.tab {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.1rem;
+  min-height: var(--tap);
+  color: var(--paper-aged);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  line-height: 1.1;
+}
+
+.tab > svg {
+  font-size: 1.35rem;
+}
+
+.tab:focus-visible {
+  outline-offset: -3px;
+}
+
+/* the open tab: gold, with a bar above it, so it does not rest on colour alone */
+.tab[aria-current='page'] {
+  box-shadow: inset 0 0.2rem 0 var(--gold);
+  color: var(--gold);
+}

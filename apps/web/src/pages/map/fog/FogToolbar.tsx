@@ -14,6 +14,8 @@ export const COSMETIC_NOTE =
 
 export interface FogToolbarProps {
   enabled: boolean;
+  /** At the live table the notes fold away, so the map keeps its room (P4-11). */
+  compact?: boolean;
   perGroup: boolean;
   brush: 'reveal' | 'hide' | null;
   radius: number;
@@ -49,8 +51,16 @@ export function FogToolbar(props: FogToolbarProps) {
     );
   }
   const noGroup = perGroup && !groupId;
+  const notes = (
+    <>
+      <p className={styles.keys}>
+        Keys: R reveal brush, H hide brush, [ and ] brush size, Ctrl+Z undo, Esc put the brush down.
+      </p>
+      <p className={styles.help}>{COSMETIC_NOTE}</p>
+    </>
+  );
   return (
-    <section className={styles.bar} aria-label="Fog of war">
+    <section className={styles.bar} aria-label="Fog of war" data-compact={props.compact || undefined}>
       {perGroup && (
         <div className={styles.row}>
           <label htmlFor={`${id}-group`} className={styles.label}>
@@ -137,10 +147,14 @@ export function FogToolbar(props: FogToolbarProps) {
       {noGroup && (
         <p className={styles.help}>Make a party group first: in per-group mode each group has its own fog.</p>
       )}
-      <p className={styles.keys}>
-        Keys: R reveal brush, H hide brush, [ and ] brush size, Ctrl+Z undo, Esc put the brush down.
-      </p>
-      <p className={styles.help}>{COSMETIC_NOTE}</p>
+      {props.compact ? (
+        <details className={styles.about}>
+          <summary>Keys, and what fog hides</summary>
+          {notes}
+        </details>
+      ) : (
+        notes
+      )}
     </section>
   );
 }

@@ -153,7 +153,7 @@
   position: fixed;
   z-index: 50;
   right: 1rem;
-  bottom: 1rem;
+  bottom: calc(var(--bottom-bar) + var(--here-sheet) + 1rem);
   display: grid;
   gap: 0.5rem;
   width: min(22rem, calc(100vw - 2rem));

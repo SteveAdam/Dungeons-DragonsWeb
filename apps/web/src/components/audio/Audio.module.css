@@ -2,7 +2,7 @@
 .mini {
   position: fixed;
   z-index: 34;
-  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(max(1rem + env(safe-area-inset-bottom, 0px), var(--bottom-bar) + var(--here-sheet) + 0.6rem));
   left: 1rem;
   display: grid;
   gap: 0.25rem;
@@ -86,7 +86,7 @@
   position: fixed;
   z-index: 41;
   top: 4.5rem;
-  bottom: 1rem;
+  bottom: calc(var(--bottom-bar) + 1rem);
   left: 1rem;
   display: flex;
   flex-direction: column;

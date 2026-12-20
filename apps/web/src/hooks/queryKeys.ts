@@ -25,6 +25,7 @@ export const queryKeys = {
   groupDiscoveries: (groupIds: string[]) => ['group-discoveries', groupIds.join(',')] as const,
   mapTrail: (mapId: string, includeHidden: boolean) => ['maps', mapId, 'trail', { includeHidden }] as const,
   characters: (campaignId: string) => ['campaigns', campaignId, 'characters'] as const,
+  inspired: (campaignId: string) => ['campaigns', campaignId, 'characters', 'inspired'] as const,
   character: (characterId: string) => ['characters', characterId] as const,
   characterEffects: (characterId: string) => ['characters', characterId, 'effects'] as const,
   rollPreview: (characterId: string, request: object) => ['characters', characterId, 'roll-preview', request] as const,

@@ -25,6 +25,11 @@
   color: var(--paper);
 }
 
+.topBar button[data-variant='ghost'] {
+  border-color: var(--paper);
+  color: var(--paper);
+}
+
 .topBar a {
   color: var(--paper);
 }
@@ -52,7 +57,7 @@
   min-width: 0;
 }
 
-@media (max-width: 1099px) {
+@media (--below-desk) {
   .rail {
     flex-direction: row;
     flex-wrap: wrap;
@@ -62,6 +67,139 @@
     flex-direction: row;
     align-items: center;
   }
+}
+
+/* P4-11: the live table's tools run along the top at every width; the columns below it need the room. */
+.railRow {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.railRow > [role='toolbar'] {
+  flex-direction: row;
+  align-items: center;
+}
+
+/* THE LIVE TABLE: groups, map, tools. data-panes comes from useMedia (styles/breakpoints.ts), so the order of the
+   document and the order on screen change together. */
+.live {
+  max-width: none;
+  padding: 0.6rem 0.6rem 0.75rem;
+  row-gap: 0.5rem;
+}
+
+.live .topBar {
+  padding: 0.35rem 0.9rem;
+}
+
+.layout[data-panes='three'] {
+  grid-template-columns: minmax(10.5rem, 1fr) minmax(0, 3fr) minmax(15.5rem, 1.35fr);
+  gap: 0.6rem;
+}
+
+/* the three columns fill what is left of the screen, and each scrolls on its own */
+.layout[data-panes='three'] > * {
+  max-height: none;
+  height: max(20rem, calc(100dvh - var(--bottom-bar) - 13rem - var(--fog-tools, 0rem)));
+  overflow-y: auto;
+}
+
+/* room to scroll the last group clear of the mini player in the corner */
+.layout[data-panes='three'] > aside:first-child {
+  padding-bottom: 4.5rem;
+}
+
+.layout[data-panes='three'] > .frame {
+  aspect-ratio: auto;
+  overflow: hidden;
+}
+
+.layout[data-fog-tools] {
+  --fog-tools: 7rem;
+}
+
+.layout[data-panes='two'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.layout[data-panes='two'] > .frame {
+  --frame-max-height: 55dvh;
+  grid-column: 1 / -1;
+}
+
+/* THE PLAYER'S PHONE (P4-11): the map fills the screen between the header and the Here sheet. */
+.phoneShell {
+  padding: 0;
+  row-gap: 0.4rem;
+}
+
+.phoneShell .topBar {
+  padding: 0 0.75rem;
+  box-shadow: none;
+}
+
+.phoneShell .breadcrumb {
+  flex: 1;
+  flex-wrap: nowrap;
+  min-width: 0;
+  font-size: 1rem;
+}
+
+.phoneShell .breadcrumb > * {
+  overflow: hidden;
+  min-height: var(--tap);
+  line-height: var(--tap);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phoneShell .crumbSep {
+  flex: none;
+  width: 1.15em;
+}
+
+.phoneShell .rail summary {
+  min-height: var(--tap);
+  box-sizing: border-box;
+}
+
+.phoneShell .rail {
+  padding-inline: 0.5rem;
+}
+
+.phoneShell .frame {
+  aspect-ratio: auto;
+  max-height: none;
+  height: max(12rem, calc(100dvh - var(--bottom-bar) - var(--here-sheet) - 10rem));
+  border-inline: none;
+  border-radius: 0;
+}
+
+/* floating above the Here sheet, where the thumb is */
+.pingButton {
+  position: fixed;
+  z-index: 30;
+  right: 0.75rem;
+  bottom: calc(var(--bottom-bar) + var(--here-sheet) + 0.75rem);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  width: 4rem;
+  height: 4rem;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  background: var(--wax-red);
+  box-shadow: 0 0.3rem 0.8rem var(--shadow);
+  color: var(--paper);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  line-height: 1.05;
+  cursor: pointer;
+}
+
+.pingButton[aria-pressed='true'] {
+  border-style: dashed;
+  background: var(--wax-red-dark);
 }
 
 .breadcrumb {
@@ -112,6 +250,7 @@
 .frame {
   --frame-max-height: calc(100vh - 13rem);
   position: relative;
+  isolation: isolate; /* Leaflet's own layers stay inside the frame */
   align-self: start;
   width: 100%;
   aspect-ratio: var(--map-ratio, 4 / 3);
@@ -280,7 +419,7 @@
 }
 
 /* Phones and small tablets: the map takes the screen and the panel slides up as a bottom sheet. */
-@media (max-width: 48rem) {
+@media (--below-tablet) {
   .layout,
   .layout:has(.panel) {
     grid-template-columns: minmax(0, 1fr);
@@ -294,7 +433,7 @@
     position: fixed;
     z-index: 1000;
     right: 0;
-    bottom: 0;
+    bottom: var(--bottom-bar);
     left: 0;
     max-height: 60vh;
     padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));

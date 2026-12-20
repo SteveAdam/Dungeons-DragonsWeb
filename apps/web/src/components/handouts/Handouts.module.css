@@ -163,7 +163,7 @@
   white-space: pre-wrap;
 }
 
-@media (max-width: 40rem) {
+@media (--below-tablet) {
   .dialog {
     top: auto;
     bottom: 0;

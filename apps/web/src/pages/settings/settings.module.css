@@ -266,7 +266,7 @@
   gap: 0.5rem;
 }
 
-@media (max-width: 1099px) {
+@media (--below-desk) {
   .nav ul {
     position: static;
     display: flex;
@@ -283,7 +283,7 @@
   }
 }
 
-@media (max-width: 699px) {
+@media (--below-tablet) {
   .card {
     padding: 1rem;
   }

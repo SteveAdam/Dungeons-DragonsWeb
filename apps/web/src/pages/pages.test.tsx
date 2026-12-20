@@ -12,6 +12,7 @@ import * as membersApi from '../data/members';
 import * as handoutsApi from '../data/handouts';
 import { DmModeIndicator } from '../components/DmModeIndicator';
 import { useDmModeStore } from '../state/dmModeStore';
+import { useLastTabStore } from '../state/lastTab';
 import { CampaignHubPage } from './CampaignHubPage';
 import { CampaignListPage } from './CampaignListPage';
 
@@ -393,5 +394,27 @@ describe('hub navigation and errors', () => {
     vi.mocked(membersApi.getMyRole).mockResolvedValue('player');
     renderAt('/campaigns/c1');
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
+
+describe('the last open tab (P4-11)', () => {
+  beforeEach(() => useLastTabStore.setState({ tabs: { c1: { hub: 'people' } } }));
+
+  it('is where a press on the campaign goes, while a plain address opens what it says', async () => {
+    const user = userEvent.setup();
+    signInAs('player');
+    const list = renderAt('/campaigns');
+    await user.click(await screen.findByRole('link', { name: /The Sunken Crown/ }));
+    expect(await screen.findByRole('tabpanel', { name: 'People' })).toBeInTheDocument();
+    list.unmount();
+    renderAt('/campaigns/c1');
+    expect(await screen.findByRole('tabpanel', { name: 'Maps' })).toBeInTheDocument();
+  });
+
+  it('is remembered from the address', async () => {
+    signInAs('player');
+    renderAt('/campaigns/c1/maps');
+    await screen.findByRole('tabpanel', { name: 'Maps' });
+    expect(useLastTabStore.getState().tabs.c1?.hub).toBe('maps');
   });
 });

@@ -4075,6 +4075,7 @@ export type Database = {
         };
         Returns: number;
       };
+      set_inspiration: { Args: { p_character: string; p_on: boolean }; Returns: undefined };
       set_item_worn: {
         Args: { p_field: string; p_item: string; p_value: boolean };
         Returns: {

@@ -1,4 +1,6 @@
 .desk {
+  box-sizing: border-box;
+  padding-bottom: calc(var(--bottom-bar) + var(--here-sheet));
   display: flex;
   flex-direction: column;
   min-height: 100vh;
@@ -67,7 +69,7 @@
 }
 
 /* only where the desk shows beside the page, and never when textures are reduced */
-@media (min-width: 1100px) {
+@media (--desk) {
   .props {
     position: fixed;
     inset: 0;
@@ -123,14 +125,50 @@
   }
 }
 
-@media (max-width: 30rem) {
+/* tablets: the name and the header's buttons share a row, so more of the page is on screen (P4-11) */
+@media (--below-desk) {
   .bar {
-    gap: 0.4rem 1rem;
-    padding: 0.6rem 1rem;
+    flex-wrap: nowrap;
+    gap: 0.75rem;
+    padding: 0.4rem 0.9rem 0.6rem;
+  }
+
+  .brand {
+    flex: none;
+    font-size: 1.4rem;
   }
 
   .actions {
-    gap: 0.4rem 0.9rem;
+    flex: 1;
+    gap: 0.25rem 0.9rem;
+  }
+}
+
+@media (--phone) {
+  /* P4-11: one slim row, clear of the notch */
+  .bar {
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+    padding: calc(0.25rem + env(safe-area-inset-top, 0px)) 0.5rem 0.35rem 0.75rem;
+  }
+
+  .brand {
+    font-size: 1.25rem;
+    white-space: nowrap;
+  }
+
+  .brand a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: var(--tap);
+    min-height: var(--tap);
+  }
+
+  .actions {
+    flex: 1;
+    flex-wrap: nowrap;
+    gap: 0;
     font-size: 1rem;
   }
 }
@@ -138,7 +176,7 @@
 /* small print on the desk, under every page */
 .footer {
   position: relative;
-  z-index: 1;
+  z-index: 0; /* under the page: what a page fixes to the bottom of the screen covers it */
   padding: 0.75rem 1.25rem 1rem;
   border-top: 1px solid var(--rule);
   color: color-mix(in srgb, var(--paper) 70%, transparent);

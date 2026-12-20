@@ -8,6 +8,7 @@ import { AuthContext, type AuthState } from '../auth/authContext';
 import { getRealtime, setRealtimeTransport, type PresenceEntry } from '../lib/realtime';
 import { useToasts } from '../state/toasts';
 import { createFakeCampaign, type FakeCampaign } from '../test/fakeRealtime';
+import { setViewport } from '../test/viewport';
 import { AppShell } from './AppShell';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { HeaderPresence, PresenceList } from './PresenceList';
@@ -185,6 +186,22 @@ describe('the app shell', () => {
     expect(screen.getByRole('banner')).toBe(banner);
     expect(getRealtime()).toBe(connection);
     expect(screen.getByText('Connected')).toBeInTheDocument();
+  });
+
+  it('is one row of icons and a menu on a phone, with nothing lost (P4-11)', async () => {
+    setViewport(360, 740);
+    renderShell();
+    await live();
+    const main = within(screen.getByRole('navigation', { name: 'Main' }));
+    for (const name of [/Messages/, 'Pause', /X-card/])
+      expect(await main.findByRole('button', { name })).toBeInTheDocument();
+    expect(await main.findByText('Connected')).toBeInTheDocument();
+    const menu = within(main.getByLabelText('Menu').closest('details') as HTMLElement);
+    expect(menu.getByText('Campaigns')).toBeInTheDocument();
+    expect(menu.getByText('Reduce texture')).toBeInTheDocument();
+    expect(menu.getByText('Plain font')).toBeInTheDocument();
+    expect(menu.getByText('Sign out')).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it('keeps the same audio elements across navigation', async () => {

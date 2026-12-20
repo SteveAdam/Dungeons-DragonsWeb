@@ -1,8 +1,20 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { resolveMedia } from './src/styles/breakpoints.ts';
+
+// P4-11: `@media (--phone)` in a CSS file becomes the real query from src/styles/breakpoints.ts
+const namedBreakpoints = {
+  postcssPlugin: 'named-breakpoints',
+  AtRule: {
+    media(rule: { params: string }) {
+      if (rule.params.includes('(--')) rule.params = resolveMedia(rule.params);
+    },
+  },
+};
 
 export default defineConfig({
   plugins: [react()],
+  css: { postcss: { plugins: [namedBreakpoints] } },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

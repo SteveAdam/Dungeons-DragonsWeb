@@ -59,7 +59,7 @@
   align-content: start;
 }
 
-@media (max-width: 1099px) {
+@media (--below-desk) {
   .forms {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   }

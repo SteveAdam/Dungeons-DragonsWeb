@@ -66,7 +66,11 @@ export function useLiveCampaign(campaignId: string, onLost?: () => void) {
     [realtime, client, campaignId],
   );
 
-  useRealtimeEvent('toast', payload => pushToast(payload.message));
+  useRealtimeEvent('toast', payload => {
+    pushToast(payload.message);
+    // the DM's news may be about a character (Inspiration, P4-11): an open sheet is read again
+    void client.invalidateQueries({ queryKey: ['characters'] });
+  });
   // P4-10: the database already refuses everything; this takes what is on screen away too
   useRealtimeEvent('access', ({ change }) => {
     if (change === 'role') {

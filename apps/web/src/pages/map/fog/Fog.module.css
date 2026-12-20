@@ -73,3 +73,20 @@
 .off {
   margin: 0;
 }
+
+.about > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  font-family: var(--font-ui);
+  cursor: pointer;
+}
+
+/* at the live table: one row of tools where there is room for it */
+.bar[data-compact] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.75rem;
+  padding: 0.4rem 0.7rem;
+}

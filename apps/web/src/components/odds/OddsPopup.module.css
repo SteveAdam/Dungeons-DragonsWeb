@@ -1,4 +1,4 @@
-/* The odds popup: a parchment card next to the action on wide screens, a bottom sheet on phones. */
+/* The odds popup: a parchment card next to the action on wide screens, the whole screen on phones. */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -215,22 +215,50 @@
   color: var(--wax-red);
 }
 
-/* Phones: a bottom sheet over a dark scrim. */
-@media (max-width: 600px) {
+/* Phones: the whole screen, with the Roll button at the bottom where the thumb is (P4-11). */
+@media (--phone) {
   .backdrop {
+    z-index: 60;
     background: var(--scrim);
   }
 
   .card,
   .anchored {
-    top: auto;
-    right: 0;
-    bottom: 0;
-    left: 0;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
     width: auto;
-    max-height: 85vh;
-    border-radius: 0.6rem 0.6rem 0 0;
+    height: 100dvh;
+    max-height: none;
+    box-sizing: border-box;
+    padding: calc(1rem + env(safe-area-inset-top, 0px)) 1.1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+    border: none;
     transform: none;
+  }
+
+  .close {
+    min-width: var(--tap);
+    min-height: var(--tap);
+  }
+
+  /* the card is a column here: only the space above the Roll row stretches */
+  .card > * {
+    flex: none;
+  }
+
+  .percent {
+    font-size: 3rem;
+  }
+
+  .rollRow {
+    position: sticky;
+    bottom: 0;
+    margin-top: auto;
+  }
+
+  .rollRow > button {
+    flex: 1;
+    max-width: 14rem;
   }
 }
 

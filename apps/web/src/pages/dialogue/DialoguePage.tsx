@@ -67,7 +67,16 @@ export default function DialoguePage() {
   return <DialogueTool campaignId={campaignId} npcId={npcId} />;
 }
 
-function DialogueTool({ campaignId, npcId }: { campaignId: string; npcId: string }) {
+/** `compact` is the live table's column (P4-11): the same tool without the page around it. */
+export function DialogueTool({
+  campaignId,
+  npcId,
+  compact = false,
+}: {
+  campaignId: string;
+  npcId: string;
+  compact?: boolean;
+}) {
   const entities = useEntities(campaignId, true);
   const npc = entities.data?.find(e => e.id === npcId && e.type === 'npc');
   const profile = useNpcProfile(npcId);
@@ -111,6 +120,7 @@ function DialogueTool({ campaignId, npcId }: { campaignId: string; npcId: string
 
   if (entities.isError) return <ErrorNotice error={entities.error} onRetry={() => entities.refetch()} />;
   if (!entities.data) return <LoadingRunes>Finding the NPC…</LoadingRunes>;
+  if (!npc && compact) return <p className={styles.muted}>That NPC is no longer in the codex.</p>;
   if (!npc) return <Navigate to={`/campaigns/${campaignId}/entities`} replace />;
 
   const disposition: Disposition = profile.data?.disposition ?? 'indifferent';
@@ -131,6 +141,145 @@ function DialogueTool({ campaignId, npcId }: { campaignId: string; npcId: string
     );
   }
 
+  const answers =
+    choices.length === 0 ? (
+      <p className={styles.muted}>When a player picks an answer, it shows here.</p>
+    ) : (
+      <ul className={styles.logList}>
+        {choices
+          .filter(c => c.npcId === npcId)
+          .map(c => (
+            <li key={`${c.lineKey}-${c.sender}-${c.at}`}>
+              {`${members.data?.find(m => m.userId === c.sender)?.displayName ?? 'A player'}: “${c.label}”`}{' '}
+              <span className={styles.when}>{time(c.at)}</span>
+            </li>
+          ))}
+      </ul>
+    );
+  const Title = compact ? 'h2' : 'h1';
+  const work = (
+    <>
+      <header className={styles.header}>
+        <Title className={styles.name}>{npc.name}</Title>
+        <label className={styles.field}>
+          <span className={styles.label}>Disposition</span>
+          <select
+            className={styles.select}
+            value={disposition}
+            disabled={setDisposition.isPending}
+            onChange={e => setDisposition.mutate(e.target.value as Disposition)}
+          >
+            {DISPOSITIONS.map(d => (
+              <option key={d} value={d}>
+                {DISPOSITION_WORDS[d]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </header>
+
+      <fieldset className={styles.choices}>
+        <legend className={styles.sectionTitle}>Who is listening</legend>
+        {groupList.length === 0 && <p className={styles.muted}>Make a party group first (on the map’s table).</p>}
+        {groupList.map(g => (
+          <label key={g.id} className={styles.choice}>
+            <input
+              type="checkbox"
+              checked={heard.includes(g.id)}
+              onChange={e => setListening(e.target.checked ? [...heard, g.id] : heard.filter(id => id !== g.id))}
+            />
+            {g.name}
+          </label>
+        ))}
+      </fieldset>
+      <label className={styles.choice}>
+        <input type="checkbox" checked={saveToLog} onChange={e => setSaveToLog(e.target.checked)} />
+        Save what is said to the session log
+      </label>
+      {say.isError && (
+        <p role="alert" className={styles.alert}>
+          {friendlyMessage(say.error)}
+        </p>
+      )}
+
+      <section className={styles.section} aria-labelledby="prepared">
+        <h2 id="prepared" className={styles.sectionTitle}>
+          Prepared lines
+        </h2>
+        {lines.isError && <ErrorNotice error={lines.error} onRetry={() => lines.refetch()} />}
+        {lines.data?.length === 0 && <p className={styles.muted}>No prepared lines yet.</p>}
+        <ul className={styles.lines}>
+          {(lines.data ?? []).map(line =>
+            editing !== 'new' && editing?.id === line.id ? (
+              <li key={line.id}>
+                <LineEditor
+                  campaignId={campaignId}
+                  npcId={npcId}
+                  line={line}
+                  regions={regions.data ?? []}
+                  characters={charList}
+                  onDone={() => setEditing(null)}
+                />
+              </li>
+            ) : (
+              <LineRow
+                key={line.id}
+                npcId={npcId}
+                line={line}
+                eligible={context ? evaluateCondition(line.condition, context) : false}
+                conditionText={describeCondition(line.condition, { region: regionName, character: nameOfChar })}
+                said={said.has(line.id)}
+                busy={say.isPending || heard.length === 0}
+                onSay={() => sayIt(line.text, line.options, { lineId: line.id })}
+                onEdit={() => setEditing(line)}
+              />
+            ),
+          )}
+        </ul>
+        {editing === 'new' ? (
+          <LineEditor
+            campaignId={campaignId}
+            npcId={npcId}
+            line={null}
+            regions={regions.data ?? []}
+            characters={charList}
+            onDone={() => setEditing(null)}
+          />
+        ) : (
+          <div>
+            <Button variant="ghost" className={iconClasses.host} onClick={() => setEditing('new')}>
+              <Plus {...ICON_PROPS} className={iconClasses.icon} />
+              Prepare a line
+            </Button>
+          </div>
+        )}
+      </section>
+
+      <SayNew npcName={npc.name} busy={say.isPending || heard.length === 0} onSay={sayIt} />
+
+      <OfferCheck
+        campaignId={campaignId}
+        npcId={npcId}
+        listening={heard.flatMap(id => groupList.find(g => g.id === id)?.characterIds ?? [])}
+        nameOf={nameOfChar}
+      />
+
+      <CheckResults campaignId={campaignId} npcId={npcId} requests={requests.data ?? []} nameOf={nameOfChar} />
+    </>
+  );
+
+  if (compact) {
+    return (
+      <section aria-label={`Dialogue with ${npc.name}`} className={styles.compact}>
+        {work}
+        <section className={styles.section} aria-label="What the players chose">
+          <h3 className={styles.sectionTitle}>Their answers</h3>
+          {answers}
+        </section>
+      </section>
+    );
+  }
+
   return (
     <PageGrid className={styles.page}>
       <Cell>
@@ -143,112 +292,7 @@ function DialogueTool({ campaignId, npcId }: { campaignId: string; npcId: string
 
       <Cell span={7} spanMd={6}>
         <Paper as="section" texture="full" aria-label={`Dialogue with ${npc.name}`} className={styles.work}>
-          <header className={styles.header}>
-            <h1 className={styles.name}>{npc.name}</h1>
-            <label className={styles.field}>
-              <span className={styles.label}>Disposition</span>
-              <select
-                className={styles.select}
-                value={disposition}
-                disabled={setDisposition.isPending}
-                onChange={e => setDisposition.mutate(e.target.value as Disposition)}
-              >
-                {DISPOSITIONS.map(d => (
-                  <option key={d} value={d}>
-                    {DISPOSITION_WORDS[d]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </header>
-
-          <fieldset className={styles.choices}>
-            <legend className={styles.sectionTitle}>Who is listening</legend>
-            {groupList.length === 0 && <p className={styles.muted}>Make a party group first (on the map’s table).</p>}
-            {groupList.map(g => (
-              <label key={g.id} className={styles.choice}>
-                <input
-                  type="checkbox"
-                  checked={heard.includes(g.id)}
-                  onChange={e => setListening(e.target.checked ? [...heard, g.id] : heard.filter(id => id !== g.id))}
-                />
-                {g.name}
-              </label>
-            ))}
-          </fieldset>
-          <label className={styles.choice}>
-            <input type="checkbox" checked={saveToLog} onChange={e => setSaveToLog(e.target.checked)} />
-            Save what is said to the session log
-          </label>
-          {say.isError && (
-            <p role="alert" className={styles.alert}>
-              {friendlyMessage(say.error)}
-            </p>
-          )}
-
-          <section className={styles.section} aria-labelledby="prepared">
-            <h2 id="prepared" className={styles.sectionTitle}>
-              Prepared lines
-            </h2>
-            {lines.isError && <ErrorNotice error={lines.error} onRetry={() => lines.refetch()} />}
-            {lines.data?.length === 0 && <p className={styles.muted}>No prepared lines yet.</p>}
-            <ul className={styles.lines}>
-              {(lines.data ?? []).map(line =>
-                editing !== 'new' && editing?.id === line.id ? (
-                  <li key={line.id}>
-                    <LineEditor
-                      campaignId={campaignId}
-                      npcId={npcId}
-                      line={line}
-                      regions={regions.data ?? []}
-                      characters={charList}
-                      onDone={() => setEditing(null)}
-                    />
-                  </li>
-                ) : (
-                  <LineRow
-                    key={line.id}
-                    npcId={npcId}
-                    line={line}
-                    eligible={context ? evaluateCondition(line.condition, context) : false}
-                    conditionText={describeCondition(line.condition, { region: regionName, character: nameOfChar })}
-                    said={said.has(line.id)}
-                    busy={say.isPending || heard.length === 0}
-                    onSay={() => sayIt(line.text, line.options, { lineId: line.id })}
-                    onEdit={() => setEditing(line)}
-                  />
-                ),
-              )}
-            </ul>
-            {editing === 'new' ? (
-              <LineEditor
-                campaignId={campaignId}
-                npcId={npcId}
-                line={null}
-                regions={regions.data ?? []}
-                characters={charList}
-                onDone={() => setEditing(null)}
-              />
-            ) : (
-              <div>
-                <Button variant="ghost" className={iconClasses.host} onClick={() => setEditing('new')}>
-                  <Plus {...ICON_PROPS} className={iconClasses.icon} />
-                  Prepare a line
-                </Button>
-              </div>
-            )}
-          </section>
-
-          <SayNew npcName={npc.name} busy={say.isPending || heard.length === 0} onSay={sayIt} />
-
-          <OfferCheck
-            campaignId={campaignId}
-            npcId={npcId}
-            listening={heard.flatMap(id => groupList.find(g => g.id === id)?.characterIds ?? [])}
-            nameOf={nameOfChar}
-          />
-
-          <CheckResults campaignId={campaignId} npcId={npcId} requests={requests.data ?? []} nameOf={nameOfChar} />
+          {work}
         </Paper>
       </Cell>
 
@@ -267,20 +311,7 @@ function DialogueTool({ campaignId, npcId }: { campaignId: string; npcId: string
 
         <Paper as="section" texture="flat" aria-label="What the players chose" className={styles.band}>
           <h2 className={styles.sectionTitle}>Their answers</h2>
-          {choices.length === 0 ? (
-            <p className={styles.muted}>When a player picks an answer, it shows here.</p>
-          ) : (
-            <ul className={styles.logList}>
-              {choices
-                .filter(c => c.npcId === npcId)
-                .map(c => (
-                  <li key={`${c.lineKey}-${c.sender}-${c.at}`}>
-                    {`${members.data?.find(m => m.userId === c.sender)?.displayName ?? 'A player'}: “${c.label}”`}{' '}
-                    <span className={styles.when}>{time(c.at)}</span>
-                  </li>
-                ))}
-            </ul>
-          )}
+          {answers}
         </Paper>
 
         <Paper as="section" texture="flat" aria-label="Session log" className={styles.band}>

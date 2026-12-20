@@ -108,10 +108,69 @@
   font-weight: 700;
 }
 
+/* the phone shell's sheet (P4-11): above the bottom navigation, --here-sheet high */
+.sheet {
+  position: fixed;
+  right: 0;
+  bottom: var(--bottom-bar);
+  left: 0;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: var(--here-sheet);
+  border-top: 2px solid var(--gold-dark);
+  border-radius: 0.9rem 0.9rem 0 0;
+  box-shadow: 0 -0.3rem 1rem var(--shadow);
+  color: var(--ink);
+}
+
+.sheetTitle {
+  flex: none;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+/* the whole first line folds the sheet; the short bar above the words is the usual grab handle */
+.handle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0.55rem 1rem 0.2rem;
+  border: none;
+  background: linear-gradient(var(--gold-dark), var(--gold-dark)) center 0.35rem / 2.4rem 0.22rem no-repeat;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.handle:focus-visible {
+  outline-offset: -4px;
+}
+
+.sheetBody {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 0.75rem;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem 1rem 1rem;
+}
+
+.sheetBody[hidden] {
+  display: none;
+}
+
 /* the discovery notice: a small card at the bottom of the screen while it has something to say */
 .toast {
   position: fixed;
-  bottom: 1.5rem;
+  bottom: calc(var(--bottom-bar) + var(--here-sheet) + 1.5rem);
   left: 50%;
   z-index: 50;
   transform: translateX(-50%);
@@ -126,11 +185,11 @@
   box-shadow: 0 0.3rem 0.8rem var(--shadow);
 }
 
-@media (max-width: 599px) {
+@media (--phone) {
   .ribbon {
     top: auto;
     right: 1rem;
-    bottom: 0;
+    bottom: var(--bottom-bar);
     border-right: 1px solid var(--gold-dark);
     border-bottom: none;
     border-radius: 0.35rem 0.35rem 0 0;
@@ -140,7 +199,7 @@
   .panel {
     top: auto;
     right: 0;
-    bottom: 0;
+    bottom: var(--bottom-bar);
     left: 0;
     width: auto;
     max-height: 70vh;
@@ -148,6 +207,6 @@
   }
 
   .toast {
-    bottom: 3.5rem;
+    bottom: calc(var(--bottom-bar) + var(--here-sheet) + 3.5rem);
   }
 }

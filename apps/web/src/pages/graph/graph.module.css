@@ -31,7 +31,7 @@
   align-items: start;
 }
 
-@media (max-width: 700px) {
+@media (--below-tablet) {
   .filterPaper {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -135,7 +135,7 @@
   align-items: start;
 }
 
-@media (max-width: 900px) {
+@media (--below-desk) {
   .main {
     grid-template-columns: minmax(0, 1fr);
   }

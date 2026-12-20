@@ -18,7 +18,7 @@
   min-width: 0;
 }
 
-@media (max-width: 1099px) {
+@media (--below-desk) {
   .codex {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -28,7 +28,7 @@
   }
 }
 
-@media (max-width: 699px) {
+@media (--below-tablet) {
   .codex,
   .codex.codexPlayer {
     grid-template-columns: minmax(0, 1fr);

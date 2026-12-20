@@ -1,5 +1,6 @@
 // P3-5: one shelf of the library: filters on the left, the entries in the middle, the open entry on the right.
 // On a phone the list comes first, the filters open on request, and an entry takes the whole screen.
+import { MEDIA } from '../../styles/breakpoints';
 import { ArrowLeft, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ErrorNotice } from '../../components/ErrorNotice';
@@ -63,7 +64,7 @@ export function LibraryShelf<T extends { id: string; name: string; custom?: unkn
 
   // the phone's full-screen entry starts at its title, for sight and for screen readers
   useEffect(() => {
-    if (selectedId && window.matchMedia?.('(max-width: 699px)').matches) {
+    if (selectedId && window.matchMedia?.(MEDIA['below-tablet']).matches) {
       panel.current?.querySelector<HTMLElement>('h2')?.focus();
     }
   }, [selectedId]);

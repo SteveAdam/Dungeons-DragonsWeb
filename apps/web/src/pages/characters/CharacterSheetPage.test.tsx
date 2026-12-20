@@ -96,6 +96,11 @@ function setUp(role: 'dm' | 'player' | 'spectator', effects = [] as ReturnType<t
   vi.mocked(charactersApi.getEffectSecrets).mockResolvedValue(new Map(effects.map(e => [e.id, 'Brewed by a hag'])));
 }
 
+// the page asks who is signed in to know whether it sits in the phone shell (P4-11)
+vi.mock('../../auth/authContext', () => ({
+  useAuth: () => ({ session: null, loading: false, signOut: async () => {} }),
+}));
+
 function renderSheet() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
