@@ -51,6 +51,7 @@ export const queryKeys = {
   creationDraft: (campaignId: string) => ['campaigns', campaignId, 'character-draft'] as const,
   hitDieRoll: (characterId: string, level: number) => ['characters', characterId, 'hit-die-roll', level] as const,
   spellState: (characterId: string) => ['characters', characterId, 'spell-state'] as const,
+  featureUses: (characterId: string) => ['characters', characterId, 'feature-uses'] as const,
   details: (characterId: string) => ['characters', characterId, 'details'] as const,
   pinNotes: (pinId: string) => ['pins', pinId, 'notes'] as const,
   mapImage: (path: string) => ['map-image', path] as const,

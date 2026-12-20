@@ -19,6 +19,7 @@ export * from './effects.ts';
 export * from './encounters.ts';
 export * from './environment.ts';
 export * from './equipment.ts';
+export * from './featureUses.ts';
 export * from './fixtures.ts';
 export * from './items.ts';
 export * from './legacy.ts';

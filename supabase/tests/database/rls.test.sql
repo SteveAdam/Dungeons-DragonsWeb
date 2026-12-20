@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1033);
+select plan(1063);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2273,6 +2273,64 @@ reset role;
 
 select tests.act_as('outsider');
 select is((select count(*)::int from graph_positions), 0, 'T96: someone outside the campaign reads no positions');
+reset role;
+
+-- T97: class features with limited uses (0035): spent by the owner or the DM, given back by the rests
+insert into srd_classes (id, name, source, data) values
+  ('fighter', 'Fighter', 'srd-5.2', '{"id":"fighter","levels":[{"level":1,"columns":{"secondWind":2}},{"level":2,"columns":{"secondWind":2}},{"level":3,"columns":{"secondWind":2}}]}'),
+  ('warlock', 'Warlock', 'srd-5.2', '{"id":"warlock","levels":[{"level":1,"columns":{"spellSlots":1,"slotLevel":1}},{"level":2,"columns":{"spellSlots":2,"slotLevel":1}},{"level":3,"columns":{"spellSlots":2,"slotLevel":2}}]}')
+on conflict do nothing;
+-- the fixture is built as the database owner, with nobody signed in
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into characters (id, campaign_id, owner_id, name, xp, level_applied, sheet) values
+  (tests.u('char:tor'), tests.u('campaign'), tests.u('user:player'), 'Tor', 300, 2, '{"className":"Fighter"}'),
+  (tests.u('char:vex'), tests.u('campaign'), tests.u('user:player'), 'Vex', 300, 2, '{"className":"Warlock"}'),
+  (tests.u('char:ada'), tests.u('campaign'), tests.u('user:player'), 'Ada', 0, 1, '{"className":"Paladin"}');
+insert into effects (character_id, name, stat, mode, value, duration) values
+  (tests.u('char:tor'), 'Until a short rest', 'ac', 'add', 1, '{"kind":"rest","rest":"short"}'),
+  (tests.u('char:tor'), 'Until a long rest', 'ac', 'add', 1, '{"kind":"rest","rest":"long"}');
+create function tests.used(who text) returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce((select used from character_feature_uses where character_id = tests.u(who)), '{}')
+$$;
+grant execute on function tests.used(text) to authenticated, service_role;
+
+select is((select string_agg(name || ' ' || max || ' ' || recovery, ', ') from feature_uses_max('Fighter', 2, '{}')), 'Second Wind 2 short-one, Action Surge 1 short-all', 'T97: a level 2 Fighter has Second Wind twice and Action Surge once');
+select is((select string_agg(name || ' ' || max, ', ') from feature_uses_max('Bard', 1, '{"abilityScores":{"cha":16}}')), 'Bardic Inspiration 3', 'T97: Bardic Inspiration follows the Charisma modifier');
+select is((select string_agg(name || ' ' || max, ', ') from feature_uses_max('Bard', 1, '{}')), 'Bardic Inspiration 1', 'T97: at least once');
+select tests.act_as('roller');
+select throws_ok($$ select use_feature(tests.u('char:tor'), 'Second Wind') $$, '42501', 'You can only do that for your own character', 'T97: another player cannot spend Tor''s Second Wind');
+select is((select count(*)::int from character_feature_uses where character_id = tests.u('char:tor')), 0, 'T97: nor read his feature uses');
+reset role;
+select tests.act_as('player');
+select lives_ok($$ select use_feature(tests.u('char:tor'), 'Second Wind'); select use_feature(tests.u('char:tor'), 'Second Wind'); select use_feature(tests.u('char:tor'), 'Action Surge') $$, 'T97: Tor''s player spends both Second Winds and his Action Surge');
+select is(tests.used('char:tor'), '{"Second Wind": 2, "Action Surge": 1}'::jsonb, 'T97: the uses are recorded');
+select throws_ok($$ select use_feature(tests.u('char:tor'), 'Second Wind') $$, '22023', 'Not enough Second Wind left', 'T97: no use is spent that is not there');
+select throws_ok($$ select use_feature(tests.u('char:tor'), 'Rage') $$, '22023', 'Rage has no limited uses for this character', 'T97: only the character''s own features');
+select throws_ok($$ select use_feature(tests.u('char:tor'), 'Second Wind', -1) $$, '42501', 'Only the DM can give uses back', 'T97: a player cannot give himself uses back');
+select throws_ok($$ select use_feature(tests.u('char:ada'), 'Lay On Hands', 6) $$, '22023', 'Not enough Lay On Hands left', 'T97: a level 1 Paladin''s pool holds 5 hit points');
+select lives_ok($$ select use_feature(tests.u('char:ada'), 'Lay On Hands', 3) $$, 'T97: points from a pool are spent several at a time');
+select throws_ok($$ select use_feature(tests.u('char:vex'), 'Magical Cunning', 2) $$, '22023', 'Magical Cunning is used one at a time', 'T97: a feature that is not a pool is spent one use at a time');
+select lives_ok($$ select use_feature(tests.u('char:vex'), 'Magical Cunning') $$, 'T97: Vex uses Magical Cunning');
+select throws_ok($$ update character_feature_uses set used = '{}' where character_id = tests.u('char:tor') $$, '42501', null, 'T97: uses are not reset directly');
+select throws_ok($$ select simple_short_rest(tests.u('char:tor')) $$, '42501', 'Only the DM can do that', 'T97: a player cannot give himself a short rest');
+select throws_ok($$ select simple_short_rest_party(tests.u('campaign')) $$, '42501', 'Only the DM can do that', 'T97: nor the whole party one');
+reset role;
+-- Vex spends both Pact Magic slots (the fixture's state, as a cast would leave it)
+insert into character_spell_state (character_id, campaign_id, slots_used) values (tests.u('char:vex'), tests.u('campaign'), '{2,0,0,0,0,0,0,0,0}') on conflict (character_id) do update set slots_used = excluded.slots_used;
+select tests.act_as('dm');
+select lives_ok($$ select use_feature(tests.u('char:tor'), 'Second Wind', -1) $$, 'T97: the DM gives one Second Wind back');
+select is(tests.used('char:tor'), '{"Second Wind": 1, "Action Surge": 1}'::jsonb, 'T97: one Second Wind is spent now');
+select lives_ok($$ select use_feature(tests.u('char:tor'), 'Second Wind') $$, 'T97: the DM spends it for him again');
+select lives_ok($$ select simple_short_rest(tests.u('char:tor')); select simple_short_rest(tests.u('char:vex')); select simple_short_rest(tests.u('char:ada')) $$, 'T97: the DM gives Tor, Vex and Ada a short rest');
+select is(tests.used('char:tor'), '{"Second Wind": 1}'::jsonb, 'T97: a short rest gives back one Second Wind and the Action Surge');
+select is(tests.used('char:vex'), '{"Magical Cunning": 1}'::jsonb, 'T97: Magical Cunning waits for a long rest');
+select is(tests.used('char:ada'), '{"Lay On Hands": 3}'::jsonb, 'T97: and so does Lay On Hands');
+select is((select slots_used[1] from character_spell_state where character_id = tests.u('char:vex')), 0, 'T97: Pact Magic slots come back on a short rest');
+select is((select string_agg(name, ', ') from effects where character_id = tests.u('char:tor')), 'Until a long rest', 'T97: effects lasting until a short rest end; those until a long rest stay');
+select is((select details -> 'featureUsesBefore' from rest_events where character_id = tests.u('char:tor') and kind = 'short'), '{"Second Wind": 2, "Action Surge": 1}'::jsonb, 'T97: the short rest is logged with what was spent before');
+select lives_ok($$ select simple_long_rest(tests.u('char:tor')); select simple_long_rest(tests.u('char:vex')); select simple_long_rest(tests.u('char:ada')) $$, 'T97: then a long rest');
+select is(tests.used('char:tor') || tests.used('char:vex') || tests.used('char:ada'), '{}'::jsonb, 'T97: a long rest gives back every use');
+select is((select simple_short_rest_party(tests.u('campaign'))), (select count(*)::int from party_members where party_id = official_party(tests.u('campaign'))), 'T97: the party short rest rests every member');
 reset role;
 
 select * from finish();
