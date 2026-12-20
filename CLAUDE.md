@@ -45,7 +45,7 @@ Graphify repository: `SteveAdam/Dungeons-DragonsWeb`
   (see `src/data/members.test.ts`); realtime tests use `src/test/fakeRealtime.ts`.
 - After writing the test, run `graphify_tests_for` again and check it shows a `call_direct` link.
 
-### Known gaps (graph at `c54ac5d`)
+### Known gaps
 
-No direct unit tests yet for: `hooks/useRealtime.ts` (9 dependents), `hooks/useLiveCampaign.ts`, `hooks/useFog.ts`,
-`state/mapMode.ts`. Add tests there before larger changes.
+`hooks/useRealtime.ts`, `hooks/useLiveCampaign.ts`, `hooks/useFog.ts` and `state/mapMode.ts` now have unit tests next to
+them (they were the gaps in the graph at `c54ac5d`). Re-index the graph before trusting its test links for them.
