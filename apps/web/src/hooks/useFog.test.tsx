@@ -48,6 +48,8 @@ const KEY2 = '98989898-9898-4898-8898-989898989898';
 let fake: FakeCampaign;
 let client: QueryClient;
 let release: (() => void) | undefined;
+/** Other people's connections a test opened; stopped after each test, pass or fail. */
+let others: CampaignRealtime[] = [];
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -144,6 +146,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const other of others) other.stop();
+  others = [];
   release?.();
   release = undefined;
   setRealtimeTransport(fake.connect(PAT)); // forgets the connection
@@ -323,6 +327,7 @@ describe('useFogBroadcast', () => {
       userId: PAT,
       isDm: false,
     });
+    others.push(pat);
     await pat.start();
     const heard = vi.fn();
     pat.on('fog_stroke', heard);
@@ -333,7 +338,6 @@ describe('useFogBroadcast', () => {
     await act(async () => result.current(fogEvent({ groupId: RED })));
     act(() => fake.flush());
     expect(heard).toHaveBeenCalledWith(fogEvent({ groupId: RED }), expect.objectContaining({ sender: DM }));
-    pat.stop();
   });
 });
 

@@ -11,6 +11,8 @@ const MAP = '11111111-1111-4111-8111-111111111111';
 
 let fake: FakeCampaign;
 let release: (() => void) | undefined;
+/** Other people's connections a test opened; stopped after each test, pass or fail. */
+let others: CampaignRealtime[] = [];
 
 /** Goes live as this person in this test's campaign, and lets every channel join. */
 async function goLive(userId: string, isDm = false) {
@@ -25,6 +27,7 @@ async function goLive(userId: string, isDm = false) {
 /** A second person at the table, on their own connection. */
 async function dmAtTheTable() {
   const dm = new CampaignRealtime(fake.connect(DM), { campaignId: CAMPAIGN, userId: DM, isDm: true });
+  others.push(dm);
   await dm.start();
   return dm;
 }
@@ -34,6 +37,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const other of others) other.stop();
+  others = [];
   release?.();
   release = undefined;
   setRealtimeTransport(fake.connect(PAT)); // forgets the connection
@@ -81,7 +86,6 @@ describe('usePresence', () => {
     });
     expect(result.current.map(p => p.userId).sort()).toEqual([DM, PAT].sort());
     expect(result.current.find(p => p.userId === PAT)?.name).toBe('Aldric');
-    dm.stop();
   });
 });
 
@@ -132,7 +136,6 @@ describe('useRealtimeEvent', () => {
 
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler).toHaveBeenCalledWith(toast, expect.objectContaining({ sender: DM, senderRole: 'dm' }));
-    dm.stop();
   });
 
   it('drops an event that does not match its schema', async () => {
@@ -168,7 +171,6 @@ describe('useRealtimeEvent', () => {
     act(() => fake.flush());
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
-    dm.stop();
   });
 
   it('stops listening when unmounted', async () => {
@@ -182,7 +184,6 @@ describe('useRealtimeEvent', () => {
     await dm.send('campaign', 'toast', toast);
     act(() => fake.flush());
     expect(handler).not.toHaveBeenCalled();
-    dm.stop();
   });
 
   it('moves to the new connection when the live campaign changes hands', async () => {

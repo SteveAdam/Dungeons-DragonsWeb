@@ -28,6 +28,8 @@ const MAP = '11111111-1111-4111-8111-111111111111';
 
 let fake: FakeCampaign;
 let client: QueryClient;
+/** Other people's connections a test opened; stopped after each test, pass or fail. */
+let others: CampaignRealtime[] = [];
 
 type Role = 'dm' | 'player' | null;
 
@@ -71,6 +73,7 @@ async function mount(me: string | null = PAT) {
 /** The DM's own connection, for sending events to the table. */
 async function dmAtTheTable() {
   const dm = new CampaignRealtime(fake.connect(DM), { campaignId: CAMPAIGN, userId: DM, isDm: true });
+  others.push(dm);
   await dm.start();
   act(() => fake.flush());
   return dm;
@@ -85,6 +88,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks(); // the prototype spies, even when a test failed
+  for (const other of others) other.stop();
+  others = [];
   setRealtimeTransport(fake.connect(PAT)); // forgets any connection the test left open
 });
 
@@ -134,8 +140,6 @@ describe('who this person is at the table', () => {
     await mount();
     expect(members).toHaveBeenLastCalledWith(new Set([DM, PAT]));
     expect(identity).toHaveBeenLastCalledWith({ name: 'Aldric', characterId: CHAR, groupId: GROUP });
-    members.mockRestore();
-    identity.mockRestore();
   });
 
   it('falls back to the display name, with no character or group', async () => {
@@ -143,7 +147,6 @@ describe('who this person is at the table', () => {
     const identity = vi.spyOn(CampaignRealtime.prototype, 'setIdentity');
     await mount();
     expect(identity).toHaveBeenLastCalledWith({ name: 'Pat', characterId: null, groupId: null });
-    identity.mockRestore();
   });
 
   it('leaves the group out when the character is in none', async () => {
@@ -151,7 +154,6 @@ describe('who this person is at the table', () => {
     const identity = vi.spyOn(CampaignRealtime.prototype, 'setIdentity');
     await mount();
     expect(identity).toHaveBeenLastCalledWith({ name: 'Aldric', characterId: CHAR, groupId: null });
-    identity.mockRestore();
   });
 });
 
@@ -162,7 +164,6 @@ describe('events from the table', () => {
     await dm.send('campaign', 'toast', { message: 'A cold wind blows' });
     act(() => fake.flush());
     expect(useToasts.getState().toasts.map(t => t.message)).toEqual(['A cold wind blows']);
-    dm.stop();
   });
 
   it('reads the groups, entrances and “here” again when a group moves', async () => {
@@ -174,7 +175,6 @@ describe('events from the table', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.partyGroups(CAMPAIGN) });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['entrance-counts'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['here'] });
-    dm.stop();
   });
 
   it('reads the spotlight again when it changes', async () => {
@@ -184,7 +184,6 @@ describe('events from the table', () => {
     await dm.send('campaign', 'spotlight', { groupId: GROUP, summary: 'The rogue scouts ahead' });
     act(() => fake.flush());
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.spotlight(CAMPAIGN) });
-    dm.stop();
   });
 });
 
@@ -213,9 +212,9 @@ describe('gaps and newcomers', () => {
       userId: STRANGER,
       isDm: false,
     });
+    others.push(newcomer);
     await newcomer.start();
     act(() => fake.flush());
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.members(CAMPAIGN) });
-    newcomer.stop();
   });
 });
