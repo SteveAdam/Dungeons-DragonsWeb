@@ -42,6 +42,8 @@ import { useShowDmIndicator } from '../../state/dmIndicator';
 import { HerePanel } from './here/HerePanel';
 import styles from './CharacterSheetPage.module.css';
 import { EffectsTool } from './EffectsTool';
+import { FeatureUses } from './features/FeatureUses';
+import { ShortRestButton } from './features/ShortRestButton';
 import { PackTab } from './pack/PackTab';
 import { DetailsTab } from './spells/DetailsTab';
 import { LongRestButton } from './spells/LongRestButton';
@@ -192,6 +194,7 @@ export function CharacterSheetPage() {
           <ClockWidget campaignId={campaignId} />
           <Paper as="div" texture="flat" className={styles.dmTools}>
             <LongRestButton characterId={characterId} name={data.name} />
+            <ShortRestButton characterId={characterId} name={data.name} />
           </Paper>
         </Cell>
       )}
@@ -365,6 +368,14 @@ export function CharacterSheetPage() {
                 )}
                 {dmMode && <EffectsTool characterId={characterId} />}
               </section>
+
+              <FeatureUses
+                characterId={characterId}
+                className={data.sheet.className}
+                level={sheet.level}
+                abilityScores={data.sheet.abilityScores}
+                dmMode={dmMode}
+              />
 
               <section aria-labelledby={`${id}-equipment`} className={styles.box}>
                 <h2 id={`${id}-equipment`} className={styles.label}>

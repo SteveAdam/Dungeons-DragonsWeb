@@ -33,6 +33,11 @@ vi.mock('../../data/spells', async importOriginal => ({
     throw new Error('not part of this test');
   },
 }));
+// the Feature uses box has its own tests; Brannoc's Second Wind reads as unspent
+vi.mock('../../data/features', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../data/features')>()),
+  getFeatureUses: async () => ({}),
+}));
 vi.mock('../../data/details', async importOriginal => ({
   ...(await importOriginal<typeof import('../../data/details')>()),
   getDetails: async () => {

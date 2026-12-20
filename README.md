@@ -743,6 +743,23 @@ A campaign-sized web (around 60 nodes) lays out in 30 to 150 ms.
 
 **What the database keeps** (migration 0034): `entities.tags`; `graph_positions` (DM writes; players read the positions of visible entities only); `reveal_in_web(kind, id)`, DM only.
 
+## Feature uses and the simple short rest
+
+Level 1 to 3 class features with limited uses are tracked on the sheet's **Feature uses** box: Rage, Bardic
+Inspiration, Channel Divinity (Cleric and Paladin), Wild Shape, Second Wind, Action Surge, Monk's Focus, Uncanny
+Metabolism, Lay On Hands, Paladin's Smite, Favored Enemy, Innate Sorcery, Font of Magic, Magical Cunning and Arcane
+Recovery. What each feature does is still the SRD text; only its uses are counted.
+
+- **Counts** come from the SRD 5.2.1 class tables and feature texts: `limitedFeatures` in the rules engine for the
+  sheet, and `feature_uses_max` in the database (migration 0035) for the server. A test in `packages/srd-data` checks
+  the engine against the class tables.
+- **Spending** (`use_feature`): the owner or the DM, one use at a time, or several points from a pool (Lay On Hands,
+  Focus Points, Sorcery Points). In DM mode the box also gives a use back, to undo a mistake.
+- **Simple short rest** (DM mode, beside the long rest, for one character or the whole Party): one use back for Rage,
+  Second Wind, Channel Divinity and Wild Shape; all of Action Surge and Focus Points; a Warlock's Pact Magic slots; and
+  effects lasting until a short rest end. Spending Hit Point Dice comes with the full rest rules.
+- **Simple long rest** now also gives back every feature use.
+
 ## End-to-end tests (P2-12, P3-9)
 
 `e2e/` is a Playwright test of the whole of Phase 2 with three browser contexts, a DM and two players, against

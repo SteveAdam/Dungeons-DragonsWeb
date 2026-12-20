@@ -229,6 +229,43 @@ export type Database = {
           },
         ];
       };
+      character_feature_uses: {
+        Row: {
+          campaign_id: string;
+          character_id: string;
+          updated_at: string;
+          used: Json;
+        };
+        ComputedFields: never;
+        Insert: {
+          campaign_id: string;
+          character_id: string;
+          updated_at?: string;
+          used?: Json;
+        };
+        Update: {
+          campaign_id?: string;
+          character_id?: string;
+          updated_at?: string;
+          used?: Json;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'character_feature_uses_campaign_id_fkey';
+            columns: ['campaign_id'];
+            isOneToOne: false;
+            referencedRelation: 'campaigns';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'character_feature_uses_character_id_fkey';
+            columns: ['character_id'];
+            isOneToOne: true;
+            referencedRelation: 'characters';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       character_spell_state: {
         Row: {
           campaign_id: string;
@@ -3999,6 +4036,25 @@ export type Database = {
         };
       };
       simple_long_rest_party: { Args: { p_campaign: string }; Returns: number };
+      simple_short_rest: {
+        Args: { p_character: string };
+        Returns: {
+          campaign_id: string;
+          character_id: string;
+          created_at: string;
+          created_by: string | null;
+          details: NonNullable<Json>;
+          id: string;
+          kind: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'rest_events';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      simple_short_rest_party: { Args: { p_campaign: string }; Returns: number };
       simplify_fog: { Args: { p_group: string; p_map: string; p_strokes: Json }; Returns: number };
       spawn_rule_ok: { Args: { r: Json }; Returns: boolean };
       spell_state_for: {
@@ -4132,6 +4188,7 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      use_feature: { Args: { p_amount?: number; p_character: string; p_feature: string }; Returns: Json };
       weather_zone_campaign: { Args: { z: string }; Returns: string };
       withdraw_from_party: { Args: { p_character: string; p_coins: Json; p_note?: string }; Returns: undefined };
     };
