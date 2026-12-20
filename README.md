@@ -743,6 +743,28 @@ A campaign-sized web (around 60 nodes) lays out in 30 to 150 ms.
 
 **What the database keeps** (migration 0034): `entities.tags`; `graph_positions` (DM writes; players read the positions of visible entities only); `reveal_in_web(kind, id)`, DM only.
 
+## Music, scenes and task sounds (P4-9)
+
+The player in the bottom-left corner sits in the app shell, so it carries on while screens change. It adds nothing to the database.
+
+**The music stays on the DM's device**
+
+- **Files are read from disk and played in the browser.** Nothing uploads them and players never receive them: players hear music through Discord or the DM's screen share. The DM is responsible for having the right to use the tracks (the sound settings say so).
+- **Adding music:** pick a folder, and each folder inside it with audio files becomes a playlist. Browsers with the File System Access API (Chrome, Edge) remember the folder, and may ask for permission again after a reload. Other browsers use a file input, so the folder has to be picked again after a reload.
+- **What is kept:** names, durations, scenes and folder handles in this browser's IndexedDB; volumes and switches in local storage, separately for each person.
+- **Share now playing** puts the track's title (nothing else) in the DM's presence entry, so it also reaches people who join later and goes away when the DM leaves.
+
+**Playing**
+
+- **Two decks cross into each other** with equal-power curves (`lib/audio/crossfade.ts`), over 0 to 12 seconds and never more than half of a track. Each deck runs through a music or ambience volume, then the master volume.
+- **Scenes** are starred playlists. One can be linked to a map or a region; when a group enters that place in table mode, a toast offers **Play scene**. It never plays by itself.
+
+**Task sounds** (dice, critical hit, reveal, turn start, level up, pause, handout, message)
+
+- All eight are made from tones and noise in `lib/audio/taskSounds.ts`; there are no recordings.
+- They are on for a DM and off for a player until they choose. Each can be switched off, and the volume and mute cover them all.
+- A roll sounds for the person who rolled. **Turn start** stays silent until turns exist (Phase 5).
+
 ## Feature uses and the simple short rest
 
 Level 1 to 3 class features with limited uses are tracked on the sheet's **Feature uses** box: Rage, Bardic

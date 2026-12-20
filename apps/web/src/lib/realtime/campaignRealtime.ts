@@ -71,6 +71,7 @@ export class CampaignRealtime {
   private identity: PresenceIdentity = { name: 'Adventurer', characterId: null, groupId: null };
   private baseStatus: Exclude<PresenceStatus, 'away'> = 'active';
   private away = false;
+  private nowPlaying: string | null = null;
   private since: string;
   private rawPresence: Record<string, unknown[]> = {};
   private memberIds: ReadonlySet<string> = new Set();
@@ -175,6 +176,13 @@ export class CampaignRealtime {
     this.publishPresence();
   }
 
+  /** P4-9: what the DM's music player shows the table; null when nothing is shared. */
+  setNowPlaying(title: string | null): void {
+    if (title === this.nowPlaying) return;
+    this.nowPlaying = title;
+    this.publishPresence();
+  }
+
   // CONNECTION -------------------------------------------------------------------------------------------------------
 
   getConnection = (): ConnectionState => this.connection;
@@ -245,6 +253,7 @@ export class CampaignRealtime {
       ...this.identity,
       status: this.away ? 'away' : this.baseStatus,
       since: this.since,
+      ...(this.nowPlaying ? { nowPlaying: this.nowPlaying.slice(0, 200) } : {}),
     };
     void this.channels
       .get(topic)

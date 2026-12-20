@@ -14,6 +14,7 @@ import {
 import type { PartyGroup } from '../data/partyGroups';
 import type { ImagePoint } from '../lib/mapCoordinates';
 import type { PayloadOf } from '../lib/realtime';
+import { sceneFor, sceneName, useAudioPlayer } from '../state/audioPlayer';
 import { useToasts } from '../state/toasts';
 import { queryKeys } from './queryKeys';
 import { useCampaign } from './useCampaigns';
@@ -73,6 +74,13 @@ export function usePlaceGroup(campaignId: string) {
       void client.invalidateQueries({ queryKey: ['entrance-counts'] });
       void client.invalidateQueries({ queryKey: ['group-discoveries'] });
       void client.invalidateQueries({ queryKey: ['here'] });
+      const scene = move?.mapId ? sceneFor({ campaignId, mapId: move.mapId, regionId: move.regionId }) : null;
+      if (scene) {
+        toast(`${group.name} has entered the place for “${sceneName(scene)}”.`, {
+          label: 'Play scene',
+          run: () => void useAudioPlayer.getState().playPlaylist(scene.id),
+        });
+      }
       if (revealed.length > 0) toast(`${group.name} noticed: ${revealed.join(', ')}.`);
       broadcast(group, {
         groupId: group.id,

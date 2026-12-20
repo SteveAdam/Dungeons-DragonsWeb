@@ -29,6 +29,7 @@ import {
   type AppliedLevel,
   type HitDieRoll,
 } from '../../../data/levelup';
+import { soundOut } from '../../../state/audioPlayer';
 import styles from '../create/create.module.css';
 
 const STEPS = [
@@ -86,7 +87,10 @@ export function LevelUpFlow({ characterId, sheet, cls, spells, optionalFeats, ex
   });
   const apply = useMutation({
     mutationFn: () => sendLevelUp(characterId, choices),
-    onSuccess: onApplied,
+    onSuccess: applied => {
+      soundOut({ type: 'level_up' });
+      onApplied(applied);
+    },
     onError: e => {
       if (e instanceof LevelUpRejected && e.problems.length) {
         setProblems(e.problems);

@@ -1,0 +1,266 @@
+/* P4-9: the mini player in the bottom-left corner (toasts and dialogue have the right) and the drawer it opens */
+.mini {
+  position: fixed;
+  z-index: 34;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  left: 1rem;
+  display: grid;
+  gap: 0.25rem;
+  width: min(19rem, calc(100vw - 2rem));
+  padding: 0.35rem;
+  border: 1px solid var(--gold-dark);
+}
+
+.mini[data-minimised='true'] {
+  width: max-content;
+  max-width: min(16rem, calc(100vw - 2rem));
+}
+
+.miniHead,
+.miniFoot,
+.playlistHead {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.control {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--ink);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.control:hover {
+  border-color: var(--rule);
+  background: var(--ink-wash);
+}
+
+.control[aria-pressed='true'] {
+  border-color: var(--wax-red);
+  color: var(--wax-red);
+}
+
+.now {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.scene,
+.track {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene {
+  font-family: var(--font-heading);
+  font-size: 1.1rem;
+}
+
+.track {
+  color: var(--ink-faded);
+  font-size: 0.9rem;
+}
+
+.slider {
+  flex: 1;
+  min-width: 0;
+  min-height: 2rem;
+  accent-color: var(--wax-red);
+}
+
+.panel {
+  position: fixed;
+  z-index: 41;
+  top: 4.5rem;
+  bottom: 1rem;
+  left: 1rem;
+  display: flex;
+  flex-direction: column;
+  width: min(28rem, calc(100vw - 2rem));
+  border: 1px solid var(--ink);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+}
+
+.title,
+.heading {
+  flex: 1;
+  margin: 0;
+  font-family: var(--font-heading);
+}
+
+.title {
+  font-size: 1.35rem;
+}
+
+.heading {
+  margin-top: 0.5rem;
+  font-size: 1.15rem;
+}
+
+.body {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 0.75rem;
+  min-height: 0;
+  padding: 0.75rem;
+  overflow-y: auto;
+}
+
+.field {
+  display: grid;
+  flex: 1 1 9rem;
+  gap: 0.2rem;
+  font-family: var(--font-ui);
+}
+
+.field small {
+  font-family: var(--font-body);
+}
+
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem 1rem;
+}
+
+.select,
+.fileInput {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.25rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.playlists,
+.tracks,
+.sounds {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.playlist {
+  padding: 0.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.25rem;
+}
+
+.playlistName {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  padding: 0.35rem;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-heading);
+  font-size: 1.1rem;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.playlistName small {
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+}
+
+.detail {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.tracks {
+  gap: 0;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.trackRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.5rem;
+  border: none;
+  border-bottom: 1px solid var(--rule-faint);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trackRow:hover,
+.trackRow[aria-current] {
+  background: var(--ink-wash);
+}
+
+.trackRow[aria-current] {
+  font-weight: 700;
+}
+
+.trackTitle {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.volumeRow,
+.soundRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.notice {
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border-left: 3px solid var(--gold-dark);
+  background: var(--ink-wash);
+}
+
+.problem {
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border-left: 3px solid var(--wax-red);
+  color: var(--wax-red);
+}
+
+.muted,
+.confirm {
+  margin: 0;
+}

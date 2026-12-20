@@ -146,6 +146,19 @@ describe('presence', () => {
     expect(dm.getPresence().map(p => p.name)).toEqual(['The DM']);
   });
 
+  it('shows what a DM shares of their music, also to someone who comes later, until they stop', async () => {
+    const dm = await join(DM, true);
+    fake.flush();
+    dm.setNowPlaying('The Old Road');
+    const player = await join(PLAYER);
+    fake.flush();
+    const heard = () => player.getPresence().find(p => p.userId === DM)?.nowPlaying ?? null;
+    expect(heard()).toBe('The Old Road');
+    dm.setNowPlaying(null);
+    fake.flush();
+    expect(heard()).toBeNull();
+  });
+
   it('asks for the member list again when someone new appears', async () => {
     const dm = await join(DM, true);
     fake.flush();

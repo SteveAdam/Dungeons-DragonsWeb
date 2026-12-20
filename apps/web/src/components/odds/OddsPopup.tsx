@@ -17,6 +17,7 @@ import { X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { friendlyMessage } from '../../data/errors';
 import type { RollRow } from '../../data/rolls';
+import { soundOut } from '../../state/audioPlayer';
 import { Button, ICON_PROPS, Paper } from '../ui';
 import styles from './OddsPopup.module.css';
 
@@ -141,7 +142,9 @@ function OddsDialog({ onClose, check, onRoll, anchor, waiting, problem, hideOdds
     setRolling(true);
     setError(null);
     try {
-      setRoll(await onRoll(mode));
+      const rolled = await onRoll(mode);
+      setRoll(rolled);
+      soundOut({ type: 'roll', crit: rolled.crit });
     } catch (e) {
       setError(friendlyMessage(e));
     } finally {

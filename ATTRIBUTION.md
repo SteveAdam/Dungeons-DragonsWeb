@@ -11,3 +11,9 @@ equipment and coins). Every page of the app shows the statement in its footer.
 
 Only SRD 5.2.1 content is bundled. Dungeons & Dragons and D&D are trademarks of Wizards of the Coast; this app is not
 affiliated with or endorsed by Wizards of the Coast.
+
+## Sounds
+
+The task sounds (dice roll, critical hit, reveal, turn start, level up, pause requested, handout shown, message received)
+are made in the browser from tones and noise by this app's own code (`apps/web/src/lib/audio/taskSounds.ts`). The app
+bundles no audio recordings. Music comes from the DM's own files, which stay on their device.

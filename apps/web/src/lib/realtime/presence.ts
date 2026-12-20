@@ -12,6 +12,8 @@ const presenceSchema = z.object({
   groupId: z.string().uuid().nullable(),
   status: z.enum(['active', 'away', 'in-scene']),
   since: z.string().datetime(),
+  // P4-9: the title of the DM's music, when they share it
+  nowPlaying: z.string().max(200).nullish(),
 });
 
 export type PresenceEntry = z.infer<typeof presenceSchema>;

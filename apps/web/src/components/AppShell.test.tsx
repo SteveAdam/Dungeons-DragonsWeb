@@ -187,9 +187,14 @@ describe('the app shell', () => {
     expect(screen.getByText('Connected')).toBeInTheDocument();
   });
 
-  it('has the empty audio slot', () => {
+  it('keeps the same audio elements across navigation', async () => {
     renderShell();
-    expect(screen.getByTestId('audio-slot')).toBeEmptyDOMElement();
+    const decks = [...screen.getByTestId('audio-slot').children];
+    expect(decks.map(d => d.tagName)).toEqual(['AUDIO', 'AUDIO']);
+    await userEvent.click(screen.getByRole('link', { name: 'Go on' }));
+    await screen.findByText('Second screen');
+    expect([...screen.getByTestId('audio-slot').children]).toEqual(decks);
+    expect(decks.every(d => d.isConnected)).toBe(true);
   });
 
   it('shows the person in the header once they are present', async () => {

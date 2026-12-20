@@ -1,12 +1,12 @@
 // P4-1: the root layout. It stays mounted while the screens inside it change, so the header, the live connection, the
-// toasts and (later) the audio keep running across navigation.
+// toasts and the audio keep running across navigation.
 import { DoorOpen, SlidersHorizontal, Swords } from 'lucide-react';
 import { Link, Outlet, useMatch, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/authContext';
 import { useLiveCampaign } from '../hooks/useLiveCampaign';
 import { usePresence, useConnectionState } from '../hooks/useRealtime';
 import styles from '../App.module.css';
-import { AudioSlot } from './AudioSlot';
+import { AudioProvider } from './audio/AudioProvider';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { DisplaySettingsControls } from './DisplaySettingsControls';
 import { DmModeIndicator } from './DmModeIndicator';
@@ -102,7 +102,7 @@ export function AppShell() {
       {session && campaignId && <MessagePanel campaignId={campaignId} />}
       {session && campaignId && <DialogueLayer campaignId={campaignId} />}
       <ToastRegion />
-      <AudioSlot />
+      <AudioProvider campaignId={campaignId} />
     </>
   );
 }

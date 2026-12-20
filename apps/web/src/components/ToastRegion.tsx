@@ -2,16 +2,18 @@ import { X } from 'lucide-react';
 import { useEffect } from 'react';
 import { useToasts, type Toast } from '../state/toasts';
 import styles from './LiveHeader.module.css';
-import { ICON_PROPS, Paper } from './ui';
+import { Button, ICON_PROPS, Paper } from './ui';
 
 export const TOAST_MS = 6000;
+/** A toast with a button stays longer: it takes time to read it, decide and reach for it. */
+export const ACTION_TOAST_MS = 20_000;
 
 function ToastCard({ toast }: { toast: Toast }) {
   const dismiss = useToasts(s => s.dismiss);
   useEffect(() => {
-    const timer = setTimeout(() => dismiss(toast.id), TOAST_MS);
+    const timer = setTimeout(() => dismiss(toast.id), toast.action ? ACTION_TOAST_MS : TOAST_MS);
     return () => clearTimeout(timer);
-  }, [toast.id, dismiss]);
+  }, [toast.id, toast.action, dismiss]);
   return (
     <Paper texture="flat" className={styles.toast}>
       <svg aria-hidden="true" viewBox="0 0 48 48" className={styles.toastSeal}>
@@ -19,6 +21,17 @@ function ToastCard({ toast }: { toast: Toast }) {
         <path d="M16 24.500l6 6L33 18" />
       </svg>
       <p className={styles.toastText}>{toast.message}</p>
+      {toast.action && (
+        <Button
+          variant="ghost"
+          onClick={() => {
+            toast.action?.run();
+            dismiss(toast.id);
+          }}
+        >
+          {toast.action.label}
+        </Button>
+      )}
       <button type="button" className={styles.toastClose} aria-label="Dismiss" onClick={() => dismiss(toast.id)}>
         <X {...ICON_PROPS} />
       </button>
