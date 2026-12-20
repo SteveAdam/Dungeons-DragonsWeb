@@ -260,7 +260,7 @@ describe('useFogBroadcast', () => {
 
   async function broadcaster(forMap: CampaignMap | undefined) {
     const live = await goLive(DM, true);
-    const send = vi.spyOn(live, 'send').mockResolvedValue({ ok: true });
+    const send = vi.spyOn(live, 'sendBatched').mockReturnValue(undefined);
     const { result } = renderHook(() => useFogBroadcast(CAMPAIGN, forMap, groups), { wrapper });
     return { send, broadcast: result.current };
   }
@@ -269,7 +269,7 @@ describe('useFogBroadcast', () => {
     const { send, broadcast } = await broadcaster(map());
     broadcast(fogEvent());
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith('campaign', 'fog_stroke', fogEvent());
+    expect(send).toHaveBeenCalledWith('campaign', 'fog_stroke', fogEvent().strokeKey, fogEvent());
   });
 
   it('keeps a stroke on a hidden map to itself', async () => {
@@ -281,19 +281,24 @@ describe('useFogBroadcast', () => {
   it('sends a reload to the whole table even for a hidden map', async () => {
     const { send, broadcast } = await broadcaster(map({ visibleToPlayers: false, fogMode: 'per_group' }));
     broadcast(fogEvent({ kind: 'reload', groupId: RED }));
-    expect(send).toHaveBeenCalledWith('campaign', 'fog_stroke', fogEvent({ kind: 'reload', groupId: RED }));
+    expect(send).toHaveBeenCalledWith(
+      'campaign',
+      'fog_stroke',
+      fogEvent().strokeKey,
+      fogEvent({ kind: 'reload', groupId: RED }),
+    );
   });
 
   it('in per-group mode tells only the group’s own players, never the sender', async () => {
     const { send, broadcast } = await broadcaster(map({ fogMode: 'per_group' }));
     broadcast(fogEvent({ groupId: RED }));
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith({ user: PAT }, 'fog_stroke', fogEvent({ groupId: RED }));
+    expect(send).toHaveBeenCalledWith({ user: PAT }, 'fog_stroke', fogEvent().strokeKey, fogEvent({ groupId: RED }));
 
     send.mockClear();
     broadcast(fogEvent({ groupId: BLUE }));
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith({ user: ANA }, 'fog_stroke', fogEvent({ groupId: BLUE }));
+    expect(send).toHaveBeenCalledWith({ user: ANA }, 'fog_stroke', fogEvent().strokeKey, fogEvent({ groupId: BLUE }));
   });
 
   it('in per-group mode sends a stroke for a group it does not know to nobody', async () => {
@@ -305,7 +310,7 @@ describe('useFogBroadcast', () => {
   it('in per-group mode treats a stroke with no group as the shared fog', async () => {
     const { send, broadcast } = await broadcaster(map({ fogMode: 'per_group' }));
     broadcast(fogEvent({ groupId: null }));
-    expect(send).toHaveBeenCalledWith('campaign', 'fog_stroke', fogEvent({ groupId: null }));
+    expect(send).toHaveBeenCalledWith('campaign', 'fog_stroke', fogEvent().strokeKey, fogEvent({ groupId: null }));
   });
 
   it('does nothing without a map or outside a live campaign', async () => {

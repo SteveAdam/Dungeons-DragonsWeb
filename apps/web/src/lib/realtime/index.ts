@@ -5,8 +5,9 @@ import { supabaseTransport } from './supabaseTransport';
 import type { RealtimeTransport } from './transport';
 
 export { CampaignRealtime } from './campaignRealtime';
-export type { ConnectionState, PresenceIdentity, SendResult } from './campaignRealtime';
+export type { ConnectionState, Diagnostics, PresenceIdentity, SendResult } from './campaignRealtime';
 export type { EventMeta, PayloadOf, RealtimeEvent, RealtimeEventType } from './events';
+export { isInScene } from './presence';
 export type { PresenceEntry, PresenceStatus } from './presence';
 export type { RealtimeTransport, SendTarget } from './transport';
 

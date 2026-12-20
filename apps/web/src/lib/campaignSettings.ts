@@ -1,5 +1,5 @@
 // P4-10: campaigns.settings as a typed object. Every rule a DM can change is here with its default, the values it takes
-// and one line of explanation. The database checks the same list on every write (campaign_setting_ok, migration 0036).
+// and one line of explanation. The database checks the same list on every write (campaign_setting_ok, migrations 0036 and 0038).
 import { z } from 'zod';
 
 const hour = z.number().int().min(0).max(23);
@@ -19,6 +19,7 @@ export const campaignSettingsSchema = z
     itemStatRequirements: z.boolean().default(true),
     prepareAfterRestOnly: z.boolean().default(true),
     searchCooldownMinutes: z.number().int().min(0).max(1440).default(10),
+    connectionBudget: z.number().int().min(5).max(200).default(25),
   })
   .strict();
 
@@ -122,6 +123,7 @@ const NUMBER_LABELS: Record<Exclude<SettingKey, ToggleKey>, string> = {
   daylightStartHour: 'Day starts',
   daylightEndHour: 'Night falls',
   searchCooldownMinutes: 'Minutes between searches',
+  connectionBudget: 'Connection budget',
 };
 
 /** What a setting is called, for the log. */

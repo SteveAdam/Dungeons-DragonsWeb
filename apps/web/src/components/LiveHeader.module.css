@@ -227,3 +227,87 @@
   color: var(--ink);
   cursor: pointer;
 }
+
+/* P4-12: the list of people by group, with what the marks mean */
+.presenceMenu {
+  width: min(20rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - var(--bottom-bar) - 7rem);
+  overflow-y: auto;
+}
+
+.presence {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.groupName {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.legend {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.85rem;
+}
+
+.legend > div {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr;
+  gap: 0.5rem;
+}
+
+.legend dd {
+  margin: 0;
+}
+
+.legendDot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.4rem;
+  border: 2px solid var(--verdigris);
+  border-radius: 50%;
+  background: var(--verdigris);
+  box-sizing: border-box;
+}
+
+.legendDot[data-status='away'] {
+  border-color: var(--gold-dark);
+  background: none;
+}
+
+.legendDot[data-status='in-scene'] {
+  border-color: var(--wax-red);
+  border-radius: 0;
+  background: var(--wax-red);
+  transform: rotate(45deg);
+}
+
+.diagnostics {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.diagnostics summary {
+  cursor: pointer;
+}
+
+.diagnostics dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.75rem;
+  margin: 0.4rem 0;
+}
+
+.diagnostics dd {
+  margin: 0;
+}
+
+.diagnostics ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthState } from '../auth/authContext';
 import { getRealtime, setRealtimeTransport, type PresenceEntry } from '../lib/realtime';
 import { useToasts } from '../state/toasts';
+import { axeViolations } from '../test/axe';
 import { createFakeCampaign, type FakeCampaign } from '../test/fakeRealtime';
 import { setViewport } from '../test/viewport';
 import { AppShell } from './AppShell';
@@ -86,18 +87,42 @@ describe('ConnectionIndicator', () => {
 
 describe('PresenceList', () => {
   it('gives each status in words, not colour alone', () => {
-    render(<PresenceList people={[person('Ann', 'active'), person('Bo', 'away'), person('Cy', 'in-scene')]} />);
-    const rows = within(screen.getByRole('list', { name: 'At the table' })).getAllByRole('listitem');
+    const people = [person('Ann', 'active'), person('Bo', 'away'), person('Cy', 'in-scene')];
+    render(<PresenceList groups={[{ key: 'g', name: 'Vanguard', people }]} />);
+    const rows = within(screen.getByRole('list', { name: 'Vanguard' })).getAllByRole('listitem');
     expect(rows.map(r => r.textContent)).toEqual(['AAnnActive', 'BBoAway', 'CCyIn scene']);
   });
 
+  it('says what each mark means, and has no accessibility problems', async () => {
+    const { container } = render(
+      <PresenceList
+        groups={[
+          { key: 'dm', name: 'Dungeon Master', people: [person('Dee', 'active')] },
+          { key: 'g', name: 'Vanguard', people: [person('Ann', 'away')] },
+        ]}
+      />,
+    );
+    const legend = within(screen.getByLabelText('What the marks mean'));
+    expect(legend.getAllByRole('term').map(t => t.textContent)).toEqual(['Active', 'In scene', 'Away']);
+    expect(screen.getAllByRole('heading').map(h => h.textContent)).toEqual(['Dungeon Master', 'Vanguard']);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('shows a few avatars and the number of the rest', () => {
+    const people = Array.from({ length: 25 }, (_, i) => person(`P${i}`, 'active'));
+    render(<HeaderPresence people={people} groups={[]} />);
+    expect(screen.getAllByRole('img', { hidden: true })).toHaveLength(5);
+    expect(screen.getByText('+20')).toBeInTheDocument();
+    expect(screen.getByLabelText('25 at the table')).toBeInTheDocument();
+  });
+
   it('labels each avatar in the header', () => {
-    render(<HeaderPresence people={[person('Ann Lee', 'away')]} />);
+    render(<HeaderPresence people={[person('Ann Lee', 'away')]} groups={[]} />);
     expect(screen.getByRole('img', { name: 'Ann Lee, Away', hidden: true })).toHaveTextContent('AL');
   });
 
   it('shows nothing when nobody is there', () => {
-    const { container } = render(<HeaderPresence people={[]} />);
+    const { container } = render(<HeaderPresence people={[]} groups={[]} />);
     expect(container).toBeEmptyDOMElement();
   });
 });

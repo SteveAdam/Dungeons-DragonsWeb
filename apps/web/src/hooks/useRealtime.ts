@@ -22,6 +22,17 @@ export function usePresence(): PresenceEntry[] {
   return useSyncExternalStore(realtime?.subscribePresence ?? noSubscription, realtime?.getPresence ?? (() => NOBODY));
 }
 
+const noConnections = () => 0;
+
+/** P4-12: how many connections the live campaign has open, counting every tab. */
+export function useConnectionCount(): number {
+  const realtime = useRealtime();
+  return useSyncExternalStore(
+    realtime?.subscribePresence ?? noSubscription,
+    realtime?.getConnectionCount ?? noConnections,
+  );
+}
+
 /** The connection's state, or null when no campaign is live. */
 export function useConnectionState(): ConnectionState | null {
   const realtime = useRealtime();

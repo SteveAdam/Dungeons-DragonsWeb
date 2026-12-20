@@ -3,14 +3,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useAuth } from '../auth/authContext';
 import { markSeen } from '../data/members';
-import { openCampaignRealtime } from '../lib/realtime';
+import { isInScene, openCampaignRealtime } from '../lib/realtime';
 import { useToasts } from '../state/toasts';
 import { useLiveClock } from './useCampaigns';
 import { useCharacters } from './useCharacters';
+import { useSpotlight } from './useGroupMap';
 import { usePartyGroups } from './useHere';
 import { useMembers, useMyRole } from './useMembers';
 import { queryKeys } from './queryKeys';
-import { useRealtime, useRealtimeEvent } from './useRealtime';
+import { usePresence, useRealtime, useRealtimeEvent } from './useRealtime';
 
 /** P4-10: how often "last seen" is written while a campaign stays open. */
 export const SEEN_EVERY_MS = 5 * 60_000;
@@ -54,10 +55,27 @@ export function useLiveCampaign(campaignId: string, onLost?: () => void) {
   const character = characters.data?.find(c => c.ownerId === userId);
   const name = character?.name ?? me?.displayName ?? 'Adventurer';
   const characterId = character?.id ?? null;
-  const groupId = (characterId && groups.data?.find(g => g.characterIds.includes(characterId))?.id) || null;
+  const group = (characterId && groups.data?.find(g => g.characterIds.includes(characterId))) || null;
+  const groupId = group?.id ?? null;
   useEffect(() => {
     realtime?.setIdentity({ name, characterId, groupId });
   }, [realtime, name, characterId, groupId]);
+
+  // P4-12: "in scene" sets itself. Who is a DM comes from the member list; presence only says which map they have open.
+  const people = usePresence();
+  const spotlight = useSpotlight(campaignId, isMember);
+  const dms = new Set((memberList ?? []).filter(m => m.role === 'dm').map(m => m.userId));
+  const inScene =
+    !isDm &&
+    group !== null &&
+    isInScene({
+      spotlit: spotlight.data?.groupId === group.id,
+      groupMapId: group.mapId,
+      dmMapIds: people.flatMap(p => (dms.has(p.userId) && p.mapId ? [p.mapId] : [])),
+    });
+  useEffect(() => {
+    realtime?.setStatus(inScene ? 'in-scene' : 'active');
+  }, [realtime, inScene]);
 
   // broadcasts are not replayed, so everything durable is read again after a gap
   useEffect(() => realtime?.onReconnect(() => void client.invalidateQueries()), [realtime, client]);

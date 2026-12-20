@@ -1291,6 +1291,12 @@ create policy "dm writes positions" on graph_positions for all to authenticated 
     fails: ['T96'],
   },
   {
+    name: 'any number is a connection budget (P4-12)',
+    why: 'a budget of 0 would leave the warning banner up for good',
+    sql: `do $do$ begin execute replace(pg_get_functiondef('campaign_setting_ok(text, jsonb)'::regprocedure), '^([5-9]|[1-9][0-9]|1[0-9]{2}|200)$', '^[0-9]+$'); end $do$;`,
+    fails: ['T103'],
+  },
+  {
     name: 'a player gives themselves Inspiration (P4-11)',
     why: 'Inspiration would be worth nothing if anyone could take it',
     sql: `create or replace function set_inspiration(p_character uuid, p_on boolean) returns void language plpgsql volatile security definer set search_path = public as $$ begin perform require_owner_or_dm(p_character); if p_on is null then raise exception 'x' using errcode = '22023'; end if; perform set_config('request.jwt.claims', '', true); update characters set sheet = jsonb_set(sheet, '{inspiration}', to_jsonb(p_on)) where id = p_character; end $$;`,

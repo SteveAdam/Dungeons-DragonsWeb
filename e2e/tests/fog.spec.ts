@@ -114,8 +114,11 @@ test('Phase 4: fog of war, shared and per group', async ({ browser }) => {
     await brush(page);
     await expect(summary(a.page)).toHaveText(HIDDEN, { timeout: 10_000 });
     // and the history is all there: a reveal then a hide
-    const saved = await rows(await dm.token(), `fog_strokes?map_id=eq.${mapId}&select=mode&order=seq`);
-    expect(saved.map(s => s.mode)).toEqual(['reveal', 'hide']);
+    // (the player sees the stroke while it is still being drawn, so the save may land a moment later)
+    const token = await dm.token();
+    const saved = async () =>
+      (await rows(token, `fog_strokes?map_id=eq.${mapId}&select=mode&order=seq`)).map(s => s.mode);
+    await expect.poll(saved, { timeout: 10_000 }).toEqual(['reveal', 'hide']);
   });
 
   await test.step('4. Per group: the Vanguard is shown a revealed area, the Rearguard is not', async () => {

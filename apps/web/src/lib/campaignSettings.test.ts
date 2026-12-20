@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import sql from '../../../../supabase/migrations/0036_campaign_settings.sql?raw';
+import sql from '../../../../supabase/migrations/0038_connection_budget.sql?raw';
 import {
   campaignSettingsSchema,
   DEFAULT_SETTINGS,
@@ -28,6 +28,7 @@ describe('the campaign settings schema (P4-10)', () => {
       itemStatRequirements: true,
       prepareAfterRestOnly: true,
       searchCooldownMinutes: 10,
+      connectionBudget: 25,
     });
   });
 
@@ -38,6 +39,8 @@ describe('the campaign settings schema (P4-10)', () => {
     ['hour 24', { daylightStartHour: 24 }],
     ['half an hour', { daylightEndHour: 17.5 }],
     ['a negative cooldown', { searchCooldownMinutes: -1 }],
+    ['a budget of 4', { connectionBudget: 4 }],
+    ['a budget over the Free plan', { connectionBudget: 201 }],
     ['a setting that does not exist', { godMode: true }],
   ])('refuses %s', (_name, value) => {
     expect(campaignSettingsSchema.safeParse(value).success).toBe(false);
@@ -82,7 +85,7 @@ describe('the rules on the settings page', () => {
 });
 
 it('the database checks the same settings', () => {
-  const body = sql.slice(sql.indexOf('function public.campaign_setting_ok'), sql.indexOf('campaigns_settings_check()'));
+  const body = sql.slice(sql.indexOf('function public.campaign_setting_ok'));
   const inDatabase = [...body.matchAll(/'([a-z]+[A-Z]\w*|flanking|encumbrance)'/g)].map(m => m[1]);
   expect(inDatabase.sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort());
 });

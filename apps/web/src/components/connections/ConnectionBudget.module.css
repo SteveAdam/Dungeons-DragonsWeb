@@ -1,0 +1,53 @@
+/* P4-12: the connection meter (in the dark header menu) and the banner under the header. */
+.meter {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.25rem 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--rule);
+  font-family: var(--font-ui);
+}
+
+.track {
+  grid-column: 1 / -1;
+  height: 0.6rem;
+  overflow: hidden;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.3rem;
+  background: var(--paper-aged);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  background: var(--verdigris);
+}
+
+.fill[data-level='near'] {
+  background: var(--gold-dark);
+}
+
+.fill[data-level='full'] {
+  background: var(--wax-red);
+}
+
+/* paper on the desk, with a wax-red edge, like the pause banner */
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1rem;
+  padding: 0.55rem 1.25rem;
+  border-bottom: 2px solid var(--gold-dark);
+  border-left: 0.6rem solid var(--wax-red);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.banner > span {
+  flex: 1 1 20rem;
+}
+
+.banner a {
+  color: var(--wax-red);
+}

@@ -1,13 +1,16 @@
 // P4-1: one campaign's live connection: the channels this person may use, typed sending and receiving, presence, and
 // the connection state. Everything outside the browser goes through the transport.
+import { createBatcher, type Batcher, type BatchOptions } from './batch';
 import { parseReceived, realtimeEventSchema, type EventMeta, type PayloadOf, type RealtimeEventType } from './events';
 import {
+  countConnections,
   createIdleTracker,
   summarizePresence,
   type IdleTracker,
   type PresenceEntry,
   type PresenceStatus,
 } from './presence';
+import { createRateMeter, type RateMeter } from './rateMeter';
 import { createRateLimiter, SEND_INTERVALS, type RateLimiter } from './rateLimit';
 import {
   campaignTopic,
@@ -32,6 +35,8 @@ export interface CampaignRealtimeOptions {
   userId: string;
   isDm: boolean;
   now?: () => number;
+  /** How often presence may be announced; a test may turn the wait off. */
+  presencePace?: PresencePace;
 }
 
 export interface PresenceIdentity {
@@ -39,6 +44,30 @@ export interface PresenceIdentity {
   characterId: string | null;
   groupId: string | null;
 }
+
+/** P4-12: what the Diagnostics panel shows. */
+export interface Diagnostics {
+  connection: ConnectionState;
+  channels: { topic: string; status: ChannelStatus | 'joining' }[];
+  sentPerSecond: number;
+  receivedPerSecond: number;
+  sentTotal: number;
+  receivedTotal: number;
+}
+
+interface BatchedEvent {
+  target: SendTarget;
+  type: RealtimeEventType;
+  payload: PayloadOf<RealtimeEventType>;
+}
+
+type PresencePace = Pick<BatchOptions, 'intervalMs' | 'limit'>;
+
+/**
+ * Supabase allows five presence updates from a client in 30 seconds. Loading a campaign changes a person's entry several
+ * times in a moment, so changes close together go out as one.
+ */
+export const PRESENCE_PACE: PresencePace = { intervalMs: 250, limit: { max: 5, perMs: 30_000 } };
 
 type Handler<T extends RealtimeEventType> = (payload: PayloadOf<T>, meta: EventMeta) => void;
 type AnyHandler = (payload: never, meta: EventMeta) => void;
@@ -62,6 +91,11 @@ export class CampaignRealtime {
   private readonly strangerListeners = new Set<() => void>();
   private readonly strangers = new Set<string>();
 
+  private readonly batcher: Batcher<BatchedEvent>;
+  private readonly presencePacer: Batcher<null>;
+  private readonly sentMeter: RateMeter;
+  private readonly receivedMeter: RateMeter;
+
   private stopped = false;
   private everConnected = false;
   private connection: ConnectionState = 'reconnecting';
@@ -72,10 +106,13 @@ export class CampaignRealtime {
   private baseStatus: Exclude<PresenceStatus, 'away'> = 'active';
   private away = false;
   private nowPlaying: string | null = null;
+  private mapId: string | null = null;
+  private lastPublished = '';
   private since: string;
   private rawPresence: Record<string, unknown[]> = {};
   private memberIds: ReadonlySet<string> = new Set();
   private people: PresenceEntry[] = [];
+  private connections = 0;
 
   constructor(transport: RealtimeTransport, options: CampaignRealtimeOptions) {
     this.transport = transport;
@@ -85,6 +122,13 @@ export class CampaignRealtime {
     this.now = options.now ?? Date.now;
     this.limiter = createRateLimiter(SEND_INTERVALS, this.now);
     this.since = new Date(this.now()).toISOString();
+    this.sentMeter = createRateMeter(this.now);
+    this.receivedMeter = createRateMeter(this.now);
+    this.batcher = createBatcher(({ target, type, payload }) => this.send(target, type, payload), { now: this.now });
+    this.presencePacer = createBatcher(() => this.trackNow(), {
+      ...(options.presencePace ?? PRESENCE_PACE),
+      now: this.now,
+    });
   }
 
   /** Opens the channels this person may use. */
@@ -114,6 +158,8 @@ export class CampaignRealtime {
 
   stop(): void {
     this.stopped = true;
+    this.batcher.flush(); // the last place of a token still counts
+    this.presencePacer.cancel();
     this.idle?.stop();
     if (typeof window !== 'undefined') {
       for (const name of ACTIVITY_EVENTS) window.removeEventListener(name, this.touch);
@@ -139,6 +185,7 @@ export class CampaignRealtime {
     if (!parsed.success) return { ok: false, reason: 'invalid' };
     const rate = this.limiter.take(type);
     if (!rate.ok) return { ok: false, reason: 'rate-limited', retryInMs: rate.retryInMs };
+    this.sentMeter.tick();
     try {
       await this.transport.send({ campaignId: this.campaignId, target, type, payload: parsed.data.payload });
       return { ok: true };
@@ -147,9 +194,33 @@ export class CampaignRealtime {
     }
   }
 
+  /**
+   * For something that changes many times a second: at most one message in 100 ms about each `key`, and always the last.
+   * The first goes out at once.
+   */
+  sendBatched<T extends RealtimeEventType>(target: SendTarget, type: T, key: string, payload: PayloadOf<T>): void {
+    const to = typeof target === 'string' ? target : target.user;
+    this.batcher.push(`${to} ${type} ${key}`, { target, type, payload });
+  }
+
+  /** P4-12: the state of this connection, for the Diagnostics panel. */
+  diagnostics(): Diagnostics {
+    return {
+      connection: this.connection,
+      channels: [...this.channels.keys()].map(topic => ({ topic, status: this.statuses.get(topic) ?? 'joining' })),
+      sentPerSecond: this.sentMeter.perSecond(),
+      receivedPerSecond: this.receivedMeter.perSecond(),
+      sentTotal: this.sentMeter.total(),
+      receivedTotal: this.receivedMeter.total(),
+    };
+  }
+
   // PRESENCE ---------------------------------------------------------------------------------------------------------
 
   getPresence = (): PresenceEntry[] => this.people;
+
+  /** P4-12: how many connections the campaign has open, counting every tab. */
+  getConnectionCount = (): number => this.connections;
 
   subscribePresence = (listener: () => void): (() => void) => {
     this.presenceListeners.add(listener);
@@ -180,6 +251,13 @@ export class CampaignRealtime {
   setNowPlaying(title: string | null): void {
     if (title === this.nowPlaying) return;
     this.nowPlaying = title;
+    this.publishPresence();
+  }
+
+  /** P4-12: the map this DM has open, for telling who is elsewhere. Pass only a map that players may see. */
+  setMap(mapId: string | null): void {
+    if (mapId === this.mapId) return;
+    this.mapId = mapId;
     this.publishPresence();
   }
 
@@ -224,6 +302,7 @@ export class CampaignRealtime {
     channel.onBroadcast((type, body) => this.receive(type, body));
     if (presenceKey) {
       channel.onPresence(state => {
+        this.receivedMeter.tick();
         this.rawPresence = state;
         this.refreshPeople();
       });
@@ -232,12 +311,16 @@ export class CampaignRealtime {
       if (this.stopped) return;
       this.statuses.set(topic, status);
       // the server forgets presence when a channel drops, so each join announces it again
-      if (presenceKey && status === 'subscribed') this.publishPresence();
+      if (presenceKey && status === 'subscribed') {
+        this.lastPublished = '';
+        this.publishPresence();
+      }
       this.refreshConnection();
     });
   }
 
   private receive(type: string, body: unknown) {
+    this.receivedMeter.tick();
     const received = parseReceived(type, body);
     if (!received) return;
     const set = this.handlers.get(received.event.type);
@@ -246,6 +329,12 @@ export class CampaignRealtime {
   }
 
   private publishPresence() {
+    // nothing to say before the channel has joined; joining calls this again
+    if (this.statuses.get(campaignTopic(this.campaignId)) !== 'subscribed') return;
+    this.presencePacer.push('me', null);
+  }
+
+  private trackNow() {
     const topic = campaignTopic(this.campaignId);
     if (this.statuses.get(topic) !== 'subscribed') return;
     const state: PresenceEntry = {
@@ -254,11 +343,18 @@ export class CampaignRealtime {
       status: this.away ? 'away' : this.baseStatus,
       since: this.since,
       ...(this.nowPlaying ? { nowPlaying: this.nowPlaying.slice(0, 200) } : {}),
+      ...(this.mapId ? { mapId: this.mapId } : {}),
     };
+    const text = JSON.stringify(state);
+    if (text === this.lastPublished) return;
+    this.lastPublished = text;
+    this.sentMeter.tick();
     void this.channels
       .get(topic)
       ?.track(state as unknown as Record<string, unknown>)
-      .catch(() => {});
+      .catch(() => {
+        this.lastPublished = '';
+      });
   }
 
   private refreshPeople() {
@@ -267,6 +363,7 @@ export class CampaignRealtime {
       fresh.forEach(k => this.strangers.add(k));
       for (const listener of this.strangerListeners) listener();
     }
+    this.connections = countConnections(this.rawPresence);
     this.people = summarizePresence(this.rawPresence, this.memberIds);
     for (const listener of this.presenceListeners) listener();
   }

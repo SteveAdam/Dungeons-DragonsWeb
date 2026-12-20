@@ -53,6 +53,24 @@ test('Phase 4: campaign settings and members', async ({ browser }) => {
     await expect(rules.getByRole('switch', { name: 'Flanking' })).toBeChecked();
   });
 
+  await test.step('2b. Reaching the connection budget shows the DM a banner (P4-12)', async () => {
+    const rules = dm.page.getByRole('region', { name: 'Rules' });
+    await rules.getByRole('spinbutton', { name: 'Connection budget' }).fill('5');
+    await rules.getByRole('button', { name: 'Save budget' }).click();
+    await expect(rules.getByRole('list', { name: 'Recent changes' })).toContainText('Connection budget: from 25 to 5');
+    const tabs = [];
+    for (let i = 0; i < 4; i++) {
+      const tab = await dm.page.context().newPage();
+      await tab.goto(`/campaigns/${campaignId}`);
+      tabs.push(tab);
+    }
+    const banner = dm.page.getByRole('alert').filter({ hasText: 'live connections are in use' });
+    await expect(banner).toBeVisible({ timeout: 30_000 });
+    await expect(a.page.getByText('live connections are in use')).toHaveCount(0);
+    for (const tab of tabs) await tab.close();
+    await expect(banner).toBeHidden({ timeout: 30_000 });
+  });
+
   await test.step('3. A player becomes a spectator: they read what they read before, and write nothing', async () => {
     const token = await a.token();
     const before = await rows(token, `entities?campaign_id=eq.${campaignId}&select=name`);

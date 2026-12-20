@@ -205,6 +205,22 @@ describe('rules', () => {
     expect(campaignsApi.setCampaignSetting).toHaveBeenCalledWith('c1', 'daylightStartHour', 7);
   });
 
+  it('changes the connection budget, within its limits (P4-12)', async () => {
+    const user = userEvent.setup();
+    show();
+    const budget = await screen.findByRole('spinbutton', { name: 'Connection budget' });
+    const save = screen.getByRole('button', { name: 'Save budget' });
+    expect(budget).toHaveValue(25);
+    expect(save).toBeDisabled();
+    await user.clear(budget);
+    await user.type(budget, '4');
+    expect(save).toBeDisabled();
+    await user.clear(budget);
+    await user.type(budget, '40');
+    await user.click(save);
+    expect(campaignsApi.setCampaignSetting).toHaveBeenCalledWith('c1', 'connectionBudget', 40);
+  });
+
   it('says why a change was refused', async () => {
     vi.mocked(campaignsApi.setCampaignSetting).mockRejectedValue(new DataError('forbidden'));
     const user = userEvent.setup();

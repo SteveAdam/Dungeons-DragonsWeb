@@ -1,8 +1,8 @@
 // P4-10: how this table plays. The core rules are fixed; everything else is a typed setting (lib/campaignSettings.ts),
 // changed one at a time and written to a log the DM can read here.
 import { Lock } from 'lucide-react';
-import { useState } from 'react';
-import { Button, ICON_PROPS, Paper, Toggle } from '../../components/ui';
+import { useState, type FormEvent } from 'react';
+import { Button, ICON_PROPS, Input, Paper, Toggle } from '../../components/ui';
 import type { Campaign, SettingChange } from '../../data/campaigns';
 import { friendlyMessage } from '../../data/errors';
 import { useSetCampaignSetting, useSettingChanges } from '../../hooks/useCampaigns';
@@ -11,6 +11,7 @@ import {
   DEFAULT_SETTINGS,
   ITEM_RULES,
   OPTIONAL_RULES,
+  settingIsValid,
   settingLabel,
   settingValueText,
   TABLE_RULES,
@@ -103,6 +104,49 @@ function Daylight({ campaignId, settings }: { campaignId: string; settings: Camp
   );
 }
 
+/** P4-12: when the DM is warned about live connections. */
+function Connections({ campaignId, budget }: { campaignId: string; budget: number }) {
+  const set = useSetCampaignSetting(campaignId);
+  const [text, setText] = useState<string | null>(null);
+  const shown = text ?? String(budget);
+  const value = shown.trim() === '' ? NaN : Number(shown);
+  const ok = settingIsValid('connectionBudget', value);
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    if (ok) set.mutate({ key: 'connectionBudget', value }, { onSuccess: () => setText(null) });
+  };
+  return (
+    <form className={styles.rule} onSubmit={save}>
+      <div className={styles.hours}>
+        <label className={styles.hour}>
+          {settingLabel('connectionBudget')}
+          <Input
+            type="number"
+            inputMode="numeric"
+            min={5}
+            max={200}
+            value={shown}
+            aria-invalid={!ok}
+            onChange={e => setText(e.target.value)}
+          />
+        </label>
+        <Button type="submit" variant="ghost" disabled={!ok || value === budget || set.isPending}>
+          Save budget
+        </Button>
+      </div>
+      <p className={styles.hint}>
+        From 5 to 200. Every open tab is one live connection. You get a warning at four fifths of this number and a
+        banner when it is reached; nobody is turned away.
+      </p>
+      {set.isError && (
+        <p role="alert" className={styles.error}>
+          {friendlyMessage(set.error)}
+        </p>
+      )}
+    </form>
+  );
+}
+
 const changeText = (c: SettingChange) =>
   `${settingLabel(c.key)}: from ${settingValueText(c.key, c.oldValue)} to ${settingValueText(c.key, c.newValue)}`;
 
@@ -161,6 +205,8 @@ export function RulesSection({ campaignId, campaign }: { campaignId: string; cam
       <Group campaignId={campaignId} title="Item rules" rules={ITEM_RULES} settings={settings} />
       <h3 className={styles.subTitle}>Daylight hours</h3>
       <Daylight campaignId={campaignId} settings={settings} />
+      <h3 className={styles.subTitle}>Live connections</h3>
+      <Connections campaignId={campaignId} budget={settings.connectionBudget} />
       <Changes campaignId={campaignId} />
     </Paper>
   );

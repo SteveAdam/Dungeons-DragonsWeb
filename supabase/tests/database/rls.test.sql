@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1185);
+select plan(1191);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2530,6 +2530,18 @@ select throws_ok($$ delete from settings_log $$, 'P0001', 'The settings log is a
 select tests.act_as('player');
 select throws_ok($$ select offer_transfer(tests.gift(), tests.u('char:kael'), 1) $$, '22023', 'The DM has turned off giving items to each other in this campaign', 'T99: players cannot give items when the rule is off');
 reset role;
+
+-- T103: the connection budget setting (P4-12)
+select tests.act_as('dm');
+select lives_ok($$ select set_campaign_setting(tests.u('campaign'), 'connectionBudget', '5') $$, 'T103: the DM sets the connection budget');
+select lives_ok($$ select set_campaign_setting(tests.u('campaign'), 'connectionBudget', '200') $$, 'T103: up to the Free plan''s limit');
+select throws_ok($$ select set_campaign_setting(tests.u('campaign'), 'connectionBudget', '4') $$, '22023', null, 'T103: not below 5');
+select throws_ok($$ select set_campaign_setting(tests.u('campaign'), 'connectionBudget', '201') $$, '22023', null, 'T103: nor above 200');
+reset role;
+select tests.act_as('player');
+select throws_ok($$ select set_campaign_setting(tests.u('campaign'), 'connectionBudget', '30') $$, '42501', 'Only the DM can do that', 'T103: a player cannot change it');
+reset role;
+select is((select settings -> 'connectionBudget' from campaigns where id = tests.u('campaign')), '200'::jsonb, 'T103: the last good value is kept');
 
 -- T100: the invite code, a removed member, and ownership
 select tests.act_as('player');

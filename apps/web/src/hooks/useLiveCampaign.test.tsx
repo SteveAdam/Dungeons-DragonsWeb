@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthState } from '../auth/authContext';
+import { getSpotlight } from '../data/groupTokens';
 import { markSeen } from '../data/members';
 import { CampaignRealtime, getRealtime, setRealtimeTransport } from '../lib/realtime';
 import { useToasts } from '../state/toasts';
@@ -18,7 +19,11 @@ vi.mock('./useMembers', () => ({ useMembers: vi.fn(), useMyRole: vi.fn() }));
 vi.mock('../data/members', () => ({ markSeen: vi.fn(async () => {}) }));
 vi.mock('./useCharacters', () => ({ useCharacters: vi.fn() }));
 vi.mock('./useHere', () => ({ usePartyGroups: vi.fn() }));
-vi.mock('./useCampaigns', () => ({ useLiveClock: vi.fn() }));
+vi.mock('./useCampaigns', () => ({ useLiveClock: vi.fn(), useCampaign: vi.fn() }));
+vi.mock('../data/groupTokens', async importOriginal => ({
+  ...(await importOriginal<typeof import('../data/groupTokens')>()),
+  getSpotlight: vi.fn(async () => null),
+}));
 
 const CAMPAIGN = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const DM = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
@@ -42,7 +47,7 @@ function given({
 }: {
   role?: Role;
   characters?: { id: string; ownerId: string; name: string }[];
-  groups?: { id: string; characterIds: string[] }[];
+  groups?: { id: string; characterIds: string[]; mapId?: string | null }[];
 } = {}) {
   vi.mocked(useMyRole).mockReturnValue({ data: role } as ReturnType<typeof useMyRole>);
   vi.mocked(useMembers).mockReturnValue({
@@ -156,6 +161,59 @@ describe('who this person is at the table', () => {
     const identity = vi.spyOn(CampaignRealtime.prototype, 'setIdentity');
     await mount();
     expect(identity).toHaveBeenLastCalledWith({ name: 'Aldric', characterId: CHAR, groupId: null });
+  });
+});
+
+describe('in scene sets itself (P4-12)', () => {
+  const OTHER_MAP = '12121212-1212-4212-8212-121212121212';
+  const status = () => vi.spyOn(CampaignRealtime.prototype, 'setStatus');
+  const on = (mapId: string | null) => ({ groups: [{ id: GROUP, characterIds: [CHAR], mapId }] });
+
+  async function dmOpens(mapId: string | null) {
+    const dm = await dmAtTheTable();
+    await act(async () => {
+      dm.setMap(mapId);
+      await new Promise(done => setTimeout(done, 300)); // presence is paced
+      fake.flush();
+    });
+  }
+
+  it('while their group has the spotlight', async () => {
+    vi.mocked(getSpotlight).mockResolvedValueOnce({ groupId: GROUP } as Awaited<ReturnType<typeof getSpotlight>>);
+    const set = status();
+    await mount();
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith('in-scene'));
+  });
+
+  it('while their group is on another map than the DM', async () => {
+    given(on(OTHER_MAP));
+    const set = status();
+    await mount();
+    expect(set).toHaveBeenLastCalledWith('active');
+    await dmOpens(MAP);
+    expect(set).toHaveBeenLastCalledWith('in-scene');
+  });
+
+  it('not while the DM is on the same map', async () => {
+    given(on(MAP));
+    const set = status();
+    await mount();
+    await dmOpens(MAP);
+    expect(set).toHaveBeenLastCalledWith('active');
+  });
+
+  it('does not believe another player who says they have a map open', async () => {
+    given(on(OTHER_MAP));
+    vi.mocked(useMembers).mockReturnValue({
+      data: [
+        { userId: DM, role: 'player', joinedAt: '2026-01-01', displayName: 'Dee', avatarUrl: null },
+        { userId: PAT, role: 'player', joinedAt: '2026-01-02', displayName: 'Pat', avatarUrl: null },
+      ],
+    } as ReturnType<typeof useMembers>);
+    const set = status();
+    await mount();
+    await dmOpens(MAP);
+    expect(set).not.toHaveBeenCalledWith('in-scene');
   });
 });
 

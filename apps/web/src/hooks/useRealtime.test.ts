@@ -79,13 +79,13 @@ describe('usePresence', () => {
     expect(result.current.map(p => p.userId)).toEqual([PAT]);
 
     const dm = await dmAtTheTable();
-    act(() => {
-      fake.flush();
-      dm.setIdentity({ name: 'The DM', characterId: null, groupId: null });
-      fake.flush();
+    act(() => dm.setIdentity({ name: 'The DM', characterId: null, groupId: null }));
+    // the name follows the first announcement a moment later (P4-12: presence is paced)
+    await waitFor(() => {
+      act(() => fake.flush());
+      expect(result.current.find(p => p.userId === PAT)?.name).toBe('Aldric');
     });
     expect(result.current.map(p => p.userId).sort()).toEqual([DM, PAT].sort());
-    expect(result.current.find(p => p.userId === PAT)?.name).toBe('Aldric');
   });
 });
 

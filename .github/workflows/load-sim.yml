@@ -1,0 +1,33 @@
+name: Load simulation
+
+# P4-12: started by hand (Actions, "Load simulation", Run workflow). It is not part of CI: the numbers depend on how busy
+# the runner is.
+on:
+  workflow_dispatch:
+    inputs:
+      clients:
+        description: How many clients join the campaign
+        default: '25'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec supabase start -x studio,edge-runtime,logflare,vector,imgproxy,mailpit
+      # the input goes through the environment, never into the command line
+      - run: pnpm load:sim "$CLIENTS" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env:
+          CLIENTS: ${{ inputs.clients }}

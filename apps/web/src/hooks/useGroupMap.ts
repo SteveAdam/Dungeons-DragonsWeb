@@ -51,8 +51,8 @@ export function useGroupBroadcast(campaignId: string) {
         (people ?? []).filter(c => group.characterIds.includes(c.id)).flatMap(c => c.ownerId ?? []),
       );
       owners.delete(realtime.userId);
-      if (!everyone) for (const user of owners) void realtime.send({ user }, 'group_moved', payload);
-      if (shared || everyone) void realtime.send('campaign', 'group_moved', payload);
+      if (!everyone) for (const user of owners) realtime.sendBatched({ user }, 'group_moved', group.id, payload);
+      if (shared || everyone) realtime.sendBatched('campaign', 'group_moved', group.id, payload);
     },
     [realtime, people, shared],
   );

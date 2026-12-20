@@ -56,6 +56,7 @@ import {
 import { useCreateGroup, usePartyGroups } from '../../hooks/useHere';
 import { useDmMode } from '../../hooks/useDmMode';
 import { useMedia } from '../../hooks/useMedia';
+import { useRealtime } from '../../hooks/useRealtime';
 import { usePlayerShell } from '../../hooks/usePlayerShell';
 import {
   useCreatePin,
@@ -215,7 +216,6 @@ function MapView() {
   const [draftStroke, setDraftStroke] = useState<FogStroke | null>(null);
   const [undoStack, setUndoStack] = useState<FogStroke[]>([]);
   const strokeKey = useRef('');
-  const lastSent = useRef(0);
   const [showTokens, setShowTokens] = useState(true);
   // a token being dragged or nudged is drawn where it is going, until the move is saved
   const [moving, setMoving] = useState<Record<string, ImagePoint>>({});
@@ -369,6 +369,15 @@ function MapView() {
       setTimeout(() => commitToken(group, point), 500),
     );
   };
+  // P4-12: the table learns which map a DM has open, to mark the players whose group is elsewhere. A map players may
+  // not see is never named.
+  const realtime = useRealtime();
+  const sharedMapId = isDm && map.data?.visibleToPlayers ? mapId : null;
+  useEffect(() => {
+    realtime?.setMap(sharedMapId);
+    return () => realtime?.setMap(null);
+  }, [realtime, sharedMapId]);
+
   // P4-3: fog of war (cosmetic). Players read their fog (shared, or their group's) and see it opaque; the DM sees the
   // fog being drawn (shared, or the chosen group's) see-through.
   const fogOn = map.data?.fogEnabled === true;
@@ -415,14 +424,10 @@ function MapView() {
     if (!done) {
       const live: FogStroke = { mode: brushMode, radius: brushRadius, points };
       setDraftStroke(live);
-      const now = Date.now();
-      // others see the stroke grow a few times a second, never more
-      if (now - lastSent.current > 150) {
-        lastSent.current = now;
-        fogBroadcast(
-          fogEvent('partial', { ...live, points: fitPoints(points, 500, brushRadius / 8) }, strokeKey.current),
-        );
-      }
+      // others see it grow: sendBatched lets one part through every 100 ms (P4-12)
+      fogBroadcast(
+        fogEvent('partial', { ...live, points: fitPoints(points, 500, brushRadius / 8) }, strokeKey.current),
+      );
       return;
     }
     const key = strokeKey.current;

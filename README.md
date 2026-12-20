@@ -809,6 +809,18 @@ Breakpoints live in `apps/web/src/styles/breakpoints.ts` and nowhere else. CSS a
 - The app can be installed (`apps/web/public/manifest.webmanifest`, placeholder icons). There is no service worker, so nothing private is stored for offline use.
 - `--bottom-bar` and `--here-sheet` (`tokens.css`) are the heights of what is fixed to the bottom. Anything else placed there must be offset by them.
 
+## Presence, batching and the connection budget (P4-12)
+
+**Presence.** The list of people (the avatars in the header) is by party group, with a legend. "In scene" sets itself: the player's group has the spotlight, or is on another map than every DM who has a map open. The DM's map travels in presence only when players may see it.
+
+**Batching.** `realtime.sendBatched(target, type, key, payload)` sends at most one message in 100 ms about each key, and always the last (`lib/realtime/batch.ts`). Fog strokes and group tokens use it; use it for anything that changes many times a second. Hit points have no live event yet, so nothing sends them. Presence is held to the five updates in 30 seconds that Supabase allows.
+
+**Connection budget.** Every open tab is one connection. A DM sees "7 of 25" in the list of people, a toast at four fifths of the budget and a banner when it is reached. Nobody is turned away. The budget is a campaign setting (5 to 200, default 25; migration `0038_connection_budget.sql`).
+
+**Diagnostics** (development builds only): connection, channels and messages a second, in the header or the phone menu.
+
+**Load simulation.** `pnpm load:sim [clients]` joins 25 clients to one campaign on the local stack, with accounts called `load-sim-<n>@example.test` that it deletes afterwards. It prints p50, p95 and max for pings, reveals and dialogue lines, and fails when an event is lost or a reveal's p95 is not under a second. On GitHub it is the manual workflow "Load simulation". The default pace is 60 messages a second, because the Free plan allows 100 for the whole project and one ping to a table of 25 counts for every person who gets it.
+
 ## Feature uses and the simple short rest
 
 Level 1 to 3 class features with limited uses are tracked on the sheet's **Feature uses** box: Rage, Bardic

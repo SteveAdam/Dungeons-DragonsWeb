@@ -1,13 +1,18 @@
 // P4-1: the root layout. It stays mounted while the screens inside it change, so the header, the live connection, the
 // toasts and the audio keep running across navigation.
+import { lazy, Suspense } from 'react';
 import { DoorOpen, Menu, SlidersHorizontal, Swords } from 'lucide-react';
 import { Link, Outlet, useMatch, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/authContext';
 import { useLiveCampaign } from '../hooks/useLiveCampaign';
+import { usePartyGroups } from '../hooks/useHere';
 import { useMedia } from '../hooks/useMedia';
+import { useMembers } from '../hooks/useMembers';
 import { usePresence, useConnectionState } from '../hooks/useRealtime';
+import { groupPresence } from '../lib/presenceGroups';
 import styles from '../App.module.css';
 import { AudioProvider } from './audio/AudioProvider';
+import { ConnectionBudgetWarning, ConnectionMeter } from './connections/ConnectionBudget';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { DisplaySettingsControls } from './DisplaySettingsControls';
 import { DmModeIndicator } from './DmModeIndicator';
@@ -26,14 +31,24 @@ import { ToastRegion } from './ToastRegion';
 import { WakeLockToggle } from './WakeLockToggle';
 import { DeskFrame, GameIcon, ICON_PROPS, IconLink, iconClasses } from './ui';
 
+// a constant condition, so that a production build has neither the panel nor its code
+const Diagnostics = import.meta.env.DEV ? lazy(() => import('./Diagnostics')) : null;
+
 function LiveCampaign({ campaignId }: { campaignId: string }) {
   const navigate = useNavigate();
   useLiveCampaign(campaignId, () => navigate('/campaigns', { replace: true }));
   return null;
 }
 
-function Presence() {
-  return <HeaderPresence people={usePresence()} />;
+function Presence({ campaignId }: { campaignId: string }) {
+  const people = usePresence();
+  const members = useMembers(campaignId);
+  const groups = usePartyGroups(campaignId, people.length > 0);
+  return (
+    <HeaderPresence people={people} groups={groupPresence(people, groups.data ?? [], members.data ?? [])}>
+      <ConnectionMeter campaignId={campaignId} />
+    </HeaderPresence>
+  );
 }
 
 function Connection() {
@@ -50,6 +65,11 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
     <IconLink to="/campaigns" icon={Swords}>
       Campaigns
     </IconLink>
+  );
+  const diagnostics = live && Diagnostics && (
+    <Suspense fallback={null}>
+      <Diagnostics />
+    </Suspense>
   );
   const signOutButton = session && (
     <button
@@ -83,9 +103,10 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
           <div className={`${styles.displayMenu} ${styles.phoneMenu}`}>
             {live && <HeaderClock campaignId={campaignId} />}
             <DmModeIndicator />
-            <Presence />
+            {live && <Presence campaignId={campaignId} />}
             {campaigns}
             <DisplaySettingsControls />
+            {diagnostics}
             {signOutButton}
           </div>
         </details>
@@ -99,7 +120,7 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
       {live && <MessagesButton campaignId={campaignId} />}
       {live && <SafetyControls campaignId={campaignId} />}
       <DmModeIndicator />
-      <Presence />
+      {live && <Presence campaignId={campaignId} />}
       <Connection />
       {live && <WakeLockToggle />}
       {campaigns}
@@ -110,6 +131,7 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
         </summary>
         <div className={styles.displayMenu}>
           <DisplaySettingsControls />
+          {diagnostics}
         </div>
       </details>
       {signOutButton}
@@ -135,6 +157,7 @@ export function AppShell() {
         footer={<SrdAttribution />}
       >
         {session && campaignId && <PauseBanner campaignId={campaignId} />}
+        {session && campaignId && <ConnectionBudgetWarning campaignId={campaignId} />}
         {session && campaignId && <SpotlightBanner campaignId={campaignId} />}
         <Outlet />
       </DeskFrame>

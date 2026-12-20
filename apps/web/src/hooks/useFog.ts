@@ -72,10 +72,12 @@ export function useFogBroadcast(campaignId: string, map: CampaignMap | undefined
           (people ?? []).filter(c => group?.characterIds.includes(c.id)).flatMap(c => c.ownerId ?? []),
         );
         owners.delete(realtime.userId);
-        for (const user of owners) void realtime.send({ user }, 'fog_stroke', event);
+        for (const user of owners) realtime.sendBatched({ user }, 'fog_stroke', event.strokeKey, event);
         return;
       }
-      if (event.kind === 'reload' || map.visibleToPlayers) void realtime.send('campaign', 'fog_stroke', event);
+      // the parts of a stroke and its end share a key: however fast it is drawn, the end is what arrives last (P4-12)
+      if (event.kind === 'reload' || map.visibleToPlayers)
+        realtime.sendBatched('campaign', 'fog_stroke', event.strokeKey, event);
     },
     [realtime, map, groups, people],
   );

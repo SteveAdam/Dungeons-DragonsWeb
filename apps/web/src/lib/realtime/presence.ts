@@ -14,6 +14,8 @@ const presenceSchema = z.object({
   since: z.string().datetime(),
   // P4-9: the title of the DM's music, when they share it
   nowPlaying: z.string().max(200).nullish(),
+  // P4-12: the map a DM has open, if players may see it. A hidden map is never named here.
+  mapId: z.string().uuid().nullish(),
 });
 
 export type PresenceEntry = z.infer<typeof presenceSchema>;
@@ -37,6 +39,26 @@ export function summarizePresence(state: Record<string, unknown[]>, memberIds: R
     people.push(valid.reduce((best, next) => (RANK[next.status] < RANK[best.status] ? next : best)));
   }
   return people.sort((a, b) => a.name.localeCompare(b.name) || a.userId.localeCompare(b.userId));
+}
+
+/** How many connections the state holds: every open tab of every person is one. */
+export const countConnections = (state: Record<string, unknown[]>): number =>
+  Object.values(state).reduce((n, metas) => n + metas.length, 0);
+
+/**
+ * Whether a player is "in scene": their group has the spotlight, or is on another map than every DM whose map is known.
+ * With no DM on a map there is nothing to be apart from.
+ */
+export function isInScene({
+  spotlit,
+  groupMapId,
+  dmMapIds,
+}: {
+  spotlit: boolean;
+  groupMapId: string | null;
+  dmMapIds: readonly string[];
+}): boolean {
+  return spotlit || (groupMapId !== null && dmMapIds.length > 0 && !dmMapIds.includes(groupMapId));
 }
 
 export interface IdleTracker {
