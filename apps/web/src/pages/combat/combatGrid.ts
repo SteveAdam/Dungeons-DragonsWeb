@@ -104,7 +104,7 @@ export const SIDE_LABEL: Record<CombatSide, string> = { party: 'party', enemy: '
 /** What a token says to a screen reader: who, which side, where, and whether it is down. */
 export function tokenLabel(c: ViewCombatant): string {
   const where = c.x === null || c.y === null ? 'not on the map' : `at column ${c.x + 1}, row ${c.y + 1}`;
-  return `${c.name}, ${SIDE_LABEL[c.side]}, ${where}${c.defeated ? ', defeated' : ''}`;
+  return `${c.name}, ${SIDE_LABEL[c.side]}, ${where}${c.defeated ? ', defeated' : ''}${c.hidden ? ', hidden' : ''}`;
 }
 
 /** The board's cell size in CSS pixels at each zoom step: the smallest still leaves a 44 pixel target. */

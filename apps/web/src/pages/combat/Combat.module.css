@@ -623,3 +623,141 @@
     gap: 0.4rem;
   }
 }
+
+/* P5-7: the DM's controls */
+.boardToken[data-hidden],
+.orderItem[data-hidden] .token {
+  border-style: dashed;
+  opacity: 0.7;
+}
+
+.dmControls,
+.dmBlock,
+.dialogForm,
+.stack {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.dmBlock {
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--gold-dark);
+}
+
+.dmHeading {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.buttonWrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.dialogForm label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.9rem;
+}
+
+.dialogForm input:not([type='checkbox'], [type='radio']),
+.dialogForm select,
+.notes {
+  min-height: var(--tap);
+  border: 1px solid var(--gold-dark);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.dialogForm .check,
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--tap);
+}
+
+.check input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--wax-red);
+}
+
+.dialogButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.damageRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.previewBox {
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--gold-dark);
+}
+
+.previewBox p {
+  margin: 0;
+}
+
+.fieldset {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--gold-dark);
+}
+
+.conditionList,
+.promptList,
+.checkList,
+.reorderList {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.promptList li,
+.conditionList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.reorderList li {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--gold-dark);
+  background: var(--paper);
+  cursor: grab;
+}
+
+.reorderList li[data-dragging] {
+  opacity: 0.5;
+}
+
+.dragHandle {
+  color: var(--ink-faded);
+}
+
+.statDrawer summary {
+  min-height: var(--tap);
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  cursor: pointer;
+}

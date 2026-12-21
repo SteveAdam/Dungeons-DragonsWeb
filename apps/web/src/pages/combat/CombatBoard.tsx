@@ -221,6 +221,7 @@ export function CombatBoard(props: CombatBoardProps) {
               data-now={c.id === props.currentId || undefined}
               data-target={isTarget || undefined}
               data-defeated={c.defeated || undefined}
+              data-hidden={c.hidden || undefined}
               aria-label={
                 mine ? `${tokenLabel(c)}. Use the arrow keys to plan a move, Enter to confirm` : tokenLabel(c)
               }

@@ -91,6 +91,8 @@ export function parseHitDice(text: string): HitDice {
 export interface MonsterAttackLike {
   name: string;
   damage: readonly { dice: string }[];
+  /** Missing for an attack that is a saving throw instead. */
+  attackBonus?: number;
   /** A Recharge or uses per day: not available every round. */
   limited?: boolean;
 }
@@ -184,4 +186,66 @@ export function damagePerRound(monster: MonsterDamageLike): number {
     if (total > 0) return Math.max(total, bestSingle);
   }
   return bestSingle;
+}
+
+/**
+ * P5-7: the attacks a Multiattack makes, in the order its first sentence lists them, for the DM's Multiattack button.
+ *   - "makes two Tentacle attacks": ['Tentacle', 'Tentacle'];
+ *   - "makes one Bite attack and two Claw attacks": ['Bite', 'Claw', 'Claw'];
+ *   - "two Rend or Bite attacks", "two attacks, using Rend or Bite": the first named, twice (the DM may change each);
+ *   - "as many Bite attacks as it has heads": that many, from the traits.
+ * Only attacks with an attack roll count; "and uses Breath Weapon" and the like are left to the DM. Null when the
+ * monster has no Multiattack or it names nothing that can be read.
+ */
+export function multiattackSequence(monster: MonsterDamageLike): string[] | null {
+  const multi = monster.actions.find(a => a.name === 'Multiattack');
+  if (!multi) return null;
+  const sentence = multi.description.split(/\.(?: |$)/)[0];
+  const rolled = monster.attacks.filter(a => a.attackBonus !== undefined);
+  const known = (names: string[]) =>
+    names
+      .map(n => rolled.find(a => a.name.toLowerCase() === n.trim().toLowerCase())?.name)
+      .find((n): n is string => !!n);
+  const out: { at: number; names: string[] }[] = [];
+
+  const generic = new RegExp(`\\b(${COUNT_WORDS})(?: other)? attacks?,? using ([^.]+)`, 'i').exec(sentence);
+  if (generic) {
+    const name = known(
+      generic[2]
+        .replace(/ in any combination.*$/i, '')
+        .split(/, | or | and /)
+        .filter(Boolean),
+    );
+    if (name) out.push({ at: generic.index, names: Array(WORD_COUNTS[generic[1].toLowerCase()]).fill(name) });
+  }
+  const named = new RegExp(
+    `\\b(${COUNT_WORDS}) ((?:[A-Z][\\w'’-]*)(?: (?:[A-Z][\\w'’-]*|of|the))*(?: or (?:[A-Z][\\w'’-]*)(?: (?:[A-Z][\\w'’-]*|of|the))*)*) attacks?\\b`,
+    'g',
+  );
+  for (const m of sentence.matchAll(named)) {
+    const name = known(m[2].split(' or '));
+    if (name) out.push({ at: m.index ?? 0, names: Array(WORD_COUNTS[m[1]]).fill(name) });
+  }
+  const perHead = /as many ([A-Z][\w'’-]*) attacks as it has heads/.exec(sentence);
+  if (perHead) {
+    const heads = new RegExp(`\\bhas (${COUNT_WORDS}) heads\\b`).exec(
+      (monster.traits ?? []).map(t => t.description).join(' '),
+    );
+    const name = known([perHead[1]]);
+    if (heads && name) out.push({ at: perHead.index, names: Array(WORD_COUNTS[heads[1]]).fill(name) });
+  }
+  const sequence = out.sort((a, b) => a.at - b.at).flatMap(o => o.names);
+  return sequence.length ? sequence : null;
+}
+
+/**
+ * P5-7: what a saving-throw action does, from its text: "Success: Half damage" halves it, and the conditions named in
+ * the Failure clause ("the target has the Prone condition") are applied on a failed save.
+ */
+export function saveActionEffects(description: string): { halfOnSuccess: boolean; failureConditions: string[] } {
+  const failure = /Failure:([\s\S]*?)(?:Success:|$)/.exec(description)?.[1] ?? '';
+  const failureConditions = [
+    ...new Set([...failure.matchAll(/\b(?:has|have) the (\w+) condition/g)].map(m => m[1].toLowerCase())),
+  ];
+  return { halfOnSuccess: /Success:\s*Half damage/i.test(description), failureConditions };
 }

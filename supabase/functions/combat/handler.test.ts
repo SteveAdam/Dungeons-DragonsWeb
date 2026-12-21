@@ -1033,3 +1033,289 @@ Deno.test(
     assert.ok(w.store.log.some(l => l.kind === 'attack' && l.payload.hit === true));
   },
 );
+
+// P5-7: THE DM'S CONTROLS ------------------------------------------------------------------------------------------
+
+Deno.test(
+  'apply_damage takes several types at once; preview_damage shows the result without applying it (P5-7)',
+  async () => {
+    const w = await running();
+    const raider = byName(w, 'Raider');
+    // the raider resists fire for this test
+    w.store.secrets[raider.id] = { ...RAIDER, damageResistances: ['fire'] };
+    const parts = [
+      { amount: 3, type: 'slashing' },
+      { amount: 4, type: 'fire' },
+    ];
+    const preview = await call(w.deps, 'token-dm', {
+      action: 'preview_damage',
+      campaignId: CAMPAIGN,
+      combatId: COMBAT,
+      combatantId: raider.id,
+      parts,
+    });
+    assert.equal(preview.status, 200, JSON.stringify(preview.body));
+    assert.deepEqual(preview.body.byType, { slashing: 3, fire: 2 });
+    assert.equal(preview.body.hpAfter, 11 - 5);
+    assert.equal(byName(w, 'Raider').hpCurrent, 11, 'a preview changes nothing');
+    assert.equal(
+      (
+        await call(w.deps, 'token-player', {
+          action: 'preview_damage',
+          campaignId: CAMPAIGN,
+          combatId: COMBAT,
+          combatantId: raider.id,
+          parts,
+        })
+      ).status,
+      403,
+    );
+    const res = await act(w, 'token-dm', 'apply_damage', { combatantId: raider.id, parts });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(byName(w, 'Raider').hpCurrent, 6);
+    assert.deepEqual(res.body.result.byType, { slashing: 3, fire: 2 });
+  },
+);
+
+Deno.test('set_hp: the DM edits hit points directly; a monster at 0 is defeated (P5-7)', async () => {
+  const w = await running();
+  const raider = byName(w, 'Raider');
+  assert.equal((await act(w, 'token-player', 'set_hp', { combatantId: raider.id, hp: 3 })).status, 403);
+  assert.equal((await act(w, 'token-dm', 'set_hp', { combatantId: raider.id, hp: 99 })).status, 400);
+  assert.equal((await act(w, 'token-dm', 'set_hp', { combatantId: raider.id, hp: 4 })).status, 200);
+  assert.equal(byName(w, 'Raider').hpCurrent, 4);
+  await act(w, 'token-dm', 'set_hp', { combatantId: raider.id, hp: 0 });
+  assert.equal(byName(w, 'Raider').defeated, true);
+  const pub = w.store.log.filter(l => l.kind === 'set_hp' && l.visibility === 'public');
+  assert.ok(
+    pub.every(l => !('hp' in l.payload)),
+    'players see a band for a monster, not its hit points',
+  );
+});
+
+Deno.test('a condition for one round ends when the turn it was applied on comes round again (P5-7)', async () => {
+  const w = await running();
+  const sera = byName(w, 'Sera');
+  const res = await act(w, 'token-dm', 'apply_condition', {
+    combatantId: sera.id,
+    condition: 'frightened',
+    duration: { rounds: 1 },
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(byName(w, 'Sera').conditions, ['frightened']);
+  assert.equal(w.store.combats[COMBAT].marks.length, 1);
+  // Brannoc's turn → Raider → Sera → Raider 2 → Brannoc again: it ends as Brannoc's next turn starts
+  for (let i = 0; i < 3; i++) await act(w, 'token-dm', 'next_turn');
+  assert.deepEqual(byName(w, 'Sera').conditions, ['frightened']);
+  await act(w, 'token-dm', 'next_turn');
+  assert.deepEqual(byName(w, 'Sera').conditions, []);
+  assert.equal(w.store.combats[COMBAT].marks.length, 0);
+  assert.ok(w.store.log.some(l => l.kind === 'condition_ended' && l.visibility === 'public'));
+});
+
+Deno.test(
+  'a condition until the end of a named combatant’s turn, and removing it removes its timer (P5-7)',
+  async () => {
+    const w = await running();
+    const sera = byName(w, 'Sera');
+    const raider = byName(w, 'Raider');
+    await act(w, 'token-dm', 'apply_condition', {
+      combatantId: sera.id,
+      condition: 'prone',
+      duration: { untilTurnEndOf: raider.id },
+    });
+    await act(w, 'token-dm', 'next_turn'); // Brannoc's turn ends: the raider's begins
+    assert.deepEqual(byName(w, 'Sera').conditions, ['prone']);
+    await act(w, 'token-dm', 'next_turn'); // the raider's turn ends
+    assert.deepEqual(byName(w, 'Sera').conditions, []);
+    await act(w, 'token-dm', 'apply_condition', {
+      combatantId: sera.id,
+      condition: 'blinded',
+      duration: { rounds: 3 },
+    });
+    await act(w, 'token-dm', 'remove_condition', { combatantId: sera.id, condition: 'blinded' });
+    assert.equal(w.store.combats[COMBAT].marks.length, 0);
+  },
+);
+
+Deno.test(
+  'a repeated save falls due at the end of the target’s turn; a success ends the condition (P5-7)',
+  async () => {
+    const w = await running();
+    const raider = byName(w, 'Raider');
+    const applied = await act(w, 'token-dm', 'apply_condition', {
+      combatantId: raider.id,
+      condition: 'paralyzed',
+      save: { ability: 'con', dc: 12 },
+    });
+    const markId = applied.body.result.markId as string;
+    assert.ok(markId);
+    await act(w, 'token-dm', 'next_turn'); // Brannoc → the raider
+    const ended = await act(w, 'token-dm', 'next_turn'); // the raider's turn ends: its save is due
+    assert.deepEqual(
+      ended.body.result.conditionSaves.map((s: { markId: string; dc: number }) => [s.markId, s.dc]),
+      [[markId, 12]],
+    );
+    assert.ok(w.store.log.some(l => l.kind === 'save_due' && l.visibility === 'dm'));
+    // 4 + 1 (its Constitution save) fails and keeps it; 15 + 1 succeeds and ends it
+    w.d20.push(4);
+    const fail = await act(w, 'token-dm', 'condition_save', { markId });
+    assert.equal(fail.body.result.saved, false);
+    assert.deepEqual(byName(w, 'Raider').conditions, ['paralyzed']);
+    w.d20.push(15);
+    const ok = await act(w, 'token-dm', 'condition_save', { markId });
+    assert.equal(ok.body.result.saved, true);
+    assert.deepEqual(byName(w, 'Raider').conditions, []);
+    assert.equal(w.store.combats[COMBAT].marks.length, 0);
+  },
+);
+
+const SPITTER: MonsterBlock = {
+  ...RAIDER,
+  actions: [
+    ...(RAIDER.actions ?? []),
+    {
+      name: 'Acid Spit',
+      description:
+        'Dexterity Saving Throw: DC 12, each creature in a 15-foot Line. Failure: 7 (2d6) Acid damage, and the target has the Prone condition. Success: Half damage only.',
+    },
+    { name: 'Multiattack', description: 'The raider makes two Club attacks.' },
+  ],
+  attacks: [
+    ...(RAIDER.attacks ?? []),
+    { name: 'Acid Spit', damage: [{ dice: '2d6', type: 'acid' }], saveDc: 12, saveAbility: 'dex' },
+  ],
+};
+
+Deno.test(
+  'save_action: one damage roll, a save for each target, half on a success, the condition on a failure (P5-7)',
+  async () => {
+    const w = await running({ dice: [4, 4] });
+    const raider = byName(w, 'Raider');
+    w.store.secrets[raider.id] = SPITTER;
+    await act(w, 'token-dm', 'next_turn'); // the raider's turn
+    const brannoc = byName(w, 'Brannoc');
+    const sera = byName(w, 'Sera');
+    const before = { brannoc: brannoc.hpCurrent, sera: sera.hpCurrent };
+    w.d20.push(2, 19); // Brannoc fails, Sera saves
+    const res = await act(w, 'token-dm', 'save_action', {
+      attackerId: raider.id,
+      actionName: 'Acid Spit',
+      targetIds: [brannoc.id, sera.id],
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const [b, s] = res.body.result.outcomes as { saved: boolean; damage: number; conditions: string[] }[];
+    assert.deepEqual([b.saved, b.damage, b.conditions], [false, 8, ['prone']]);
+    assert.deepEqual([s.saved, s.damage, s.conditions], [true, 4, []]);
+    assert.equal(byName(w, 'Brannoc').hpCurrent, before.brannoc - 8);
+    assert.equal(byName(w, 'Sera').hpCurrent, before.sera - 4);
+    assert.ok(byName(w, 'Brannoc').conditions.includes('prone'));
+    // it used the raider's action
+    assert.equal(
+      (
+        await act(w, 'token-dm', 'save_action', {
+          attackerId: raider.id,
+          actionName: 'Acid Spit',
+          targetIds: [sera.id],
+        })
+      ).status,
+      409,
+    );
+    // the DC and the dice stay in the DM's log
+    assert.ok(w.store.log.some(l => l.kind === 'save_action_detail' && l.visibility === 'dm'));
+    assert.ok(
+      w.store.log.filter(l => l.kind === 'save_result').every(l => l.visibility === 'public' && !('dc' in l.payload)),
+    );
+  },
+);
+
+Deno.test('Multiattack: a monster’s Attack action gives the attacks its Multiattack lists (P5-7)', async () => {
+  const w = await running();
+  const raider = byName(w, 'Raider');
+  w.store.secrets[raider.id] = SPITTER;
+  await act(w, 'token-dm', 'next_turn'); // the raider's turn starts with two attacks per Attack action
+  const sera = byName(w, 'Sera');
+  await act(w, 'token-dm', 'move', { combatantId: raider.id, path: [{ x: sera.x!, y: sera.y! - 1 }], forced: true });
+  w.d20.push(2, 2, 2);
+  const first = await act(w, 'token-dm', 'attack', { attackerId: raider.id, targetId: sera.id, weaponId: 'Club' });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const second = await act(w, 'token-dm', 'attack', { attackerId: raider.id, targetId: sera.id, weaponId: 'Club' });
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal(
+    (await act(w, 'token-dm', 'attack', { attackerId: raider.id, targetId: sera.id, weaponId: 'Club' })).status,
+    409,
+  );
+});
+
+Deno.test('a hidden roll: the DM’s attack is logged for the DM only (P5-7)', async () => {
+  const w = await running();
+  const raider = byName(w, 'Raider');
+  await act(w, 'token-dm', 'next_turn');
+  const sera = byName(w, 'Sera');
+  await act(w, 'token-dm', 'move', { combatantId: raider.id, path: [{ x: sera.x!, y: sera.y! - 1 }], forced: true });
+  w.d20.push(15);
+  const res = await act(w, 'token-dm', 'attack', {
+    attackerId: raider.id,
+    targetId: sera.id,
+    weaponId: 'Club',
+    hidden: true,
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const entry = w.store.log.filter(l => l.kind === 'attack').pop()!;
+  assert.equal(entry.visibility, 'dm');
+});
+
+Deno.test('log_action spends the bonus action or reaction; set_notes keeps the stat block (P5-7)', async () => {
+  const w = await running();
+  const raider = byName(w, 'Raider');
+  await act(w, 'token-dm', 'next_turn');
+  const bonus = await act(w, 'token-dm', 'log_action', {
+    combatantId: raider.id,
+    kind: 'bonus',
+    name: 'Nimble Escape',
+  });
+  assert.equal(bonus.status, 200, JSON.stringify(bonus.body));
+  assert.equal(
+    (await act(w, 'token-dm', 'log_action', { combatantId: raider.id, kind: 'bonus', name: 'Again' })).status,
+    409,
+  );
+  assert.equal(
+    (await act(w, 'token-dm', 'log_action', { combatantId: raider.id, kind: 'legendary', name: 'Tail' })).status,
+    200,
+  );
+  assert.equal(
+    (await act(w, 'token-dm', 'log_action', { combatantId: raider.id, kind: 'reaction', name: 'Parry' })).status,
+    200,
+  );
+  assert.equal(
+    (await act(w, 'token-dm', 'log_action', { combatantId: raider.id, kind: 'reaction', name: 'Parry' })).status,
+    409,
+  );
+  assert.equal(
+    (await act(w, 'token-player', 'log_action', { combatantId: raider.id, kind: 'other', name: 'x' })).status,
+    403,
+  );
+  const notes = await act(w, 'token-dm', 'set_notes', { combatantId: raider.id, notes: 'Flees at half hit points' });
+  assert.equal(notes.status, 200);
+  assert.deepEqual(w.store.secrets[raider.id], RAIDER);
+});
+
+Deno.test('a player’s move that gives the DM an Opportunity Attack to confirm is in the DM’s log (P5-7)', async () => {
+  const w = await running();
+  const raider = byName(w, 'Raider');
+  const brannoc = byName(w, 'Brannoc');
+  await act(w, 'token-dm', 'move', {
+    combatantId: raider.id,
+    path: [{ x: brannoc.x! + 1, y: brannoc.y! }],
+    forced: true,
+  });
+  const moved = await act(w, 'token-player', 'move', { path: [{ x: brannoc.x! - 1, y: brannoc.y! }] });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  const prompt = w.store.log.filter(l => l.kind === 'opportunity').pop();
+  assert.ok(prompt);
+  assert.equal(prompt.visibility, 'dm');
+  assert.deepEqual(
+    (prompt.payload.attackers as { combatantId: string }[]).map(a => a.combatantId),
+    [raider.id],
+  );
+});

@@ -7,8 +7,10 @@ import { getCharacter } from '../data/characters';
 import {
   CombatConflict,
   combatAction,
+  getCombatDm,
   getCombatView,
   previewAttack,
+  previewDamage,
   type CombatActionName,
   type CombatView,
 } from '../data/combat';
@@ -21,22 +23,36 @@ import { useRealtimeEvent } from './useRealtime';
 export const CONFLICT_MESSAGE = 'The table moved on; try again.';
 
 /** The combat as this member may see it, kept current by the campaign channel. */
-export function useCombatView(combatId: string) {
-  const client = useQueryClient();
+export function useCombatView(combatId: string, enabled = true) {
   const key = queryKeys.combat(combatId);
-  const query = useQuery({ queryKey: key, queryFn: () => getCombatView(combatId), enabled: !!combatId });
+  const query = useQuery({ queryKey: key, queryFn: () => getCombatView(combatId), enabled: !!combatId && enabled });
+  useRefetchOnUpdate(combatId, key);
+  return query;
+}
+
+/** P5-7: the DM's view: everything, hidden combatants and exact numbers included. */
+export function useCombatDmView(combatId: string, enabled: boolean) {
+  const key = [...queryKeys.combat(combatId), 'dm'];
+  const query = useQuery({ queryKey: key, queryFn: () => getCombatDm(combatId), enabled: !!combatId && enabled });
+  useRefetchOnUpdate(combatId, key);
+  return query;
+}
+
+function useRefetchOnUpdate(combatId: string, key: readonly unknown[]) {
+  const client = useQueryClient();
   useRealtimeEvent('combat_updated', payload => {
     if (payload.combatId !== combatId) return;
     // the channel may repeat itself or arrive after our own refetch: only a newer version is worth a request
     const seen = client.getQueryData<CombatView>(key)?.combat.version ?? 0;
     if (payload.version > seen) void client.invalidateQueries({ queryKey: key });
   });
-  return query;
 }
 
 export interface CombatActionRequest {
   action: CombatActionName;
   args?: Record<string, unknown>;
+  /** P5-7: a macro's later steps expect the versions its earlier steps made. */
+  version?: number;
 }
 
 /** Sends one action of the turn with the version on screen; always refetches afterwards. */
@@ -44,9 +60,11 @@ export function useCombatAction(campaignId: string, view: CombatView | undefined
   const client = useQueryClient();
   const push = useToasts(s => s.push);
   return useMutation({
-    mutationFn: ({ action, args }: CombatActionRequest) => {
+    mutationFn: ({ action, args, version }: CombatActionRequest) => {
       if (!view) throw new Error('The combat has not loaded yet.');
-      return combatAction(view, campaignId, action, args);
+      return version === undefined
+        ? combatAction(view, campaignId, action, args)
+        : combatAction(view, campaignId, action, args, version);
     },
     onError: error => {
       if (error instanceof CombatConflict) push(CONFLICT_MESSAGE);
@@ -100,4 +118,31 @@ export function useCharacterWeapons(campaignId: string, characterId: string | nu
   const seconds = campaign.data?.gameSeconds ?? 0;
   const sheet = computeSheet(gear.sheet, [], { seconds }, undefined, gear.items);
   return [...sheet.attacks.filter(a => a.usable).map(a => ({ id: a.id, name: a.name })), UNARMED];
+}
+
+/** P5-7: what damage would do to a combatant, from the function (the screen works nothing out itself). */
+export function useDamagePreview(args: {
+  campaignId: string;
+  combatId: string;
+  combatantId: string;
+  parts: { amount: number; type: string }[];
+  critical: boolean;
+  version: number;
+}) {
+  const { version, ...rest } = args;
+  return useQuery({
+    queryKey: [
+      'combats',
+      args.combatId,
+      'damage',
+      args.combatantId,
+      JSON.stringify(args.parts),
+      args.critical,
+      version,
+    ],
+    queryFn: () => previewDamage(rest),
+    enabled: args.parts.some(p => p.amount > 0),
+    staleTime: Infinity,
+    retry: false,
+  });
 }

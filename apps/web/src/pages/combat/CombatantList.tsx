@@ -36,6 +36,8 @@ export function CombatantList({
             {health(c) && `, ${health(c)}`}
             {c.conditions.length > 0 && `, ${c.conditions.join(', ')}`}
             {c.defeated && ', defeated'}
+            {c.hidden && ', hidden from the players'}
+            {typeof c.ac === 'number' && c.hp !== undefined && `, AC ${c.ac}`}
             {c.id === currentId && ', taking their turn'}
           </span>
           {canTarget && c.id !== currentId && (

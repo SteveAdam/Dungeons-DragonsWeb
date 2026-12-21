@@ -62,7 +62,61 @@ export function logText(entry: LogEntry): string {
       return `${str(p.name)} was revealed.`;
     case 'combat_ended':
       return 'The combat ended.';
+    // P5-7: the DM's controls
+    case 'undo':
+      return `The DM undid the last action (${str(p.action, 'an action').replace(/_/g, ' ')}).`;
+    case 'apply_damage':
+    case 'heal':
+    case 'set_temp_hp':
+    case 'set_hp': {
+      const what = {
+        apply_damage: 'took damage',
+        heal: 'was healed',
+        set_temp_hp: 'gained temporary hit points',
+        set_hp: 'had their hit points set',
+      }[entry.kind];
+      if (typeof p.hp === 'number') return `${str(p.name)} ${what} (${p.hp} hit points).`;
+      if (typeof p.healthBand === 'string' && p.healthBand in BAND_WORDS)
+        return `${str(p.name)} ${what} (${BAND_WORDS[p.healthBand as HealthBand]}).`;
+      return `${str(p.name)} ${what}.`;
+    }
+    case 'apply_condition':
+      return `${str(p.name)} is ${str(p.condition, 'affected')}.`;
+    case 'remove_condition':
+    case 'condition_ended':
+      return `${str(p.name)} is no longer ${str(p.condition, 'affected')}.`;
+    case 'condition_save':
+      return `${str(p.name)} ${p.saved ? 'shook off' : 'is still'} ${str(p.condition, 'the condition')}${p.saved ? '' : ' (a failed save)'}.`;
+    case 'save_action':
+      return `${str(p.attacker)} used ${str(p.action, 'an action')}.`;
+    case 'save_result': {
+      const head = `${str(p.name)} ${p.saved ? 'saved' : 'failed'} against ${str(p.action, 'it')}`;
+      const harm = Number(p.damage) > 0 ? `, taking ${String(p.damage)} damage` : '';
+      const conds = Array.isArray(p.conditions) && p.conditions.length ? ` and is ${p.conditions.join(', ')}` : '';
+      return `${head}${harm}${conds}${p.down ? `. ${str(p.name)} is down` : ''}.`;
+    }
+    case 'manual_action': {
+      const kind = {
+        legendary: 'a legendary action',
+        lair: 'a lair action',
+        bonus: 'a Bonus Action',
+        reaction: 'a reaction',
+      }[str(p.kind, 'other')];
+      return `${str(p.name)} used ${kind ? `${kind}: ` : ''}${str(p.action, 'an action')}.`;
+    }
+    case 'opportunity':
+      return `${str(p.mover)} left the reach of ${((p.attackers ?? []) as { name: string }[]).map(x => x.name).join(', ')}.`;
+    case 'save_due':
+      return `${str(p.name)} owes a DC ${String(p.dc)} save against ${str(p.condition, 'a condition')}.`;
+    case 'notes':
+      return 'The DM updated their notes.';
     default:
+      // the DM's own record of what an action did (only the DM reads these)
+      if (entry.kind === 'set_hp_detail') return `Hit points ${String(p.from)} → ${String(p.to)}.`;
+      if (entry.kind === 'save_action_detail') return `DC ${String(p.dc)} ${str(p.ability, '').toUpperCase()} save.`;
+      if (entry.kind.endsWith('_detail') && typeof p.hpAfter === 'number') {
+        return `${String(p.dealt ?? p.amount ?? 0)} applied: ${p.hpAfter} hit points left.`;
+      }
       return `${entry.kind.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())}.`;
   }
 }

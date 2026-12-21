@@ -129,7 +129,7 @@ export function ActionPanel(props: ActionPanelProps) {
             </label>
           ) : (
             <p className={styles.muted}>
-              {props.isDm ? 'Monster attacks come with the DM’s controls.' : 'No weapon to attack with.'}
+              {props.isDm ? 'The monster’s attacks are in the DM’s controls below.' : 'No weapon to attack with.'}
             </p>
           )}
           <button

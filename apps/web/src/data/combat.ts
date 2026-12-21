@@ -128,6 +128,8 @@ export interface ViewCombatant {
   ac?: number;
   speed?: number;
   resources?: Partial<TurnResources> & Record<string, unknown>;
+  /** P5-7: only in the DM's view: players never receive a hidden combatant at all. */
+  hidden?: boolean;
 }
 
 /** The dice of a public roll: the d20s, which one counted, the bonus and the total. */
@@ -223,7 +225,29 @@ async function invokeCombat(body: Record<string, unknown>): Promise<Answer> {
   return (data ?? {}) as Answer;
 }
 
-export type CombatActionName = 'move' | 'take_action' | 'attack' | 'next_turn';
+export type CombatActionName =
+  | 'move'
+  | 'take_action'
+  | 'attack'
+  | 'next_turn'
+  // P5-7: the DM's
+  | 'apply_damage'
+  | 'heal'
+  | 'set_temp_hp'
+  | 'set_hp'
+  | 'apply_condition'
+  | 'remove_condition'
+  | 'condition_save'
+  | 'concentration_save'
+  | 'set_hidden'
+  | 'set_notes'
+  | 'reorder_initiative'
+  | 'add_combatants'
+  | 'remove_combatant'
+  | 'roll_initiative'
+  | 'save_action'
+  | 'log_action'
+  | 'undo_last';
 
 /**
  * One action of the current turn. It carries the version the screen last saw, so an action made against an old
@@ -234,13 +258,15 @@ export async function combatAction(
   campaignId: string,
   action: CombatActionName,
   args: Record<string, unknown> = {},
+  /** P5-7: a macro's later steps expect the versions its earlier steps made. */
+  version: number = view.combat.version,
 ): Promise<Record<string, unknown>> {
   const answer = await invokeCombat({
     ...args,
     action,
     campaignId,
     combatId: view.combat.id,
-    version: view.combat.version,
+    version,
     idempotencyKey: crypto.randomUUID(),
   });
   return answer.result ?? {};
@@ -277,4 +303,192 @@ export async function previewAttack(args: {
   const { data, error } = await supabase.functions.invoke('combat', { body: { action: 'preview_attack', ...args } });
   if (error) throw await functionError(error);
   return data as AttackPreview;
+}
+
+// P5-7: THE DM'S VIEW ---------------------------------------------------------------------------------------------
+
+/** A stat block as the combat function stored it: the library's monster shape (SRD or the DM's own). */
+export type CombatStatBlock = Record<string, unknown> & {
+  name?: string;
+  attacks?: {
+    name: string;
+    attackBonus?: number;
+    reachOrRange?: string;
+    damage: { dice: string; type: string }[];
+    saveDc?: number;
+    saveAbility?: string;
+    limited?: boolean;
+  }[];
+  actions?: { name: string; description: string }[];
+  bonusActions?: { name: string; description: string }[];
+  reactions?: { name: string; description: string }[];
+  legendaryActions?: { name: string; description: string }[];
+  traits?: { name: string; description: string }[];
+};
+
+/** Everything about a combatant, for the DM only. */
+export interface DmCombatant extends ViewCombatant {
+  hidden: boolean;
+  hp: number;
+  hpMax: number;
+  hpTemp: number;
+  ac: number;
+  speed: number;
+  monsterRef: string | null;
+  statBlock: CombatStatBlock | null;
+  notes: string;
+  concentration: { spellId: string; pendingDc: number | null } | null;
+}
+
+/** A timer on the combat: a Weapon Mastery mark, or (P5-7) a timed condition with its repeated save. */
+export interface CombatMark {
+  id: string;
+  kind: 'sap' | 'slow' | 'vex' | 'condition';
+  sourceId: string;
+  targetId: string;
+  at: 'start_of_turn' | 'end_of_turn';
+  combatantId: string;
+  turnsFromNow: number;
+  condition?: string;
+  endless?: boolean;
+  save?: { ability: string; dc: number };
+}
+
+export interface DmLogEntry extends LogEntry {
+  visibility: 'public' | 'dm';
+}
+
+export interface CombatDmView extends CombatView {
+  combat: CombatView['combat'] & { marks: CombatMark[] };
+  combatants: DmCombatant[];
+  log: DmLogEntry[];
+  canUndo: boolean;
+}
+
+interface DmRow {
+  id: string;
+  kind: ViewCombatant['kind'];
+  name: string;
+  side: CombatSide;
+  size: CreatureSize;
+  x: number | null;
+  y: number | null;
+  initiative: number | null;
+  conditions: string[] | null;
+  defeated: boolean;
+  removed: boolean;
+  hidden: boolean;
+  character_id: string | null;
+  monster_ref: string | null;
+  hp_current: number;
+  hp_max: number;
+  hp_temp: number;
+  ac: number;
+  speed: number;
+  resources: ViewCombatant['resources'];
+  concentration: DmCombatant['concentration'];
+  statBlock: CombatStatBlock | null;
+  notes: string | null;
+}
+
+/** get_combat_dm: the whole combat, hidden combatants, exact numbers, stat blocks, notes and the full log. */
+export async function getCombatDm(combatId: string): Promise<CombatDmView> {
+  const { data, error } = await supabase.rpc('get_combat_dm', { p_combat: combatId });
+  if (error) throw toDataError(error);
+  const raw = (data ?? {}) as {
+    combat?: Record<string, unknown>;
+    combatants?: DmRow[];
+    log?: {
+      seq: number;
+      kind: string;
+      payload: Record<string, unknown>;
+      created_at: string;
+      visibility: 'public' | 'dm';
+    }[];
+    canUndo?: boolean;
+  };
+  const c = raw.combat;
+  if (!c) throw new DataError('not-found', 'We could not find that combat.');
+  const order = (c.turn_order as string[] | null) ?? [];
+  const settings = (c.settings ?? {}) as Partial<CombatView['combat']['settings']>;
+  const grid = (c.grid ?? {}) as Partial<CombatView['combat']['grid']>;
+  const status = c.status as CombatView['combat']['status'];
+  const combatants = (raw.combatants ?? [])
+    .filter(r => !r.removed)
+    .map((r): DmCombatant => ({
+      id: r.id,
+      kind: r.kind,
+      name: r.name,
+      side: r.side,
+      size: r.size,
+      x: r.x,
+      y: r.y,
+      initiative: r.initiative,
+      conditions: r.conditions ?? [],
+      defeated: r.defeated,
+      characterId: r.character_id,
+      mine: false,
+      hidden: r.hidden,
+      hp: r.hp_current,
+      hpMax: r.hp_max,
+      hpTemp: r.hp_temp,
+      ac: r.ac,
+      speed: r.speed,
+      resources: r.resources,
+      monsterRef: r.monster_ref,
+      statBlock: r.statBlock,
+      notes: r.notes ?? '',
+      concentration: r.concentration,
+    }));
+  return {
+    combat: {
+      id: c.id as string,
+      name: c.name as string,
+      status,
+      round: c.round as number,
+      version: c.version as number,
+      mapId: (c.map_id as string | null) ?? null,
+      grid: { squareFt: grid.squareFt ?? 5, pxPerSquare: grid.pxPerSquare ?? 70 },
+      settings: {
+        showMonsterOdds: settings.showMonsterOdds ?? true,
+        diagonalRule: settings.diagonalRule ?? 'chebyshev',
+      },
+      currentCombatantId: status === 'active' ? (order[(c.turn_index as number) ?? 0] ?? null) : null,
+      marks: (c.marks as CombatMark[] | null) ?? [],
+    },
+    combatants,
+    log: (raw.log ?? []).map(l => ({
+      seq: l.seq,
+      kind: l.kind,
+      payload: l.payload ?? {},
+      createdAt: l.created_at,
+      roll: null,
+      visibility: l.visibility,
+    })),
+    canUndo: !!raw.canUndo,
+  };
+}
+
+export interface DamagePreview {
+  byType: Record<string, number>;
+  total: number;
+  hpBefore: number;
+  tempBefore: number;
+  hpAfter: number;
+  tempAfter: number;
+  down: boolean;
+  concentration: { spellId: string; dc: number | null } | null;
+}
+
+/** preview_damage: what damage would do, resistances and all, without doing it (DM only). */
+export async function previewDamage(args: {
+  campaignId: string;
+  combatId: string;
+  combatantId: string;
+  parts: { amount: number; type: string }[];
+  critical: boolean;
+}): Promise<DamagePreview> {
+  const { data, error } = await supabase.functions.invoke('combat', { body: { action: 'preview_damage', ...args } });
+  if (error) throw await functionError(error);
+  return data as DamagePreview;
 }

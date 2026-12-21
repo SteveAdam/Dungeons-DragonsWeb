@@ -2,16 +2,19 @@
 // the database) and is fetched again whenever the combat changes; every action goes through the combat function with
 // the version on screen. The screen computes nothing that counts: the shaded squares and the odds are guidance, and
 // the function decides.
+// P5-7: the DM gets get_combat_dm instead (hidden combatants, exact numbers, stat blocks, notes, the whole log) and
+// the DM's controls beside the action panel.
 import { ArrowLeft, List, Map as MapIcon, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { ICON_PROPS, IconLink, Paper } from '../../components/ui';
-import { fullTurnResources, type CombatView } from '../../data/combat';
+import { fullTurnResources, type CombatDmView, type CombatView } from '../../data/combat';
 import {
   useAttackPreview,
   useCharacterWeapons,
   useCombatAction,
+  useCombatDmView,
   useCombatView,
   type CombatActionRequest,
 } from '../../hooks/useCombat';
@@ -23,6 +26,7 @@ import { AttackTooltip } from './AttackTooltip';
 import { CombatBoard } from './CombatBoard';
 import { CombatantList } from './CombatantList';
 import { CombatLog } from './CombatLog';
+import { DmControls } from './dm/DmControls';
 import {
   boardSize,
   clampZoom,
@@ -50,6 +54,15 @@ function resultText(request: CombatActionRequest, result: Record<string, unknown
     return `${result.critical ? 'A critical hit' : 'A hit'} for ${String(result.damage ?? 0)} damage.`;
   }
   if (request.action === 'next_turn') return 'Turn ended.';
+  if (request.action === 'undo_last') return 'The last action is undone.';
+  if (request.action === 'save_action') {
+    const out = (result.outcomes ?? []) as { name: string; saved: boolean; damage: number }[];
+    return out.map(o => `${o.name} ${o.saved ? 'saved' : 'failed'}, ${o.damage} damage`).join('; ') + '.';
+  }
+  if (request.action === 'condition_save' || request.action === 'concentration_save') {
+    return result.saved ? 'Saved.' : 'Failed the save.';
+  }
+  if (request.action === 'apply_damage') return `${String(result.dealt ?? 0)} damage dealt.`;
   const hide = result.hide as { success: boolean } | undefined;
   if (hide) return hide.success ? 'You are hidden.' : 'You were seen.';
   return 'Done.';
@@ -73,7 +86,8 @@ function YourTurn({ view }: { view: CombatView }) {
   );
 }
 
-function Screen({ campaignId, view, isDm }: { campaignId: string; view: CombatView; isDm: boolean }) {
+function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView; dm: CombatDmView | null }) {
+  const isDm = !!dm;
   const { combat, combatants } = view;
   const current = combatants.find(c => c.id === combat.currentCombatantId) ?? null;
   const canAct = !!current && combat.status === 'active' && (current.mine || isDm);
@@ -139,6 +153,17 @@ function Screen({ campaignId, view, isDm }: { campaignId: string; view: CombatVi
         if (request.action === 'move') setPendingTo(null);
       },
     });
+  };
+  // the DM's controls wait for the answer (a macro's next step needs the last one done)
+  const runAsync = async (request: CombatActionRequest) => {
+    setMessage(null);
+    try {
+      const result = await action.mutateAsync(request);
+      setMessage(resultText(request, result));
+      return result;
+    } catch {
+      return null;
+    }
   };
   const confirmMove = () => {
     if (origin && pendingTo) run({ action: 'move', args: { path: straightPath(origin, pendingTo) } });
@@ -248,6 +273,18 @@ function Screen({ campaignId, view, isDm }: { campaignId: string; view: CombatVi
             />
           )}
         </Paper>
+        {dm && (
+          <Paper texture="flat" className={styles.panelCard}>
+            <DmControls
+              campaignId={campaignId}
+              view={dm}
+              targetId={target?.id ?? null}
+              busy={action.isPending}
+              error={errorText}
+              onAction={runAsync}
+            />
+          </Paper>
+        )}
       </div>
 
       <Paper texture="flat" className={styles.logArea}>
@@ -259,8 +296,12 @@ function Screen({ campaignId, view, isDm }: { campaignId: string; view: CombatVi
 
 export default function CombatPage() {
   const { campaignId = '', combatId = '' } = useParams();
-  const combat = useCombatView(combatId);
   const role = useMyRole(campaignId);
+  const isDm = role.data === 'dm';
+  // the DM reads get_combat_dm; everyone else the masked view (once the role is known)
+  const masked = useCombatView(combatId, !role.isLoading && !isDm);
+  const dmView = useCombatDmView(combatId, isDm);
+  const combat = isDm ? dmView : masked;
   return (
     <div className={styles.page}>
       <div className={styles.top}>
@@ -276,7 +317,7 @@ export default function CombatPage() {
           Drawing steel…
         </p>
       ) : (
-        <Screen campaignId={campaignId} view={combat.data} isDm={role.data === 'dm'} />
+        <Screen campaignId={campaignId} view={combat.data} dm={isDm ? (dmView.data ?? null) : null} />
       )}
     </div>
   );

@@ -31,6 +31,7 @@ export function InitiativeStrip({
               aria-current={now ? 'true' : undefined}
               data-now={now || undefined}
               data-defeated={c.defeated || undefined}
+              data-hidden={c.hidden || undefined}
             >
               <span aria-hidden="true" className={styles.token} data-side={c.side} data-shape={TOKEN_SHAPE[c.side]}>
                 <span className={styles.tokenText}>{initials(c.name)}</span>
@@ -40,6 +41,7 @@ export function InitiativeStrip({
                 {c.initiative ?? '–'}
                 {now && <b className={styles.nowLabel}> · now</b>}
                 {c.defeated && <span className={styles.downLabel}> · down</span>}
+                {c.hidden && <span className={styles.downLabel}> · hidden</span>}
               </span>
             </li>
           );

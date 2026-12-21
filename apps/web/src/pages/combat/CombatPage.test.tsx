@@ -8,11 +8,13 @@ import * as combatApi from '../../data/combat';
 import type { CombatView, ViewCombatant } from '../../data/combat';
 import { onCombatCue } from '../../state/combatCues';
 import { axeViolations } from '../../test/axe';
+import { dmView, HOUND, LURKER } from '../../test/dmCombat';
 import CombatPage from './CombatPage';
 
 vi.mock('../../data/combat', async importOriginal => ({
   ...(await importOriginal<typeof import('../../data/combat')>()),
   getCombatView: vi.fn(),
+  getCombatDm: vi.fn(),
   combatAction: vi.fn(),
   previewAttack: vi.fn(),
 }));
@@ -267,5 +269,84 @@ describe('CombatPage: someone else’s turn', () => {
     vi.mocked(combatApi.getCombatView).mockRejectedValue(new Error('gone'));
     renderPage();
     expect(await screen.findByRole('alert')).toBeInTheDocument();
+  });
+});
+
+describe('CombatPage: the DM’s view (P5-7)', () => {
+  beforeEach(() => {
+    role = 'dm';
+    vi.mocked(combatApi.getCombatDm).mockReset().mockResolvedValue(dmView());
+    vi.mocked(combatApi.combatAction).mockReset().mockResolvedValue({});
+  });
+
+  it('reads the DM’s view: hidden combatants marked, exact hit points and armour class', async () => {
+    const { container } = renderPage();
+    const hidden = await screen.findByRole('button', { name: /^Mirehound 2, enemy, at column 6, row 6, hidden/ });
+    expect(hidden).toHaveAttribute('data-hidden');
+    expect(combatApi.getCombatView).not.toHaveBeenCalled();
+    const panel = screen.getByRole('region', { name: 'Mirehound' });
+    expect(within(panel).getByText('13 / 13')).toBeInTheDocument();
+    expect(within(panel).getByText('12')).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('Next turn and Undo go through the function ', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Undo last action' }));
+    expect(combatApi.combatAction).toHaveBeenLastCalledWith(expect.anything(), 'c1', 'undo_last', undefined);
+    await user.click(screen.getByRole('button', { name: 'Next turn' }));
+    expect(combatApi.combatAction).toHaveBeenLastCalledWith(expect.anything(), 'c1', 'next_turn', undefined);
+  });
+
+  it('Undo waits until there is something to undo', async () => {
+    vi.mocked(combatApi.getCombatDm).mockResolvedValue(dmView({ canUndo: false }));
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Undo last action' })).toBeDisabled();
+  });
+
+  it('choosing a combatant shows its controls; hide, reveal and notes go through the function', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Combatant' }), 'Mirehound 2 (hidden)');
+    const panel = screen.getByRole('region', { name: /Mirehound 2/ });
+    await user.click(within(panel).getByRole('button', { name: 'Reveal Mirehound 2' }));
+    expect(combatApi.combatAction).toHaveBeenLastCalledWith(expect.anything(), 'c1', 'set_hidden', {
+      combatantId: LURKER.id,
+      hidden: false,
+    });
+    await user.type(within(panel).getByRole('textbox', { name: /DM notes/ }), 'Waits in the reeds');
+    await user.click(within(panel).getByRole('button', { name: 'Save notes' }));
+    expect(combatApi.combatAction).toHaveBeenLastCalledWith(expect.anything(), 'c1', 'set_notes', {
+      combatantId: LURKER.id,
+      notes: 'Waits in the reeds',
+    });
+    expect(await within(panel).findByText('Notes saved.')).toBeInTheDocument();
+  });
+
+  it('removing a combatant asks first', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Remove from the fight' }));
+    expect(combatApi.combatAction).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Yes, remove Mirehound' }));
+    expect(combatApi.combatAction).toHaveBeenLastCalledWith(expect.anything(), 'c1', 'remove_combatant', {
+      combatantId: HOUND.id,
+    });
+  });
+
+  it('shows the prompts to deal with and answers them', async () => {
+    const user = userEvent.setup();
+    vi.mocked(combatApi.getCombatDm).mockResolvedValue(
+      dmView({
+        combatants: [{ ...dmView().combatants[0], concentration: { spellId: 'bless', pendingDc: 10 } }, HOUND, LURKER],
+      }),
+    );
+    renderPage();
+    const prompts = await screen.findByRole('region', { name: 'To deal with' });
+    await user.click(within(prompts).getByRole('button', { name: 'Roll Tamsin’s Concentration save' }));
+    expect(combatApi.combatAction).toHaveBeenLastCalledWith(expect.anything(), 'c1', 'concentration_save', {
+      combatantId: 't',
+    });
   });
 });

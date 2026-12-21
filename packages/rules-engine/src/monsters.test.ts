@@ -3,6 +3,8 @@ import {
   averageDamage,
   challengeValue,
   damagePerRound,
+  multiattackSequence,
+  saveActionEffects,
   parseDice,
   parseHitDice,
   xpForChallengeRating,
@@ -141,5 +143,58 @@ describe('damage per round', () => {
 
   it('is zero with no attacks', () => {
     expect(damagePerRound(monster(null, []))).toBe(0);
+  });
+});
+
+// P5-7: made-up stat blocks in the SRD's wording, not SRD creatures
+const brute = (multi: string, traits: string[] = []): MonsterDamageLike => ({
+  actions: [{ name: 'Multiattack', description: multi }],
+  traits: traits.map(description => ({ description })),
+  attacks: [
+    { name: 'Bite', attackBonus: 5, damage: [{ dice: '1d8 + 3' }] },
+    { name: 'Claw', attackBonus: 5, damage: [{ dice: '1d6 + 3' }] },
+    { name: 'Spit', damage: [{ dice: '2d6' }] },
+  ],
+});
+
+describe('multiattackSequence', () => {
+  it('lists the attacks in the order the first sentence names them', () => {
+    expect(multiattackSequence(brute('The brute makes two Claw attacks.'))).toEqual(['Claw', 'Claw']);
+    expect(multiattackSequence(brute('The brute makes one Bite attack and two Claw attacks.'))).toEqual([
+      'Bite',
+      'Claw',
+      'Claw',
+    ]);
+    expect(multiattackSequence(brute('The brute makes two attacks, using Claw or Bite in any combination.'))).toEqual([
+      'Claw',
+      'Claw',
+    ]);
+    expect(multiattackSequence(brute('The brute makes three Bite or Claw attacks.'))).toEqual(['Bite', 'Bite', 'Bite']);
+    expect(
+      multiattackSequence(
+        brute('The brute makes as many Bite attacks as it has heads.', ['The brute has four heads.']),
+      ),
+    ).toEqual(['Bite', 'Bite', 'Bite', 'Bite']);
+  });
+
+  it('leaves out saving throws and what it cannot read', () => {
+    expect(multiattackSequence(brute('The brute makes two Spit attacks.'))).toBeNull();
+    expect(multiattackSequence(brute('The brute uses Frightful Presence.'))).toBeNull();
+    expect(multiattackSequence({ actions: [], attacks: [] })).toBeNull();
+  });
+});
+
+describe('saveActionEffects', () => {
+  it('reads half damage on a success and the conditions of a failure', () => {
+    expect(
+      saveActionEffects(
+        'Dexterity Saving Throw: DC 13, each creature in a 15-foot Cone. Failure: 10 (3d6) Fire damage, and the target has the Prone condition. Success: Half damage only.',
+      ),
+    ).toEqual({ halfOnSuccess: true, failureConditions: ['prone'] });
+    expect(
+      saveActionEffects(
+        'Constitution Saving Throw: DC 12, one creature. Failure: 7 (2d6) Poison damage, and the target has the Poisoned and Restrained condition. The target has the Restrained condition until it escapes.',
+      ),
+    ).toEqual({ halfOnSuccess: false, failureConditions: ['restrained'] });
   });
 });
