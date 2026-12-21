@@ -761,3 +761,71 @@
   font-size: 0.85rem;
   cursor: pointer;
 }
+
+/* P5-8: terrain and obstacles */
+.featureLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hatchLine {
+  stroke: var(--ink-faded);
+  stroke-width: 3;
+}
+
+.terrainShape {
+  fill: url('#terrain-hatch');
+  stroke: var(--ink-faded);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.obstacleShape,
+.obstacleLine {
+  fill: color-mix(in srgb, var(--stone-dark) 35%, transparent);
+  stroke: var(--ink);
+  stroke-width: 4;
+}
+
+.obstacleLine {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.draftShape {
+  fill: none;
+  stroke: var(--wax-red);
+  stroke-width: 3;
+  stroke-dasharray: 8 5;
+}
+
+.draftPoint {
+  fill: var(--wax-red);
+}
+
+.coverBadge {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.05rem 0.3rem;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 0.7rem;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.surface[data-drawing] {
+  cursor: crosshair;
+}
+
+.featureList {
+  display: grid;
+  gap: 0.4rem;
+}

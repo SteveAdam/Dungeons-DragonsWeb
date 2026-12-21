@@ -28,6 +28,9 @@
 //   log_action          DM   { combatantId, kind: legendary|lair|bonus|reaction|other, name, hidden? }
 //   set_notes           DM   { combatantId, notes }
 //   attack              also takes hidden (DM): the attack is logged for the DM only
+// P5-8: the combat map's battle features (difficult terrain, obstacles) price and block movement (move refuses a path
+// through an obstacle or an enemy, or ending in an occupied square), and obstacles and creatures in the way give the
+// cover of attacks and of Dexterity saves against a monster's saving-throw action.
 //
 // Everything that touches the database, the token or randomness is in CombatDeps, so the tests run without a server.
 import {
@@ -36,6 +39,7 @@ import {
   attackSetup,
   CONDITIONS,
   cannotAct,
+  COVER_BONUS,
   computeSheet,
   conditionEffects,
   concentrationAfterConditions,
@@ -43,6 +47,9 @@ import {
   damageDice,
   distanceBetween,
   endTurnResources,
+  gridCover,
+  movementCost,
+  strongerCover,
   gainTempHp,
   heal,
   healthBand,
@@ -70,6 +77,8 @@ import {
   type Ability,
   type AttackInput,
   type AttackProfile,
+  type BattleFeature,
+  type GridCreature,
   type CharacterState,
   type Combatant,
   type CombatState,
@@ -221,6 +230,8 @@ export interface LoadedCombat {
   combatants: CombatantRecord[];
   /** Stat blocks by combatant id (monsters and NPCs). */
   statBlocks: Record<string, MonsterBlock | null>;
+  /** P5-8: the terrain and obstacles drawn on the combat's map (none without a map). */
+  features?: BattleFeature[];
 }
 
 export interface ActionRecord {
@@ -1229,6 +1240,32 @@ function pathCost(
   return rule === 'euclidean' ? Math.round(feet) : feet;
 }
 
+/** P5-8: the others on the grid, as movement and cover see them (defeated creatures still fill their space). */
+function gridCreatures(ctx: Ctx, exceptId: string): GridCreature[] {
+  return ctx.loaded.combatants
+    .filter(c => c.id !== exceptId && !c.removed && c.x !== null && c.y !== null)
+    .map(c => ({
+      id: c.id,
+      position: { x: c.x!, y: c.y! },
+      size: c.size,
+      side: c.side,
+      incapacitated: c.defeated || cannotAct(c.conditions),
+    }));
+}
+
+/** P5-8: the cover between two combatants on the map, from the obstacles and the creatures in the way. */
+function mapCover(ctx: Ctx, from: CombatantRecord, to: CombatantRecord): CoverLevel {
+  if (from.x === null || from.y === null || to.x === null || to.y === null) return 'none';
+  const { grid } = ctx.loaded.combat;
+  return gridCover(
+    { id: from.id, position: { x: from.x, y: from.y }, size: from.size },
+    { id: to.id, position: { x: to.x, y: to.y }, size: to.size },
+    ctx.loaded.features ?? [],
+    gridCreatures(ctx, from.id),
+    { squareFt: grid.squareFt, pxPerSquare: grid.pxPerSquare },
+  );
+}
+
 async function move(ctx: Ctx): Promise<Response> {
   const forced = ctx.body.forced === true;
   if (forced && !ctx.isDm) throw new HttpError(403, 'Only the DM can move a creature by force');
@@ -1245,7 +1282,19 @@ async function move(ctx: Ctx): Promise<Response> {
   });
   if (who.x === null || who.y === null) throw new HttpError(409, `${who.name} is not on the map`);
   const { grid, settings } = ctx.loaded.combat;
-  const feet = pathCost({ x: who.x, y: who.y }, path, settings.diagonalRule, grid.squareFt);
+  // a creature moved by force goes where it is put (one square at a time); its own move is priced and checked
+  let feet = pathCost({ x: who.x, y: who.y }, path, settings.diagonalRule, grid.squareFt);
+  if (!forced) {
+    const cost = movementCost({ x: who.x, y: who.y }, path, {
+      grid: { squareFt: grid.squareFt, pxPerSquare: grid.pxPerSquare },
+      rule: settings.diagonalRule,
+      features: ctx.loaded.features ?? [],
+      mover: { id: who.id, size: who.size, side: who.side },
+      others: gridCreatures(ctx, who.id),
+    });
+    if (!cost.ok) throw new HttpError(409, cost.error);
+    feet = cost.feet;
+  }
   let resources = who.resources;
   if (!forced) {
     const spent = spendMovement(fullResources(who.resources), feet);
@@ -1436,8 +1485,10 @@ async function attackInput(ctx: Ctx, attacker: CombatantRecord, target: Combatan
     return c.id !== attacker.id && c.side === attacker.side && h?.kind === 'attack' && h.enemyId === target.id;
   });
   const coverRaw = ctx.body.cover;
-  const cover: CoverLevel =
+  const given: CoverLevel =
     ctx.isDm && (coverRaw === 'half' || coverRaw === 'three_quarters' || coverRaw === 'total') ? coverRaw : 'none';
+  // P5-8: the map's obstacles and the creatures in the way; the DM's word can only add to it
+  const cover = strongerCover(given, mapCover(ctx, attacker, target));
   const pb = attackerCtx ? attackerCtx.computed.proficiencyBonus : 2;
   const input: AttackInput = {
     attacker: {
@@ -1992,7 +2043,15 @@ async function setHp(ctx: Ctx): Promise<Response> {
 }
 
 /** One target's saving throw against a DC, rolled by the server with its bonus and conditions. */
-async function targetSave(ctx: Ctx, target: CombatantRecord, ability: Ability, dc: number, label: string) {
+async function targetSave(
+  ctx: Ctx,
+  target: CombatantRecord,
+  ability: Ability,
+  dc: number,
+  label: string,
+  /** P5-8: cover adds to Dexterity saves. */
+  extra = 0,
+) {
   const tCtx =
     target.kind === 'character' ? await characterContext(target, ctx.deps, ctx.loaded.combat.campaignId) : null;
   const bonus = saveBonus(ability, tCtx, ctx.loaded.statBlocks[target.id] ?? null);
@@ -2001,7 +2060,14 @@ async function targetSave(ctx: Ctx, target: CombatantRecord, ability: Ability, d
     { role: 'self', kind: 'save', ability },
   );
   const mode = resolveRollMode({ advantage: effects.advantage, disadvantage: effects.disadvantage }).mode;
-  const r = await roll(ctx, { who: target, kind: 'save', label, bonus: bonus + effects.d20Penalty, target: dc, mode });
+  const r = await roll(ctx, {
+    who: target,
+    kind: 'save',
+    label,
+    bonus: bonus + effects.d20Penalty + extra,
+    target: dc,
+    mode,
+  });
   return { saved: !effects.autoFail && r.total >= dc, total: r.total, rollId: r.id };
 }
 
@@ -2090,7 +2156,14 @@ async function saveAction(ctx: Ctx): Promise<Response> {
     },
   ];
   for (const t of targets) {
-    const s = await targetSave(ctx, t, attack.saveAbility, attack.saveDc, `${attack.name}: ${t.name}`);
+    // P5-8: behind Total Cover a target is out of reach; other cover helps a Dexterity save
+    const cover = mapCover(ctx, attacker, t);
+    if (cover === 'total') {
+      outcomes.push({ combatantId: t.id, name: t.name, saved: true, total: null, damage: 0, conditions: [], cover });
+      continue;
+    }
+    const coverBonus = attack.saveAbility === 'dex' ? COVER_BONUS[cover] : 0;
+    const s = await targetSave(ctx, t, attack.saveAbility, attack.saveDc, `${attack.name}: ${t.name}`, coverBonus);
     const parts = s.saved
       ? effects.halfOnSuccess
         ? rolled.map(p => ({ ...p, amount: Math.floor(p.amount / 2) }))

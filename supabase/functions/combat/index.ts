@@ -11,6 +11,7 @@ import {
   type MonsterBlock,
   type Snapshot,
 } from './handler.ts';
+import type { BattleFeature } from '../_shared/rules-engine/index.ts';
 import type { MemberRole } from '../roll/handler.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -129,10 +130,20 @@ const deps: CombatDeps = {
           await admin.from('combatant_secrets').select('combatant_id, stat_block').in('combatant_id', ids),
         ) as Row[])
       : [];
+    // P5-8: the terrain and obstacles on the combat's map
+    const mapId = (combat as Row).map_id as string | null;
+    const features = mapId
+      ? (orThrow(await admin.from('battle_features').select('kind, points, cover_level').eq('map_id', mapId)) as Row[])
+      : [];
     return {
       combat: combatOf(combat as Row),
       combatants: rows.map(combatantOf),
       statBlocks: Object.fromEntries(secrets.map(s => [s.combatant_id as string, s.stat_block as MonsterBlock | null])),
+      features: features.map(f => ({
+        kind: f.kind as BattleFeature['kind'],
+        points: f.points as BattleFeature['points'],
+        cover: (f.cover_level as BattleFeature['cover']) ?? null,
+      })),
     };
   },
   async findAction(combatId, key) {

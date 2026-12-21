@@ -40,6 +40,45 @@ export type Database = {
           },
         ];
       };
+      battle_features: {
+        Row: {
+          cover_level: string | null;
+          created_at: string;
+          id: string;
+          kind: string;
+          label: string;
+          map_id: string;
+          points: NonNullable<Json>;
+        };
+        ComputedFields: never;
+        Insert: {
+          cover_level?: string | null;
+          created_at?: string;
+          id?: string;
+          kind: string;
+          label?: string;
+          map_id: string;
+          points: NonNullable<Json>;
+        };
+        Update: {
+          cover_level?: string | null;
+          created_at?: string;
+          id?: string;
+          kind?: string;
+          label?: string;
+          map_id?: string;
+          points?: NonNullable<Json>;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'battle_features_map_id_fkey';
+            columns: ['map_id'];
+            isOneToOne: false;
+            referencedRelation: 'maps';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       calendars: {
         Row: {
           campaign_id: string;

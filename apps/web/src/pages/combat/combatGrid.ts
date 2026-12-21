@@ -1,8 +1,20 @@
 // P5-6: the combat screen's grid, without React: how big the board is, which squares are taken, which the active
 // combatant can reach with the movement it has left, and the path a move sends. The function checks every move again
-// (P5-4); this is what the screen shades. Terrain comes with P5-8, so for now the budget is a straight line.
-import { distanceFt, footprint, type DiagonalRule } from '@dnd-manager/rules-engine';
-import type { CombatSide, CreatureSize, ViewCombatant } from '../../data/combat';
+// (P5-4); this is what the screen shades.
+// P5-8: the squares and paths come from the engine's search (rules-engine combat/terrain.ts), the same one the
+// function prices moves with: Difficult Terrain, obstacles, and who may be passed through.
+import {
+  cannotAct,
+  difficultTerrainCells,
+  footprint,
+  obstacleCells,
+  reachableCells,
+  type Condition,
+  type DiagonalRule,
+  type Reachable,
+} from '@dnd-manager/rules-engine';
+import type { BattleFeatureRow } from '../../data/battleFeatures';
+import type { CombatSide, ViewCombatant } from '../../data/combat';
 
 export interface Cell {
   x: number;
@@ -41,55 +53,62 @@ export function occupiedCells(combatants: readonly ViewCombatant[], exceptId?: s
   return out;
 }
 
-/** Whether a creature of this size can end its move with its corner on this square. */
-export function canStand(
-  at: Cell,
-  size: CreatureSize,
-  board: { cols: number; rows: number },
-  taken: ReadonlySet<string>,
-): boolean {
-  return footprint(at, size).every(
-    f => f.x >= 0 && f.y >= 0 && f.x < board.cols && f.y < board.rows && !taken.has(cellKey(f)),
-  );
-}
-
-/** The feet a straight move from one square to another costs under the combat's diagonal rule. */
-export const moveFeet = (from: Cell, to: Cell, rule: DiagonalRule, squareFt: number) =>
-  distanceFt(from, to, rule, squareFt);
-
-/** The squares the mover can end on with the feet it has left (not the one it is on). */
-export function reachableCells(args: {
-  from: Cell;
-  size: CreatureSize;
+/**
+ * Where the mover can end its move with the feet it has left, and the path to send for each square: around obstacles,
+ * through allies, at double cost over Difficult Terrain and through enemies' spaces it may pass.
+ */
+export function moveOptions(args: {
+  mover: ViewCombatant;
+  combatants: readonly ViewCombatant[];
+  features: readonly BattleFeatureRow[];
   remainingFt: number;
   rule: DiagonalRule;
-  squareFt: number;
+  grid: { squareFt: number; pxPerSquare: number };
   board: { cols: number; rows: number };
-  taken: ReadonlySet<string>;
-}): Set<string> {
-  const { from, size, remainingFt, rule, squareFt, board, taken } = args;
-  const out = new Set<string>();
-  const reach = Math.floor(remainingFt / squareFt);
-  for (let y = Math.max(0, from.y - reach); y <= Math.min(board.rows - 1, from.y + reach); y++) {
-    for (let x = Math.max(0, from.x - reach); x <= Math.min(board.cols - 1, from.x + reach); x++) {
-      const at = { x, y };
-      if (x === from.x && y === from.y) continue;
-      if (moveFeet(from, at, rule, squareFt) > remainingFt) continue;
-      if (canStand(at, size, board, taken)) out.add(cellKey(at));
-    }
-  }
-  return out;
+}): Map<string, Reachable> {
+  const { mover, combatants } = args;
+  if (mover.x === null || mover.y === null || args.remainingFt <= 0) return new Map();
+  return reachableCells({ x: mover.x, y: mover.y }, args.remainingFt, {
+    grid: args.grid,
+    rule: args.rule,
+    board: args.board,
+    features: args.features.map(f => ({ kind: f.kind, points: f.points, cover: f.cover })),
+    mover: { id: mover.id, size: mover.size, side: mover.side },
+    others: combatants
+      .filter(c => c.id !== mover.id && c.x !== null && c.y !== null)
+      .map(c => ({
+        id: c.id,
+        position: { x: c.x!, y: c.y! },
+        size: c.size,
+        side: c.side,
+        incapacitated: c.defeated || cannotAct(c.conditions as Condition[]),
+      })),
+  });
 }
 
-/** The squares of a straight move, one neighbour at a time: diagonal steps first, then straight on. */
-export function straightPath(from: Cell, to: Cell): Cell[] {
-  const path: Cell[] = [];
-  let at = { ...from };
-  while (at.x !== to.x || at.y !== to.y) {
-    at = { x: at.x + Math.sign(to.x - at.x), y: at.y + Math.sign(to.y - at.y) };
-    path.push(at);
+const COVER_WORDS = { half: 'half cover', three_quarters: 'three-quarters cover', total: 'total cover' } as const;
+
+/** A feature in words, for the list beside the grid: what it is and the squares it spans. */
+export function describeFeature(f: BattleFeatureRow, pxPerSquare: number): string {
+  const grid = { squareFt: 5, pxPerSquare };
+  const name = f.label ? ` “${f.label}”` : '';
+  const what =
+    f.kind === 'difficult_terrain'
+      ? `Difficult terrain${name}`
+      : `Obstacle${name}, ${f.cover ? COVER_WORDS[f.cover] : 'no cover'}`;
+  const cells = [...(f.kind === 'difficult_terrain' ? difficultTerrainCells([f], grid) : obstacleCells([f], grid))].map(
+    k => k.split(',').map(Number) as [number, number],
+  );
+  if (cells.length === 0) {
+    // a line, or a shape too thin to fill a square: say where its ends are
+    const sq = (p: { x: number; y: number }) =>
+      `column ${Math.floor(p.x / pxPerSquare) + 1}, row ${Math.floor(p.y / pxPerSquare) + 1}`;
+    return `${what}: a line from ${sq(f.points[0])} to ${sq(f.points[f.points.length - 1])}.`;
   }
-  return path;
+  const xs = cells.map(c => c[0] + 1);
+  const ys = cells.map(c => c[1] + 1);
+  const span = (lo: number, hi: number) => (lo === hi ? `${lo}` : `${lo} to ${hi}`);
+  return `${what}: columns ${span(Math.min(...xs), Math.max(...xs))}, rows ${span(Math.min(...ys), Math.max(...ys))} (${cells.length} square${cells.length === 1 ? '' : 's'}).`;
 }
 
 /** Sides differ by shape as well as colour. */

@@ -74,6 +74,8 @@ const payloads = {
     .strict(),
   // P5-4: combat_commit says a combat changed; never any data, so clients refetch through get_combat_view
   combat_updated: z.object({ combatId: id, version: z.number().int().min(1) }).strict(),
+  // P5-8: the DM changed a map's terrain or obstacles (0041_battle_features.sql); clients refetch them
+  features_updated: z.object({ mapId: id }).strict(),
 } as const;
 
 const event = <T extends keyof typeof payloads>(type: T) =>
@@ -95,6 +97,7 @@ export const realtimeEventSchema = z.discriminatedUnion('type', [
   event('group_moved'),
   event('dialogue_choice'),
   event('combat_updated'),
+  event('features_updated'),
 ]);
 
 export type RealtimeEvent = z.infer<typeof realtimeEventSchema>;

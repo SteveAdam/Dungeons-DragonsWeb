@@ -2,11 +2,15 @@
 // accessible name), the squares the active combatant can reach shaded, and a pending move drawn as a ghost until it is
 // confirmed. Pan by dragging the map (or scrolling), zoom with the buttons, Ctrl and the wheel, or a pinch.
 // The active combatant's own token moves with a drag or the arrow keys; Enter confirms and Escape cancels.
+// P5-8: the map's terrain and obstacles are drawn over the grid; while the DM draws one, a click adds a point instead.
 import { footprint } from '@dnd-manager/rules-engine';
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import type { BattleFeatureRow } from '../../data/battleFeatures';
 import type { ViewCombatant } from '../../data/combat';
 import { cellKey, TOKEN_SHAPE, tokenLabel, type Cell } from './combatGrid';
 import { initials } from './encounterDraft';
+import { FeatureLayer } from './FeatureLayer';
+import type { FeatureDraft } from './FeatureTools';
 import styles from './Combat.module.css';
 
 export interface CombatBoardProps {
@@ -31,6 +35,11 @@ export interface CombatBoardProps {
   /** The tooltip that describes the chosen target. */
   tooltipId: string | null;
   onZoom: (step: number) => void;
+  /** P5-8: the map's terrain and obstacles. */
+  features?: readonly BattleFeatureRow[];
+  /** P5-8: the shape the DM is drawing: a click on the map adds a point to it (in image pixels). */
+  draft?: FeatureDraft | null;
+  onDrawPoint?: (point: { x: number; y: number }) => void;
 }
 
 const KEYS: Record<string, Cell> = {
@@ -56,6 +65,20 @@ export function CombatBoard(props: CombatBoardProps) {
     const rect = surface.current?.getBoundingClientRect();
     if (!rect || !rect.width) return null;
     return { x: Math.floor((clientX - rect.left) / cell), y: Math.floor((clientY - rect.top) / cell) };
+  };
+  const drawing = !!props.draft && !!props.onDrawPoint;
+  /** Where a click lands on the map image, in its own pixels. */
+  const imagePoint = (clientX: number, clientY: number) => {
+    const rect = surface.current?.getBoundingClientRect();
+    if (!rect || !rect.width) return null;
+    const scale = props.pxPerSquare / cell;
+    return { x: Math.round((clientX - rect.left) * scale), y: Math.round((clientY - rect.top) * scale) };
+  };
+  const click = (clientX: number, clientY: number) => {
+    if (drawing) {
+      const p = imagePoint(clientX, clientY);
+      if (p) props.onDrawPoint!(p);
+    } else choose(cellAt(clientX, clientY));
   };
   const choose = (to: Cell | null) => {
     if (!to || !origin) return;
@@ -107,13 +130,13 @@ export function CombatBoard(props: CombatBoardProps) {
     if (e.pointerType === 'touch') {
       touches.current.delete(e.pointerId);
       if (touches.current.size < 2) pinch.current = null;
-      if (!pinch.current) choose(cellAt(e.clientX, e.clientY));
+      if (!pinch.current) click(e.clientX, e.clientY);
       return;
     }
     const p = pan.current;
     pan.current = null;
     // a click on the map, not a drag: a reachable square becomes the move's end
-    if (p && !p.moved) choose(cellAt(e.clientX, e.clientY));
+    if (p && !p.moved) click(e.clientX, e.clientY);
   };
 
   // the active token: drag it, or move it with the arrow keys
@@ -170,6 +193,8 @@ export function CombatBoard(props: CombatBoardProps) {
         ref={surface}
         className={styles.surface}
         style={{ width, height, backgroundSize: `${cell}px ${cell}px` }}
+        data-drawing={drawing || undefined}
+        data-testid="combat-surface"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -199,9 +224,18 @@ export function CombatBoard(props: CombatBoardProps) {
           />
         )}
         <div className={styles.gridLines} style={{ backgroundSize: `${cell}px ${cell}px` }} aria-hidden="true" />
+        {(props.features?.length || props.draft) && (
+          <FeatureLayer
+            features={props.features ?? []}
+            draft={props.draft ?? null}
+            width={width}
+            height={height}
+            scale={cell / props.pxPerSquare}
+          />
+        )}
         {[...reachable].map(k => {
           const [x, y] = k.split(',').map(Number);
-          return <div key={k} className={styles.reach} style={at(x, y)} aria-hidden="true" />;
+          return <div key={k} className={styles.reach} style={at(x, y)} aria-hidden="true" data-testid="reach" />;
         })}
         {movable && pendingTo && (
           <div className={styles.ghost} style={at(pendingTo.x, pendingTo.y, size(movable))} aria-hidden="true" />

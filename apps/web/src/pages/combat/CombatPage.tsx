@@ -4,6 +4,8 @@
 // the function decides.
 // P5-7: the DM gets get_combat_dm instead (hidden combatants, exact numbers, stat blocks, notes, the whole log) and
 // the DM's controls beside the action panel.
+// P5-8: the map's terrain and obstacles are drawn and listed for everyone; the DM draws them here. Movement previews
+// and the path a move sends come from the engine's search, the same one the function prices moves with.
 import { ArrowLeft, List, Map as MapIcon, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
@@ -19,6 +21,7 @@ import {
   type CombatActionRequest,
 } from '../../hooks/useCombat';
 import { useMyRole } from '../../hooks/useMembers';
+import { useBattleFeatureActions, useBattleFeatures } from '../../hooks/useBattleFeatures';
 import { useMap, useMapImageUrl } from '../../hooks/useMapView';
 import { emitCombatCue } from '../../state/combatCues';
 import { ActionPanel, type PendingMove } from './ActionPanel';
@@ -27,17 +30,9 @@ import { CombatBoard } from './CombatBoard';
 import { CombatantList } from './CombatantList';
 import { CombatLog } from './CombatLog';
 import { DmControls } from './dm/DmControls';
-import {
-  boardSize,
-  clampZoom,
-  DEFAULT_ZOOM,
-  moveFeet,
-  occupiedCells,
-  reachableCells,
-  straightPath,
-  ZOOM_STEPS,
-  type Cell,
-} from './combatGrid';
+import { boardSize, cellKey, clampZoom, DEFAULT_ZOOM, moveOptions, ZOOM_STEPS, type Cell } from './combatGrid';
+import { FeatureList } from './FeatureList';
+import { FeatureTools, type FeatureDraft } from './FeatureTools';
 import { InitiativeStrip } from './InitiativeStrip';
 import styles from './Combat.module.css';
 
@@ -101,6 +96,9 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
   const map = useMap(combat.mapId ?? undefined, false);
   const imageUrl = useMapImageUrl(map.data?.imagePath);
   const action = useCombatAction(campaignId, view);
+  const features = useBattleFeatures(combat.mapId);
+  const featureList = features.data ?? [];
+  const [draft, setDraft] = useState<FeatureDraft | null>(null);
 
   const weapons = useCharacterWeapons(campaignId, canAct && current?.kind === 'character' ? current.characterId : null);
   const charWeapons = canAct && current?.kind === 'character' ? weapons : [];
@@ -128,22 +126,21 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
   const movable = canAct && current?.resources && current.x !== null && current.y !== null ? current : null;
   const origin = movable ? { x: movable.x!, y: movable.y! } : null;
   const remaining = movable ? fullTurnResources(movable).movementRemainingFt : 0;
-  const reachable =
-    movable && origin
-      ? reachableCells({
-          from: origin,
-          size: movable.size,
-          remainingFt: remaining,
-          rule: combat.settings.diagonalRule,
-          squareFt: combat.grid.squareFt,
-          board,
-          taken: occupiedCells(combatants, movable.id),
-        })
-      : new Set<string>();
+  const options = movable
+    ? moveOptions({
+        mover: movable,
+        combatants,
+        features: featureList,
+        remainingFt: remaining,
+        rule: combat.settings.diagonalRule,
+        grid: combat.grid,
+        board,
+      })
+    : new Map<string, { feet: number; path: Cell[] }>();
+  const reachable = new Set(options.keys());
+  const pendingOption = pendingTo ? options.get(cellKey(pendingTo)) : undefined;
   const pendingMove: PendingMove | null =
-    origin && pendingTo
-      ? { to: pendingTo, feet: moveFeet(origin, pendingTo, combat.settings.diagonalRule, combat.grid.squareFt) }
-      : null;
+    origin && pendingTo && pendingOption ? { to: pendingTo, feet: pendingOption.feet } : null;
 
   const run = (request: CombatActionRequest) => {
     setMessage(null);
@@ -166,7 +163,7 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
     }
   };
   const confirmMove = () => {
-    if (origin && pendingTo) run({ action: 'move', args: { path: straightPath(origin, pendingTo) } });
+    if (origin && pendingOption) run({ action: 'move', args: { path: pendingOption.path } });
   };
   // a conflict's message is "The table moved on; try again."; a refusal by the rules says why
   const errorText = action.error ? action.error.message || 'That did not work. Try again.' : null;
@@ -235,6 +232,13 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
             onTarget={setTargetId}
             tooltipId={canAct && target ? TOOLTIP_ID : null}
             onZoom={step => setZoom(z => clampZoom(z + step))}
+            features={featureList}
+            draft={isDm ? draft : null}
+            onDrawPoint={
+              isDm && draft
+                ? p => setDraft(d => (d && !(d.line && d.points.length >= 2) ? { ...d, points: [...d.points, p] } : d))
+                : undefined
+            }
           />
         )}
         {movable && (
@@ -246,6 +250,11 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
       </div>
 
       <div className={styles.side}>
+        {combat.mapId && (
+          <Paper texture="flat" className={styles.panelCard}>
+            <FeatureList features={featureList} pxPerSquare={combat.grid.pxPerSquare} />
+          </Paper>
+        )}
         <Paper texture="flat" className={styles.panelCard}>
           <ActionPanel
             current={current}
@@ -283,6 +292,16 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
               error={errorText}
               onAction={runAsync}
             />
+            {combat.mapId && (
+              <DmFeatureTools
+                mapId={combat.mapId}
+                map={mapSize}
+                features={featureList}
+                draft={draft}
+                onDraft={setDraft}
+                pxPerSquare={combat.grid.pxPerSquare}
+              />
+            )}
           </Paper>
         )}
       </div>
@@ -291,6 +310,42 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
         <CombatLog log={view.log} combatants={combatants} />
       </Paper>
     </div>
+  );
+}
+
+/** P5-8: the draw tools, saving through the battle_features table (the DM's own rows). */
+function DmFeatureTools(props: {
+  mapId: string;
+  map: { width: number; height: number } | null;
+  features: Parameters<typeof FeatureTools>[0]['features'];
+  draft: FeatureDraft | null;
+  onDraft: (d: FeatureDraft | null) => void;
+  pxPerSquare: number;
+}) {
+  const { create, update, remove } = useBattleFeatureActions(props.mapId, props.map);
+  const failed = [create, update, remove].find(m => m.isError)?.error;
+  const quietly = <T,>(p: Promise<T>) => p.catch(() => null);
+  return (
+    <FeatureTools
+      features={props.features}
+      draft={props.draft}
+      onDraft={props.onDraft}
+      pxPerSquare={props.pxPerSquare}
+      busy={create.isPending || update.isPending || remove.isPending}
+      error={failed ? failed.message || 'That did not save. Try again.' : null}
+      onCreate={d =>
+        quietly(
+          create.mutateAsync({
+            kind: d.kind,
+            points: d.points,
+            cover: d.kind === 'obstacle' ? d.cover : null,
+            label: d.label,
+          }),
+        )
+      }
+      onUpdate={(id, changes) => quietly(update.mutateAsync({ id, ...changes }))}
+      onDelete={id => quietly(remove.mutateAsync(id))}
+    />
   );
 }
 

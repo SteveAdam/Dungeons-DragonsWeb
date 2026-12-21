@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ViewCombatant } from '../../data/combat';
+import type { BattleFeatureRow } from '../../data/battleFeatures';
 import {
   boardSize,
-  canStand,
-  cellKey,
   clampZoom,
-  moveFeet,
+  describeFeature,
+  moveOptions,
   occupiedCells,
-  reachableCells,
-  straightPath,
   tokenLabel,
   ZOOM_STEPS,
 } from './combatGrid';
@@ -45,68 +43,92 @@ describe('the board', () => {
       'a',
     );
     expect([...taken].sort()).toEqual(['4,4', '4,5', '5,4', '5,5']);
-    expect(canStand({ x: 3, y: 3 }, 'large', { cols: 10, rows: 10 }, taken)).toBe(false);
-    expect(canStand({ x: 2, y: 2 }, 'large', { cols: 10, rows: 10 }, taken)).toBe(true);
-    expect(canStand({ x: 9, y: 9 }, 'large', { cols: 10, rows: 10 }, taken)).toBe(false);
   });
 });
 
-describe('movement', () => {
+describe('movement (P5-8: from the engine’s search)', () => {
   const board = { cols: 20, rows: 20 };
+  const grid = { squareFt: 5, pxPerSquare: 70 };
+  const base = { remainingFt: 10, rule: 'chebyshev' as const, grid, board, features: [] as BattleFeatureRow[] };
+  const me = who({ id: 'me', x: 5, y: 5 });
 
-  it('shades the squares within the feet left, not the mover’s own or a taken one', () => {
-    const cells = reachableCells({
-      from: { x: 5, y: 5 },
-      size: 'medium',
-      remainingFt: 10,
-      rule: 'chebyshev',
-      squareFt: 5,
-      board,
-      taken: new Set([cellKey({ x: 6, y: 5 })]),
-    });
-    // a 5 by 5 block around the mover, less the mover and the taken square
+  it('shades the squares within the feet left, not the mover’s own or a taken one, with a path to each', () => {
+    const ally = who({ id: 'b', x: 6, y: 5 });
+    const cells = moveOptions({ ...base, mover: me, combatants: [me, ally] });
     expect(cells.size).toBe(25 - 2);
-    expect(cells.has('7,7')).toBe(true);
-    expect(cells.has('8,5')).toBe(false);
     expect(cells.has('6,5')).toBe(false);
+    // through the ally to the square beyond
+    expect(cells.get('7,5')).toEqual({ feet: 10, path: expect.any(Array) });
+    expect(cells.has('8,5')).toBe(false);
   });
 
-  it('follows the diagonal rule: alternating makes the second diagonal cost double', () => {
-    expect(moveFeet({ x: 0, y: 0 }, { x: 2, y: 2 }, 'chebyshev', 5)).toBe(10);
-    expect(moveFeet({ x: 0, y: 0 }, { x: 2, y: 2 }, 'alternating', 5)).toBe(15);
-    const cells = reachableCells({
-      from: { x: 5, y: 5 },
-      size: 'medium',
-      remainingFt: 10,
-      rule: 'alternating',
-      squareFt: 5,
-      board,
-      taken: new Set(),
-    });
-    expect(cells.has('7,7')).toBe(false);
-    expect(cells.has('7,6')).toBe(true);
+  it('the area shrinks across Difficult Terrain', () => {
+    const bog: BattleFeatureRow = {
+      id: 'f',
+      mapId: 'm',
+      kind: 'difficult_terrain',
+      cover: null,
+      label: 'Bog',
+      points: [
+        { x: 420, y: 0 },
+        { x: 1400, y: 0 },
+        { x: 1400, y: 1400 },
+        { x: 420, y: 1400 },
+      ],
+    };
+    const open = moveOptions({ ...base, remainingFt: 30, mover: me, combatants: [me] });
+    const boggy = moveOptions({ ...base, remainingFt: 30, mover: me, combatants: [me], features: [bog] });
+    expect(open.has('11,5')).toBe(true);
+    expect(boggy.has('11,5')).toBe(false);
+    expect(boggy.get('7,5')?.feet).toBe(20); // both squares are bog
+    expect(boggy.size).toBeLessThan(open.size);
   });
 
-  it('no feet left reaches nowhere', () => {
-    const none = reachableCells({
-      from: { x: 1, y: 1 },
-      size: 'medium',
-      remainingFt: 0,
-      rule: 'chebyshev',
-      squareFt: 5,
-      board,
-      taken: new Set(),
-    });
-    expect(none.size).toBe(0);
+  it('follows the diagonal rule, and no feet left reaches nowhere', () => {
+    const alt = moveOptions({ ...base, rule: 'alternating', mover: me, combatants: [me] });
+    expect(alt.has('7,7')).toBe(false);
+    expect(alt.has('7,6')).toBe(true);
+    expect(moveOptions({ ...base, remainingFt: 0, mover: me, combatants: [me] }).size).toBe(0);
   });
 
-  it('sends a path of neighbouring squares, diagonals first', () => {
-    expect(straightPath({ x: 0, y: 0 }, { x: 3, y: 1 })).toEqual([
-      { x: 1, y: 1 },
-      { x: 2, y: 1 },
-      { x: 3, y: 1 },
-    ]);
-    expect(straightPath({ x: 2, y: 2 }, { x: 2, y: 2 })).toEqual([]);
+  it('an enemy blocks the way', () => {
+    const wall = [
+      who({ id: 'e1', side: 'enemy', x: 6, y: 4 }),
+      who({ id: 'e2', side: 'enemy', x: 6, y: 5 }),
+      who({ id: 'e3', side: 'enemy', x: 6, y: 6 }),
+    ];
+    const cells = moveOptions({ ...base, remainingFt: 10, mover: me, combatants: [me, ...wall] });
+    expect(cells.has('7,5')).toBe(false);
+  });
+});
+
+describe('describeFeature', () => {
+  it('says what a feature is and the squares it spans', () => {
+    const bog: BattleFeatureRow = {
+      id: 'f',
+      mapId: 'm',
+      kind: 'difficult_terrain',
+      cover: null,
+      label: 'Bog',
+      points: [
+        { x: 140, y: 70 },
+        { x: 350, y: 70 },
+        { x: 350, y: 210 },
+        { x: 140, y: 210 },
+      ],
+    };
+    expect(describeFeature(bog, 70)).toBe('Difficult terrain “Bog”: columns 3 to 5, rows 2 to 3 (6 squares).');
+    const wall: BattleFeatureRow = {
+      ...bog,
+      kind: 'obstacle',
+      cover: 'half',
+      label: '',
+      points: [
+        { x: 140, y: 0 },
+        { x: 140, y: 280 },
+      ],
+    };
+    expect(describeFeature(wall, 70)).toBe('Obstacle, half cover: a line from column 3, row 1 to column 3, row 5.');
   });
 });
 

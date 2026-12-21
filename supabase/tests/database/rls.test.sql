@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1227);
+select plan(1244);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2626,6 +2626,35 @@ select tests.act_as('player');
 select throws_ok($$ select set_campaign_setting(tests.u('campaign'), 'connectionBudget', '30') $$, '42501', 'Only the DM can do that', 'T103: a player cannot change it');
 reset role;
 select is((select settings -> 'connectionBudget' from campaigns where id = tests.u('campaign')), '200'::jsonb, 'T103: the last good value is kept');
+
+-- T104: battle features (P5-8): the DM draws terrain and obstacles; members read them on maps they can read
+select tests.act_as('dm');
+select lives_ok($$ insert into battle_features (id, map_id, kind, points, label) values (tests.u('feature:bog'), tests.u('map:visible'), 'difficult_terrain', '[{"x":10,"y":10},{"x":40,"y":10},{"x":40,"y":40}]', 'Bog') $$, 'T104: the DM draws difficult terrain');
+select lives_ok($$ insert into battle_features (map_id, kind, points, cover_level) values (tests.u('map:visible'), 'obstacle', '[{"x":50,"y":0},{"x":50,"y":90}]', 'half') $$, 'T104: and a wall as a line with half cover');
+select lives_ok($$ insert into battle_features (map_id, kind, points, cover_level) values (tests.u('map:hidden'), 'obstacle', '[{"x":5,"y":5},{"x":9,"y":5},{"x":9,"y":9}]', 'total') $$, 'T104: and a pillar on the hidden map');
+select throws_ok($$ insert into battle_features (map_id, kind, points) values (tests.u('map:visible'), 'obstacle', '[{"x":1,"y":1},{"x":2,"y":2}]') $$, '23514', null, 'T104: an obstacle needs a cover level');
+select throws_ok($$ insert into battle_features (map_id, kind, points, cover_level) values (tests.u('map:visible'), 'difficult_terrain', '[{"x":1,"y":1},{"x":2,"y":2},{"x":3,"y":1}]', 'half') $$, '23514', null, 'T104: terrain gives no cover');
+select throws_ok($$ insert into battle_features (map_id, kind, points) values (tests.u('map:visible'), 'difficult_terrain', '[{"x":1,"y":1},{"x":2,"y":2}]') $$, '23514', null, 'T104: terrain is a polygon of 3 points or more');
+select throws_ok($$ insert into battle_features (map_id, kind, points) values (tests.u('map:visible'), 'difficult_terrain', '[{"x":1,"y":1},{"x":200,"y":2},{"x":3,"y":1}]') $$, '22023', null, 'T104: every point lies inside the map');
+select throws_ok($$ insert into battle_features (map_id, kind, points) values (tests.u('map:visible'), 'difficult_terrain', '[{"x":1,"y":1},{"x":"a","y":2},{"x":3,"y":1}]') $$, '22023', null, 'T104: and is a pair of numbers');
+select lives_ok($$ update battle_features set label = 'Deep bog' where id = tests.u('feature:bog') $$, 'T104: the DM edits a feature');
+reset role;
+select tests.act_as('player');
+select is((select count(*)::int from battle_features where map_id = tests.u('map:visible')), 2, 'T104: a player reads the features of a map they can see');
+select is((select count(*)::int from battle_features where map_id = tests.u('map:hidden')), 0, 'T104: but not of a hidden map');
+select throws_ok($$ insert into battle_features (map_id, kind, points) values (tests.u('map:visible'), 'difficult_terrain', '[{"x":1,"y":1},{"x":2,"y":2},{"x":3,"y":1}]') $$, '42501', null, 'T104: a player cannot draw one');
+update battle_features set label = 'Mine' where id = tests.u('feature:bog');
+select is((select label from battle_features where id = tests.u('feature:bog')), 'Deep bog', 'T104: nor change one');
+delete from battle_features where id = tests.u('feature:bog');
+select is((select count(*)::int from battle_features where id = tests.u('feature:bog')), 1, 'T104: nor delete one');
+reset role;
+select tests.act_as('outsider');
+select is((select count(*)::int from battle_features), 0, 'T104: a stranger reads none');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ delete from battle_features where id = tests.u('feature:bog') $$, 'T104: the DM deletes a feature');
+select is((select count(*)::int from battle_features where id = tests.u('feature:bog')), 0, 'T104: and it is gone');
+reset role;
 
 -- T100: the invite code, a removed member, and ownership
 select tests.act_as('player');

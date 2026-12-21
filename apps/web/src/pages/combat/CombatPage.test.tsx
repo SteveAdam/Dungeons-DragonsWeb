@@ -1,9 +1,10 @@
 import { BRANNOC, BRANNOC_ITEMS } from '@dnd-manager/rules-engine';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as featuresApi from '../../data/battleFeatures';
 import * as combatApi from '../../data/combat';
 import type { CombatView, ViewCombatant } from '../../data/combat';
 import { onCombatCue } from '../../state/combatCues';
@@ -19,9 +20,14 @@ vi.mock('../../data/combat', async importOriginal => ({
   previewAttack: vi.fn(),
 }));
 let role = 'player';
+vi.mock('../../data/battleFeatures', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../data/battleFeatures')>()),
+  listBattleFeatures: vi.fn(async () => []),
+  createBattleFeature: vi.fn(async () => ({})),
+}));
 vi.mock('../../hooks/useMembers', () => ({ useMyRole: () => ({ data: role }) }));
 vi.mock('../../hooks/useMapView', () => ({
-  useMap: () => ({ data: undefined }),
+  useMap: (id?: string) => ({ data: id ? { width: 1400, height: 840, imagePath: null } : undefined }),
   useMapImageUrl: () => ({ data: undefined }),
 }));
 vi.mock('../../data/characters', () => ({
@@ -348,5 +354,82 @@ describe('CombatPage: the DM’s view (P5-7)', () => {
     expect(combatApi.combatAction).toHaveBeenLastCalledWith(expect.anything(), 'c1', 'concentration_save', {
       combatantId: 't',
     });
+  });
+});
+
+describe('CombatPage: terrain and obstacles (P5-8)', () => {
+  const BOG = {
+    id: 'f1',
+    mapId: 'm1',
+    kind: 'difficult_terrain' as const,
+    cover: null,
+    label: 'Bog',
+    points: [
+      { x: 210, y: 0 },
+      { x: 700, y: 0 },
+      { x: 700, y: 700 },
+      { x: 210, y: 700 },
+    ],
+  };
+
+  it('a player sees the features listed and the reachable area shrinks in the bog', async () => {
+    vi.mocked(combatApi.getCombatView).mockResolvedValue(view({ mapId: 'm1' }));
+    vi.mocked(featuresApi.listBattleFeatures).mockResolvedValue([BOG]);
+    renderPage();
+    const list = await screen.findByRole('region', { name: 'Terrain and obstacles' });
+    await waitFor(() => expect(list).toHaveTextContent('Difficult terrain “Bog”: columns 4 to 10'));
+    expect(featuresApi.listBattleFeatures).toHaveBeenCalledWith('m1');
+    // Aldric (column 3) has 30 ft: into the bog every square costs 10
+    await waitFor(() => expect(screen.getByText(/30 ft of movement left/)).toBeInTheDocument());
+    const me = await myToken();
+    me.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('group', { name: 'Move' })).toHaveTextContent('Move 10 ft to column 4, row 3');
+  });
+
+  it('the DM draws difficult terrain by clicking the map, and saves it', async () => {
+    role = 'dm';
+    vi.mocked(combatApi.getCombatDm).mockResolvedValue(dmView({}, { mapId: 'm1' }));
+    vi.mocked(featuresApi.listBattleFeatures).mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Draw difficult terrain' }));
+    const surface = screen.getByTestId('combat-surface');
+    surface.getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      width: 1280,
+      height: 768,
+      right: 1280,
+      bottom: 768,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    // at the default zoom a square is 64 pixels on screen and 70 on the map image
+    for (const [x, y] of [
+      [64, 64],
+      [192, 64],
+      [192, 192],
+    ]) {
+      fireEvent.pointerDown(surface, { button: 0, clientX: x, clientY: y, pointerType: 'mouse' });
+      fireEvent.pointerUp(surface, { button: 0, clientX: x, clientY: y, pointerType: 'mouse' });
+    }
+    const form = screen.getByRole('form', { name: 'The feature being drawn' });
+    expect(within(form).getByRole('status')).toHaveTextContent('3 of at least 3 points');
+    await user.click(within(form).getByRole('button', { name: 'Finish' }));
+    await waitFor(() =>
+      expect(featuresApi.createBattleFeature).toHaveBeenCalledWith({
+        mapId: 'm1',
+        kind: 'difficult_terrain',
+        cover: null,
+        label: '',
+        points: [
+          { x: 70, y: 70 },
+          { x: 210, y: 70 },
+          { x: 210, y: 210 },
+        ],
+      }),
+    );
   });
 });

@@ -2,7 +2,7 @@
 // rules as public.combat_commit (version check, idempotency keys, upserts, the log, undo marks).
 //   pnpm test:functions
 import assert from 'node:assert/strict';
-import { BRANNOC, BRANNOC_ITEMS } from '../_shared/rules-engine/index.ts';
+import { BRANNOC, BRANNOC_ITEMS, type BattleFeature } from '../_shared/rules-engine/index.ts';
 import type { CharacterRecord, ItemRow } from '../roll/handler.ts';
 import {
   handle,
@@ -57,6 +57,8 @@ interface Store {
   secrets: Record<string, MonsterBlock | null>;
   log: (LogEntry & { combatId: string; seq: number })[];
   actions: (ActionRecord & { combatId: string; result: unknown })[];
+  /** P5-8: the features on the combat's map. */
+  features: BattleFeature[];
 }
 
 function world(over: { d20?: number[]; dice?: number[]; role?: Record<string, 'player' | 'spectator'> } = {}) {
@@ -65,7 +67,7 @@ function world(over: { d20?: number[]; dice?: number[]; role?: Record<string, 'p
   const rolls: RollD20NoTarget[] = [];
   const commits: CommitArgs[] = [];
   let ids = 0;
-  const store: Store = { combats: {}, combatants: {}, secrets: {}, log: [], actions: [] };
+  const store: Store = { combats: {}, combatants: {}, secrets: {}, log: [], actions: [], features: [] };
   const characters: Record<string, CharacterRecord> = {
     [BRANNOC_ID]: {
       id: BRANNOC_ID,
@@ -114,6 +116,7 @@ function world(over: { d20?: number[]; dice?: number[]; role?: Record<string, 'p
         combat: structured(combat),
         combatants: list,
         statBlocks: Object.fromEntries(list.map(c => [c.id, store.secrets[c.id] ?? null])),
+        features: structured(store.features),
       });
     },
     findAction: (combatId, key) => {
@@ -1318,4 +1321,191 @@ Deno.test('a player’s move that gives the DM an Opportunity Attack to confirm 
     (prompt.payload.attackers as { combatantId: string }[]).map(a => a.combatantId),
     [raider.id],
   );
+});
+
+// P5-8: TERRAIN, OBSTACLES AND COVER -------------------------------------------------------------------------------
+// The grid is 70 pixels a square. Brannoc (0,0), Sera (0,1), the Raider (1,0), Raider 2 (6,6); Brannoc's turn.
+
+/** A rectangle of squares, in pixels. */
+const box = (x0: number, y0: number, x1: number, y1: number) => [
+  { x: x0 * 70, y: y0 * 70 },
+  { x: x1 * 70, y: y0 * 70 },
+  { x: x1 * 70, y: y1 * 70 },
+  { x: x0 * 70, y: y1 * 70 },
+];
+
+Deno.test('move: Difficult Terrain costs double, and the cost is the function’s, not the client’s (P5-8)', async () => {
+  const w = await running();
+  w.store.features = [{ kind: 'difficult_terrain', points: box(2, 0, 5, 6) }];
+  const res = await act(w, 'token-player', 'move', {
+    path: [
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+      { x: 3, y: 1 },
+    ],
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.result.feet, 25); // 5, then 10 and 10 in the bog
+  assert.equal(res.body.result.movementRemainingFt, 0);
+});
+
+Deno.test('move: through an enemy is refused; through an ally is fine, but not ending there (P5-8)', async () => {
+  const w = await running();
+  const through = await act(w, 'token-player', 'move', {
+    path: [
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+    ],
+  });
+  assert.equal(through.status, 409);
+  assert.equal(through.body.error, 'A creature is in the way');
+  const onSera = await act(w, 'token-player', 'move', { path: [{ x: 0, y: 1 }] });
+  assert.equal(onSera.status, 409);
+  assert.match(onSera.body.error, /cannot end your move/);
+  const past = await act(w, 'token-player', 'move', {
+    path: [
+      { x: 0, y: 1 },
+      { x: 0, y: 2 },
+    ],
+  });
+  assert.equal(past.status, 200, JSON.stringify(past.body));
+  assert.equal(past.body.result.feet, 10);
+});
+
+Deno.test('move: an obstacle blocks the way; a forced move by the DM is not priced (P5-8)', async () => {
+  const w = await running();
+  w.store.features = [
+    {
+      kind: 'obstacle',
+      points: [
+        { x: 140, y: 0 },
+        { x: 140, y: 700 },
+      ],
+      cover: 'total',
+    },
+  ];
+  const res = await act(w, 'token-player', 'move', {
+    path: [
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+    ],
+  });
+  assert.equal(res.status, 409);
+  assert.equal(res.body.error, 'An obstacle is in the way');
+  assert.equal(byName(w, 'Brannoc').x, 0);
+});
+
+Deno.test(
+  'attack: an obstacle between gives its cover to the preview and the roll; the DM can only add (P5-8)',
+  async () => {
+    const w = await running();
+    const raider = byName(w, 'Raider');
+    w.store.features = [
+      {
+        kind: 'obstacle',
+        points: [
+          { x: 70, y: 10 },
+          { x: 70, y: 60 },
+        ],
+        cover: 'half',
+      },
+    ];
+    const preview = (cover?: string) =>
+      call(w.deps, 'token-dm', {
+        action: 'preview_attack',
+        campaignId: CAMPAIGN,
+        combatId: COMBAT,
+        attackerId: byName(w, 'Brannoc').id,
+        targetId: raider.id,
+        weaponId: 'longsword',
+        cover,
+      });
+    const half = await preview();
+    assert.equal(half.status, 200, JSON.stringify(half.body));
+    assert.equal(half.body.cover, 'half');
+    assert.equal(half.body.chance, 0.7); // +7 against AC 12 + 2
+    assert.equal(half.body.targetAc, 14);
+    assert.equal((await preview('three_quarters')).body.cover, 'three_quarters');
+    // a lower word from the DM changes nothing
+    assert.equal((await preview('none')).body.cover, 'half');
+  },
+);
+
+Deno.test('attack: a creature in the way gives Half Cover (P5-8)', async () => {
+  const w = await running();
+  // Raider 2 stands two squares beyond the first: the first is in the way
+  w.store.combatants[byName(w, 'Raider 2').id].x = 2;
+  w.store.combatants[byName(w, 'Raider 2').id].y = 0;
+  const p = await call(w.deps, 'token-dm', {
+    action: 'preview_attack',
+    campaignId: CAMPAIGN,
+    combatId: COMBAT,
+    attackerId: byName(w, 'Brannoc').id,
+    targetId: byName(w, 'Raider 2').id,
+    weaponId: 'longsword',
+  });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  assert.equal(p.body.cover, 'half');
+});
+
+Deno.test('save_action: cover helps a Dexterity save; Total Cover keeps a target out of it (P5-8)', async () => {
+  const w = await running({ dice: [4, 4] });
+  const raider = byName(w, 'Raider');
+  w.store.secrets[raider.id] = SPITTER;
+  await act(w, 'token-dm', 'next_turn'); // the raider's turn
+  const brannoc = byName(w, 'Brannoc');
+  // half cover between the raider (1,0) and Brannoc (0,0)
+  w.store.features = [
+    {
+      kind: 'obstacle',
+      points: [
+        { x: 70, y: 10 },
+        { x: 70, y: 60 },
+      ],
+      cover: 'half',
+    },
+  ];
+  w.d20.push(9);
+  const res = await act(w, 'token-dm', 'save_action', {
+    attackerId: raider.id,
+    actionName: 'Acid Spit',
+    targetIds: [brannoc.id],
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const withCover = w.rolls.at(-1)!.p_bonus;
+
+  const w2 = await running({ dice: [4, 4] });
+  w2.store.secrets[byName(w2, 'Raider').id] = SPITTER;
+  await act(w2, 'token-dm', 'next_turn');
+  w2.store.features = [
+    {
+      kind: 'obstacle',
+      points: [
+        { x: 70, y: 10 },
+        { x: 70, y: 60 },
+      ],
+      cover: 'total',
+    },
+  ];
+  const hpBefore = byName(w2, 'Brannoc').hpCurrent;
+  const out = await act(w2, 'token-dm', 'save_action', {
+    attackerId: byName(w2, 'Raider').id,
+    actionName: 'Acid Spit',
+    targetIds: [byName(w2, 'Brannoc').id],
+  });
+  assert.equal(out.body.result.outcomes[0].cover, 'total');
+  assert.equal(out.body.result.outcomes[0].damage, 0);
+  assert.equal(byName(w2, 'Brannoc').hpCurrent, hpBefore);
+
+  // the same save without cover has a bonus 2 lower
+  const w3 = await running({ dice: [4, 4] });
+  w3.store.secrets[byName(w3, 'Raider').id] = SPITTER;
+  await act(w3, 'token-dm', 'next_turn');
+  w3.d20.push(9);
+  await act(w3, 'token-dm', 'save_action', {
+    attackerId: byName(w3, 'Raider').id,
+    actionName: 'Acid Spit',
+    targetIds: [byName(w3, 'Brannoc').id],
+  });
+  assert.equal(withCover - w3.rolls.at(-1)!.p_bonus, 2);
 });

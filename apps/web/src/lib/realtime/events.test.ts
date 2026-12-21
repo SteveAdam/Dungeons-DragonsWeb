@@ -45,10 +45,12 @@ const VALID: RealtimeEvent[] = [
   },
   { type: 'group_moved', payload: { groupId: ID, mapId: ID2, regionId: null, x: 5, y: null } },
   { type: 'combat_updated', payload: { combatId: ID, version: 7 } },
+  { type: 'features_updated', payload: { mapId: ID } },
 ];
 
 const INVALID: [string, unknown][] = [
   ['an unknown type', { type: 'nonsense', payload: {} }],
+  ['feature data riding along', { type: 'features_updated', payload: { mapId: ID, points: [] } }],
   ['combat data riding along', { type: 'combat_updated', payload: { combatId: ID, version: 2, hp: 12 } }],
   ['no payload', { type: 'toast' }],
   ['a missing field', { type: 'ping', payload: { mapId: ID, x: 1, y: 2, colour: 'gold' } }],
