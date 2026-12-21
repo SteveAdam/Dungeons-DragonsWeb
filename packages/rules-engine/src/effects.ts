@@ -22,6 +22,22 @@ export interface Effect {
   duration: EffectDuration;
   /** Ends when its caster's concentration ends. */
   concentration?: boolean;
+  /** P5-1: in combat, ends at the start or end of a named combatant's turn ("until the start of your next turn"). */
+  endsOn?: TurnBoundary;
+  /** P5-1: in combat, a saving throw repeated at the start or end of each of the named combatant's turns. */
+  ongoingSave?: OngoingSave;
+}
+
+/** A moment in combat: the start or the end of one combatant's turn. */
+export interface TurnBoundary {
+  at: 'start_of_turn' | 'end_of_turn';
+  combatantId: string;
+}
+
+/** "At the end of each of its turns, the target repeats the save, ending the effect on itself on a success." */
+export interface OngoingSave extends TurnBoundary {
+  ability: Ability;
+  dc: number;
 }
 
 /** In-game time in seconds. */

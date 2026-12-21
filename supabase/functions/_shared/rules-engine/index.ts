@@ -8,6 +8,7 @@ export function rulesEngineInfo(): { name: string; editions: readonly ['2014', '
 }
 
 export * from './calendar.ts';
+export * from './combat/index.ts';
 export * from './conditions.ts';
 export * from './core.ts';
 export * from './creation.ts';

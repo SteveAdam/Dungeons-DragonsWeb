@@ -7,6 +7,7 @@ export function rulesEngineInfo(): { name: string; editions: readonly ['2014', '
 }
 
 export * from './calendar';
+export * from './combat';
 export * from './conditions';
 export * from './core';
 export * from './creation';
