@@ -28,6 +28,8 @@ const LibraryPage = lazy(() => import('./pages/library/LibraryPage'));
 const DialoguePage = lazy(() => import('./pages/dialogue/DialoguePage'));
 const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
 const GraphPage = lazy(() => import('./pages/graph/GraphPage'));
+const EncounterBuilderPage = lazy(() => import('./pages/combat/EncounterBuilderPage'));
+const CombatPage = lazy(() => import('./pages/combat/CombatPage'));
 
 export function App() {
   return (
@@ -70,6 +72,26 @@ export function App() {
             <ProtectedRoute>
               <Suspense fallback={<LoadingRunes>Unlocking the library…</LoadingRunes>}>
                 <LibraryPage />
+              </Suspense>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/campaigns/:campaignId/combat/new"
+          element={
+            <ProtectedRoute>
+              <Suspense fallback={<LoadingRunes>Setting out the battlefield…</LoadingRunes>}>
+                <EncounterBuilderPage />
+              </Suspense>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/campaigns/:campaignId/combat/:combatId"
+          element={
+            <ProtectedRoute>
+              <Suspense fallback={<LoadingRunes>Drawing steel…</LoadingRunes>}>
+                <CombatPage />
               </Suspense>
             </ProtectedRoute>
           }

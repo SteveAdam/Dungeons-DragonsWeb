@@ -870,7 +870,8 @@ async function addCombatants(ctx: Ctx): Promise<Response> {
         conditions: cc.record.conditions.filter(isCondition),
         deathSaves: { status: cc.computed.hp.current > 0 ? 'up' : 'stable', successes: 0, failures: 0 },
         resources: keepExtras({}, { ...fresh, speedFt: cc.computed.speed.value }),
-        hidden: false,
+        // P5-5: the builder may hide a character too (one who has not been seen yet)
+        hidden: b.hidden === true,
         ownerId: cc.record.ownerId,
       });
       continue;

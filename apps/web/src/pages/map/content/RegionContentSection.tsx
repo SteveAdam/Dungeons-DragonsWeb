@@ -1,10 +1,12 @@
 import { DEFAULT_DAYLIGHT, SKILLS, spawnRuleSummary, type ContentKind } from '@dnd-manager/rules-engine';
-import { Copy, Dices, Pencil, Plus, Sun } from 'lucide-react';
+import { Copy, Dices, Pencil, Plus, Sun, Swords } from 'lucide-react';
 import { useId, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button, ICON_PROPS, iconClasses, Input, RibbonTabs, Tag } from '../../../components/ui';
 import { friendlyMessage } from '../../../data/errors';
 import { encounterLogLine, type EncounterRoll, type RegionContent } from '../../../data/regionContent';
 import type { Region } from '../../../data/regions';
+import type { EncounterPreload } from '../../combat/encounterDraft';
 import { useCampaign } from '../../../hooks/useCampaigns';
 import { useRegionContent, useRollEncounter, useSetDaylight } from '../../../hooks/useRegionContent';
 import mapStyles from '../MapView.module.css';
@@ -96,6 +98,18 @@ function EncounterRoller({ region, campaignId }: { region: Region; campaignId: s
   const [result, setResult] = useState<EncounterRoll | null>(null);
   const [copied, setCopied] = useState(false);
   const line = result ? encounterLogLine(region.name, result) : '';
+  const navigate = useNavigate();
+  // P5-5: the creatures of the roll go to the encounter builder; entries with no monster linked are named there
+  const linked = result?.results.filter(r => r.monsterRef) ?? [];
+  const build = () => {
+    const state: EncounterPreload = {
+      preload: linked.map(r => ({ monsterRef: r.monsterRef!, count: r.count })),
+      unlinked: (result?.results ?? []).filter(r => !r.monsterRef).map(r => `${r.name} × ${r.count}`),
+      mapId: region.mapId,
+      name: region.name,
+    };
+    navigate(`/campaigns/${campaignId}/combat/new`, { state });
+  };
   return (
     <div className={mapStyles.form}>
       <Button
@@ -140,6 +154,12 @@ function EncounterRoller({ region, campaignId }: { region: Region; campaignId: s
             <Copy {...ICON_PROPS} className={iconClasses.icon} />
             {copied ? 'Copied' : 'Copy log line'}
           </Button>
+          {linked.length > 0 && (
+            <Button variant="ghost" className={iconClasses.host} onClick={build}>
+              <Swords {...ICON_PROPS} className={iconClasses.icon} />
+              Build from random encounter
+            </Button>
+          )}
         </section>
       )}
       {roll.error && (

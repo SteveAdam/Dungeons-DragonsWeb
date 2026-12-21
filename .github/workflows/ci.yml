@@ -45,8 +45,15 @@ jobs:
       - run: pnpm db:test:mutations
 
   # P2-12, P3-9: the Phase 2 and Phase 3 scenarios end to end (a DM and two players each), against a fresh local stack
+  # P5-4: the specs together outgrew one 25-minute run (Phase 4 alone takes 7.6 minutes), so they run in three shards side
+  # by side, each against its own stack. Playwright splits the files in order: 1 is audio to groups, 2 is layouts to
+  # phase3, 3 is phase4 to settings.
   e2e:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     # the step limit below fires first, so a hang fails the step and the report is still uploaded
     timeout-minutes: 35
     steps:
@@ -81,20 +88,20 @@ jobs:
           done
           cat vite.log
           exit 1
-      - run: pnpm test:e2e
+      - run: pnpm -C e2e exec playwright test --shard=${{ matrix.shard }}/3
         timeout-minutes: 25
       # P4-13: the click-to-screen times of the Phase 4 test, kept on every run, passed or not
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: phase4-latency
+          name: phase4-latency-${{ matrix.shard }}
           path: e2e/latency/
           if-no-files-found: warn
           retention-days: 30
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-report
+          name: e2e-report-${{ matrix.shard }}
           path: |
             e2e/playwright-report
             e2e/test-results

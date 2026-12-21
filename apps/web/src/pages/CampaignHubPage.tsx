@@ -8,6 +8,7 @@ import {
   Scroll,
   ScrollText,
   Settings,
+  Swords,
   Tent,
   Users,
   Waypoints,
@@ -187,6 +188,14 @@ export function CampaignHubPage() {
                     Campaign settings
                   </IconLink>
                   <p className={styles.dmHint}>Members, the rules of your table, and the danger zone.</p>
+                </div>
+              )}
+              {dmMode && (
+                <div className={styles.dmSwitch}>
+                  <IconLink to={`/campaigns/${campaignId}/combat/new`} icon={Swords}>
+                    New encounter
+                  </IconLink>
+                  <p className={styles.dmHint}>Build a fight from the party and the library, and start it.</p>
                 </div>
               )}
             </Paper>

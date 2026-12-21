@@ -4,6 +4,7 @@ export * from './actions.ts';
 export * from './attack.ts';
 export * from './concentration.ts';
 export * from './cover.ts';
+export * from './danger.ts';
 export * from './death.ts';
 export * from './economy.ts';
 export * from './grid.ts';

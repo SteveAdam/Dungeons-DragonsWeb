@@ -407,6 +407,32 @@ Deno.test('add_combatants: characters from their sheets, monsters from the stat 
   );
 });
 
+Deno.test(
+  'add_combatants: the builder names the creatures and may hide anyone, characters included (P5-5)',
+  async () => {
+    const w = world();
+    const made = await call(w.deps, 'token-dm', {
+      action: 'create_combat',
+      campaignId: CAMPAIGN,
+      combatId: COMBAT,
+      name: 'Mourning Wood',
+      idempotencyKey: key(),
+    });
+    assert.equal(made.status, 200);
+    const added = await act(w, 'token-dm', 'add_combatants', {
+      combatants: [
+        { characterId: BRANNOC_ID, hidden: true },
+        { monsterRef: 'srd:raider', name: 'Raider 1' },
+        { monsterRef: 'srd:raider', name: 'Raider 2', hidden: true },
+      ],
+    });
+    assert.equal(added.status, 200, JSON.stringify(added.body));
+    assert.equal(byName(w, 'Brannoc').hidden, true);
+    assert.equal(byName(w, 'Raider 1').hidden, false);
+    assert.equal(byName(w, 'Raider 2').hidden, true);
+  },
+);
+
 Deno.test('stale version: 409 with the current version, and nothing is written', async () => {
   const w = world();
   await setUp(w);

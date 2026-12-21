@@ -2,6 +2,7 @@ import { DEFAULT_SPAWN_RULE } from '@dnd-manager/rules-engine';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as campaignsApi from '../../../data/campaigns';
 import * as entitiesApi from '../../../data/entities';
@@ -75,11 +76,24 @@ const shrine = entry({
   discoveryDc: 14,
 });
 
+/** Stands in for the encounter builder: shows the state it was sent. */
+function BuilderProbe() {
+  return <pre aria-label="Builder state">{JSON.stringify(useLocation().state)}</pre>;
+}
+
 function renderSection() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <RegionContentSection region={wood} campaignId="c1" />
+      <MemoryRouter initialEntries={['/campaigns/c1/maps/m1']}>
+        <Routes>
+          <Route
+            path="/campaigns/:campaignId/maps/:mapId"
+            element={<RegionContentSection region={wood} campaignId="c1" />}
+          />
+          <Route path="/campaigns/:campaignId/combat/new" element={<BuilderProbe />} />
+        </Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -254,6 +268,42 @@ describe('region content (P3-2)', () => {
       within(result).getByText('Random encounter in Mourning Wood, 23:00 (night): Thornwolf pack × 2'),
     ).toBeInTheDocument();
     expect(contentApi.rollRandomEncounter).toHaveBeenCalledWith('r-wood');
+  });
+
+  it('builds an encounter from the roll: its monsters, and the entries with none linked by name (P5-5)', async () => {
+    vi.mocked(contentApi.rollRandomEncounter).mockResolvedValue({
+      rollId: 'roll-1',
+      hour: 23,
+      isDay: false,
+      results: [
+        { contentId: 'e-wolves', name: 'Thornwolf pack', monsterRef: 'custom:thornwolf', count: 3 },
+        { contentId: 'e-wisp', name: 'Witch light', monsterRef: null, count: 1 },
+      ],
+    });
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole('button', { name: 'Roll random encounter' }));
+    await user.click(await screen.findByRole('button', { name: 'Build from random encounter' }));
+    expect(JSON.parse(screen.getByLabelText('Builder state').textContent ?? '')).toEqual({
+      preload: [{ monsterRef: 'custom:thornwolf', count: 3 }],
+      unlinked: ['Witch light × 1'],
+      mapId: 'm1',
+      name: 'Mourning Wood',
+    });
+  });
+
+  it('offers no encounter to build when nothing with a monster turned up', async () => {
+    vi.mocked(contentApi.rollRandomEncounter).mockResolvedValue({
+      rollId: 'roll-1',
+      hour: 12,
+      isDay: true,
+      results: [],
+    });
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole('button', { name: 'Roll random encounter' }));
+    await screen.findByText('Nothing turns up.');
+    expect(screen.queryByRole('button', { name: 'Build from random encounter' })).not.toBeInTheDocument();
   });
 
   it('saves the daylight hours', async () => {
