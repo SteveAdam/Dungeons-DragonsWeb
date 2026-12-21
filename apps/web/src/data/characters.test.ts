@@ -160,3 +160,12 @@ describe('the wizard and level-up fields survive reading (P2-9, P2-10)', () => {
     expect(c.sheet).toMatchObject({ ...extras, levelApplied: 2 });
   });
 });
+
+describe('the combat fields survive reading (P5-3, P5-4)', () => {
+  it('keeps the unlocked masteries and the death saves the combat function mirrors onto the sheet', async () => {
+    const extras = { masteries: ['sap', 'vex'], deathSaves: { status: 'dying', successes: 1, failures: 2 } };
+    from({ data: { ...row, sheet: { ...storedSheet, ...extras } }, error: null });
+    const c = await getCharacter('ch1');
+    expect(c.sheet).toMatchObject(extras);
+  });
+});

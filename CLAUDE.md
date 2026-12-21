@@ -7,7 +7,7 @@ Notes for Claude Code working in this repository.
 - `apps/web` — the React app (Vite, Vitest). Only `src/data`, `src/lib` and `src/auth` may import the Supabase client.
 - `packages/rules-engine`, `packages/srd-data` — game rules and SRD content (Vitest).
 - `supabase/migrations` — schema and row-level security; tested by `supabase/tests/database/rls.test.sql`.
-- `supabase/functions` — Deno edge functions (`roll`, `create-character`, `apply-level-up`).
+- `supabase/functions` — Deno edge functions (`roll`, `create-character`, `apply-level-up`, `combat`).
 - `e2e/tests` — Playwright specs.
 
 ## Code navigation & testing with Graphify

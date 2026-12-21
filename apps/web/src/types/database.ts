@@ -481,6 +481,306 @@ export type Database = {
           },
         ];
       };
+      combat_actions: {
+        Row: {
+          action: string;
+          actor_user_id: string | null;
+          before: Json | null;
+          combat_id: string;
+          created_at: string;
+          key: string;
+          result: NonNullable<Json>;
+          undo_of: string | null;
+          undone: boolean;
+        };
+        ComputedFields: never;
+        Insert: {
+          action: string;
+          actor_user_id?: string | null;
+          before?: Json | null;
+          combat_id: string;
+          created_at?: string;
+          key: string;
+          result?: NonNullable<Json>;
+          undo_of?: string | null;
+          undone?: boolean;
+        };
+        Update: {
+          action?: string;
+          actor_user_id?: string | null;
+          before?: Json | null;
+          combat_id?: string;
+          created_at?: string;
+          key?: string;
+          result?: NonNullable<Json>;
+          undo_of?: string | null;
+          undone?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'combat_actions_combat_id_fkey';
+            columns: ['combat_id'];
+            isOneToOne: false;
+            referencedRelation: 'combats';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      combat_log: {
+        Row: {
+          actor_user_id: string | null;
+          combat_id: string;
+          created_at: string;
+          id: string;
+          kind: string;
+          payload: NonNullable<Json>;
+          roll_id: string | null;
+          seq: number;
+          visibility: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor_user_id?: string | null;
+          combat_id: string;
+          created_at?: string;
+          id?: string;
+          kind: string;
+          payload?: NonNullable<Json>;
+          roll_id?: string | null;
+          seq: number;
+          visibility: string;
+        };
+        Update: {
+          actor_user_id?: string | null;
+          combat_id?: string;
+          created_at?: string;
+          id?: string;
+          kind?: string;
+          payload?: NonNullable<Json>;
+          roll_id?: string | null;
+          seq?: number;
+          visibility?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'combat_log_combat_id_fkey';
+            columns: ['combat_id'];
+            isOneToOne: false;
+            referencedRelation: 'combats';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'combat_log_roll_id_fkey';
+            columns: ['roll_id'];
+            isOneToOne: false;
+            referencedRelation: 'rolls';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      combatant_secrets: {
+        Row: {
+          combatant_id: string;
+          notes: string;
+          stat_block: Json | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          combatant_id: string;
+          notes?: string;
+          stat_block?: Json | null;
+        };
+        Update: {
+          combatant_id?: string;
+          notes?: string;
+          stat_block?: Json | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'combatant_secrets_combatant_id_fkey';
+            columns: ['combatant_id'];
+            isOneToOne: true;
+            referencedRelation: 'combatants';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      combatants: {
+        Row: {
+          ac: number;
+          character_id: string | null;
+          combat_id: string;
+          concentration: Json | null;
+          conditions: NonNullable<Json>;
+          death_saves: Json | null;
+          defeated: boolean;
+          dex_score: number;
+          hidden: boolean;
+          hp_current: number;
+          hp_max: number;
+          hp_temp: number;
+          id: string;
+          init_bonus: number;
+          initiative: number | null;
+          initiative_order: number | null;
+          kind: string;
+          monster_ref: string | null;
+          name: string;
+          removed: boolean;
+          resources: NonNullable<Json>;
+          side: string;
+          size: string;
+          speed: number;
+          x: number | null;
+          y: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          ac: number;
+          character_id?: string | null;
+          combat_id: string;
+          concentration?: Json | null;
+          conditions?: NonNullable<Json>;
+          death_saves?: Json | null;
+          defeated?: boolean;
+          dex_score?: number;
+          hidden?: boolean;
+          hp_current: number;
+          hp_max: number;
+          hp_temp?: number;
+          id?: string;
+          init_bonus?: number;
+          initiative?: number | null;
+          initiative_order?: number | null;
+          kind: string;
+          monster_ref?: string | null;
+          name: string;
+          removed?: boolean;
+          resources?: NonNullable<Json>;
+          side: string;
+          size?: string;
+          speed?: number;
+          x?: number | null;
+          y?: number | null;
+        };
+        Update: {
+          ac?: number;
+          character_id?: string | null;
+          combat_id?: string;
+          concentration?: Json | null;
+          conditions?: NonNullable<Json>;
+          death_saves?: Json | null;
+          defeated?: boolean;
+          dex_score?: number;
+          hidden?: boolean;
+          hp_current?: number;
+          hp_max?: number;
+          hp_temp?: number;
+          id?: string;
+          init_bonus?: number;
+          initiative?: number | null;
+          initiative_order?: number | null;
+          kind?: string;
+          monster_ref?: string | null;
+          name?: string;
+          removed?: boolean;
+          resources?: NonNullable<Json>;
+          side?: string;
+          size?: string;
+          speed?: number;
+          x?: number | null;
+          y?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'combatants_character_id_fkey';
+            columns: ['character_id'];
+            isOneToOne: false;
+            referencedRelation: 'characters';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'combatants_combat_id_fkey';
+            columns: ['combat_id'];
+            isOneToOne: false;
+            referencedRelation: 'combats';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      combats: {
+        Row: {
+          campaign_id: string;
+          created_at: string;
+          created_by: string | null;
+          ended_at: string | null;
+          grid: NonNullable<Json>;
+          id: string;
+          map_id: string | null;
+          marks: NonNullable<Json>;
+          name: string;
+          round: number;
+          settings: NonNullable<Json>;
+          started_at: string | null;
+          status: string;
+          turn_index: number;
+          turn_order: string[];
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          campaign_id: string;
+          created_at?: string;
+          created_by?: string | null;
+          ended_at?: string | null;
+          grid?: NonNullable<Json>;
+          id?: string;
+          map_id?: string | null;
+          marks?: NonNullable<Json>;
+          name: string;
+          round?: number;
+          settings?: NonNullable<Json>;
+          started_at?: string | null;
+          status?: string;
+          turn_index?: number;
+          turn_order?: string[];
+          version?: number;
+        };
+        Update: {
+          campaign_id?: string;
+          created_at?: string;
+          created_by?: string | null;
+          ended_at?: string | null;
+          grid?: NonNullable<Json>;
+          id?: string;
+          map_id?: string | null;
+          marks?: NonNullable<Json>;
+          name?: string;
+          round?: number;
+          settings?: NonNullable<Json>;
+          started_at?: string | null;
+          status?: string;
+          turn_index?: number;
+          turn_order?: string[];
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'combats_campaign_id_fkey';
+            columns: ['campaign_id'];
+            isOneToOne: false;
+            referencedRelation: 'campaigns';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'combats_map_id_fkey';
+            columns: ['map_id'];
+            isOneToOne: false;
+            referencedRelation: 'maps';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       content_discoveries: {
         Row: {
           content_id: string;
@@ -3382,6 +3682,28 @@ export type Database = {
           sp: number;
         }[];
       };
+      combat_campaign: { Args: { c: string }; Returns: string };
+      combat_commit: {
+        Args: {
+          p_action: string;
+          p_actor: string;
+          p_before?: Json;
+          p_campaign: string;
+          p_combat: string;
+          p_combat_patch?: Json;
+          p_combatants?: Json;
+          p_create?: Json;
+          p_delete?: string[];
+          p_expected_version: number;
+          p_key: string;
+          p_log?: Json;
+          p_result?: Json;
+          p_secrets?: Json;
+          p_undo_of?: string;
+        };
+        Returns: Json;
+      };
+      combatant_campaign: { Args: { c: string }; Returns: string };
       content_campaign: { Args: { c: string }; Returns: string };
       content_details_ok: { Args: { d: Json }; Returns: boolean };
       create_character_from_wizard: {
@@ -3566,6 +3888,8 @@ export type Database = {
         Returns: string;
       };
       free_entity_name: { Args: { base: string; c: string }; Returns: string };
+      get_combat_dm: { Args: { p_combat: string }; Returns: Json };
+      get_combat_view: { Args: { p_combat: string }; Returns: Json };
       get_here: { Args: { p_character: string }; Returns: Json };
       get_spotlight: {
         Args: { p_campaign: string };
@@ -3601,6 +3925,7 @@ export type Database = {
       group_positions_shared: { Args: { c: string }; Returns: boolean };
       handout_campaign: { Args: { h: string }; Returns: string };
       handout_shared_with_me: { Args: { h: string }; Returns: boolean };
+      health_band: { Args: { p_hp: number; p_max: number }; Returns: string };
       in_group: { Args: { g: string }; Returns: boolean };
       is_daytime: { Args: { day_end: number; day_start: number; hour: number }; Returns: boolean };
       is_dm: { Args: { c: string }; Returns: boolean };

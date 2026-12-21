@@ -14,6 +14,7 @@ import { effectiveStat, isActive, type Effect, type GameClock } from './effects'
 import { equippedGear, itemEffects, type InventoryItem } from './items';
 import { spellAttackBonus, spellSaveDc } from './spellcasting';
 import { checkRequirements, type AbilityScores, type Requirement, type RequirementResult } from './requirements';
+import type { WeaponMastery } from './equipment';
 
 export type SkillKey =
   | 'acrobatics'
@@ -132,6 +133,10 @@ export interface CharacterSheet {
   toolProficiency?: string;
   spells?: { cantrips: string[]; prepared: string[]; spellbook?: string[] };
   details?: CharacterDetails;
+  /** P5-3: the weapon masteries the character has unlocked (lower-case, e.g. 'sap'). None until a class gives them. */
+  masteries?: WeaponMastery[];
+  /** P5-4: the death saves of a running combat, mirrored onto the sheet by the combat function. */
+  deathSaves?: { status: 'up' | 'dying' | 'stable' | 'dead'; successes: number; failures: number } | null;
 }
 
 /** Weapon training: Simple, all Martial, or only Martial weapons with the Light or Finesse property (Monk, Rogue). */

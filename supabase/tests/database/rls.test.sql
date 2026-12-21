@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1191);
+select plan(1224);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2350,6 +2350,78 @@ select is((select details -> 'featureUsesBefore' from rest_events where characte
 select lives_ok($$ select simple_long_rest(tests.u('char:tor')); select simple_long_rest(tests.u('char:vex')); select simple_long_rest(tests.u('char:ada')) $$, 'T97: then a long rest');
 select is(tests.used('char:tor') || tests.used('char:vex') || tests.used('char:ada'), '{}'::jsonb, 'T97: a long rest gives back every use');
 select is((select simple_short_rest_party(tests.u('campaign'))), (select count(*)::int from party_members where party_id = official_party(tests.u('campaign'))), 'T97: the party short rest rests every member');
+reset role;
+
+-- T102: combat (P5-4). Players reach combats only through get_combat_view, which masks monsters, hidden combatants,
+-- stat blocks, notes and the DM's log; the log is append-only; combat_commit is the Edge Function's alone and checks
+-- the version and the idempotency key. Recognisable strings and numbers are planted to scan the JSON for.
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into characters (id, campaign_id, owner_id, name, sheet) values
+  (tests.u('char:pell'), tests.u('campaign'), tests.u('user:roller'), 'Pell', '{"className":"Rogue"}');
+insert into combats (id, campaign_id, name, status, round, turn_index, turn_order, created_by)
+values (tests.u('combat'), tests.u('campaign'), 'Ambush at the ford', 'active', 1, 0,
+        array[tests.u('cb:brannoc'), tests.u('cb:marauder'), tests.u('cb:sera'), tests.u('cb:lurker')], tests.u('user:dm'));
+insert into combatants (id, combat_id, kind, character_id, monster_ref, name, side, initiative, hp_current, hp_max, ac, conditions, hidden) values
+  (tests.u('cb:brannoc'), tests.u('combat'), 'character', tests.u('char:brannoc'), null, 'Brannoc', 'party', 18, 30, 44, 16, '[]', false),
+  (tests.u('cb:sera'), tests.u('combat'), 'character', tests.u('char:pell'), null, 'Pell', 'party', 9, 21, 33, 13, '[]', false),
+  (tests.u('cb:marauder'), tests.u('combat'), 'monster', null, 'srd:marauder', 'Marauder', 'enemy', 12, 4321, 8765, 29, '["prone"]', false),
+  (tests.u('cb:lurker'), tests.u('combat'), 'monster', null, 'srd:lurker', 'Lurking Horror', 'enemy', 3, 5432, 6543, 28, '[]', true);
+insert into combatant_secrets (combatant_id, stat_block, notes) values
+  (tests.u('cb:marauder'), '{"name": "Marauder", "trait": "STATBLOCK-CANARY-7781"}', 'NOTES-CANARY-5521');
+insert into combat_log (combat_id, seq, kind, payload, visibility) values
+  (tests.u('combat'), 1, 'turn', '{"text": "PUBLIC-LOG-OK"}', 'public'),
+  (tests.u('combat'), 2, 'attack_detail', '{"text": "DMLOG-CANARY-9931"}', 'dm');
+create function tests.combat_view() returns jsonb language sql as $$ select get_combat_view(tests.u('combat')) $$;
+create function tests.has_number(j jsonb, n numeric) returns boolean language sql immutable as $$
+  select jsonb_path_exists(j, 'strict $.** ? (@.type() == "number" && @ == $n)', jsonb_build_object('n', n))
+$$;
+grant execute on all functions in schema tests to authenticated, service_role;
+
+select tests.act_as('player');
+select is((select count(*)::int from combats), 0, 'T102: a player cannot read combats directly');
+select is((select count(*)::int from combatants), 0, 'T102: nor combatants');
+select is((select count(*)::int from combatant_secrets), 0, 'T102: nor their secrets');
+select is((select count(*)::int from combat_log), 0, 'T102: nor the combat log');
+select is((select count(*)::int from combat_actions), 0, 'T102: nor the actions');
+select throws_ok($$ insert into combat_log (combat_id, seq, kind, visibility) values (tests.u('combat'), 9, 'forged', 'public') $$, '42501', null, 'T102: a player cannot write to the log');
+select throws_ok($$ select get_combat_dm(tests.u('combat')) $$, '42501', null, 'T102: a player cannot open the DM view');
+select is(jsonb_array_length(tests.combat_view() -> 'combatants'), 3, 'T102: the view lists the three visible combatants');
+select ok(tests.combat_view()::text not like '%Lurking Horror%' and tests.combat_view()::text not like '%' || tests.u('cb:lurker') || '%', 'T102: no hidden combatant, by name or id');
+select ok(tests.combat_view()::text not like '%STATBLOCK-CANARY%', 'T102: no stat block text');
+select ok(tests.combat_view()::text not like '%NOTES-CANARY%', 'T102: no DM notes');
+select ok(tests.combat_view()::text not like '%DMLOG-CANARY%' and tests.combat_view()::text like '%PUBLIC-LOG-OK%', 'T102: public log entries only');
+select ok(not tests.has_number(tests.combat_view(), 4321) and not tests.has_number(tests.combat_view(), 8765), 'T102: no exact monster hit points');
+select ok(not tests.has_number(tests.combat_view(), 29), 'T102: no monster armour class');
+select is((select v ->> 'healthBand' from jsonb_array_elements(tests.combat_view() -> 'combatants') v where v ->> 'name' = 'Marauder'), 'bloodied', 'T102: a monster shows a health band');
+select is((select (v ->> 'ac')::int from jsonb_array_elements(tests.combat_view() -> 'combatants') v where v ->> 'name' = 'Brannoc'), 16, 'T102: the owner sees their character''s armour class');
+select ok((select v ? 'hp' and not v ? 'ac' from jsonb_array_elements(tests.combat_view() -> 'combatants') v where v ->> 'name' = 'Pell'), 'T102: a party member''s hit points, not their armour class');
+reset role;
+update combats set settings = settings || '{"showMonsterOdds": false}' where id = tests.u('combat');
+select tests.act_as('player');
+select ok(not tests.has_number(tests.combat_view(), 29) and (tests.combat_view() #>> '{combat,settings,showMonsterOdds}') = 'false', 'T102: with monster odds off, still no armour class');
+reset role;
+select tests.act_as('outsider');
+select throws_ok($$ select get_combat_view(tests.u('combat')) $$, '42501', null, 'T102: a stranger cannot open the view');
+reset role;
+select tests.act_as('dm');
+select is((select count(*)::int from combatants where combat_id = tests.u('combat')), 4, 'T102: the DM reads every combatant');
+select ok(get_combat_dm(tests.u('combat'))::text like '%STATBLOCK-CANARY%' and get_combat_dm(tests.u('combat'))::text like '%DMLOG-CANARY%', 'T102: the DM view has the stat blocks and the whole log');
+select throws_ok($$ update combat_log set payload = '{}' where combat_id = tests.u('combat') $$, '42501', null, 'T102: the log cannot be changed');
+select throws_ok($$ delete from combat_log where combat_id = tests.u('combat') $$, '42501', null, 'T102: or deleted');
+select throws_ok($$ select combat_commit(tests.u('combat'), tests.u('campaign'), tests.u('user:dm'), 'dm-direct-1', 'x', 1) $$, '42501', null, 'T102: not even the DM calls combat_commit');
+reset role;
+select throws_ok($$ update combat_log set payload = '{}' where combat_id = tests.u('combat') $$, 'P0001', 'The combat log is append-only: entries cannot be changed or deleted', 'T102: the log is append-only for the table owner too');
+select throws_ok($$ delete from combat_log where combat_id = tests.u('combat') $$, 'P0001', 'The combat log is append-only: entries cannot be changed or deleted', 'T102: and cannot be deleted while its combat exists');
+select tests.act_as_service();
+select is(combat_commit(tests.u('combat'), tests.u('campaign'), tests.u('user:dm'), 'stale-key-01', 'apply_damage', 7) ->> 'status', 'conflict', 'T102: a stale version is refused');
+select is(combat_commit(tests.u('combat'), tests.u('campaign'), tests.u('user:dm'), 'damage-key-01', 'apply_damage', 1, null, '{}',
+  (select jsonb_agg(to_jsonb(cb) || '{"hp_current": 12, "conditions": ["prone", "poisoned"]}') from combatants cb where cb.id = tests.u('cb:brannoc')),
+  '{}', '[]', '[{"kind": "apply_damage", "payload": {"hp": 12}, "visibility": "public"}]', '{"hp": 12}') ->> 'version', '2', 'T102: a commit with the right version goes through and counts up');
+select is(combat_commit(tests.u('combat'), tests.u('campaign'), tests.u('user:dm'), 'damage-key-01', 'apply_damage', 1) -> 'result', '{"hp": 12}'::jsonb, 'T102: the same key returns the stored result');
+select is((select version from combats where id = tests.u('combat')), 2, 'T102: and writes nothing again');
+select is((select max(seq) from combat_log where combat_id = tests.u('combat')), 3, 'T102: the log entry is appended after the last');
+select is((select (sheet #>> '{hp,current}')::int from characters where id = tests.u('char:brannoc')), 12, 'T102: the character''s hit points follow while the combat runs');
+select is((select conditions from characters where id = tests.u('char:brannoc')), array['prone', 'poisoned'], 'T102: and its conditions');
 reset role;
 
 -- T98: spectators (P4-10): they read what players read and write nowhere. The player of the fixture, who owns

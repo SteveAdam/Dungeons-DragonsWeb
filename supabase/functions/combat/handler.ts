@@ -1,0 +1,1887 @@
+// P5-4: the combat Edge Function's logic. One function, one action per request. The server works out every number
+// with the shared rules engine: the client sends only what it intends (who attacks whom with what, where to move),
+// never a bonus, a DC, a roll mode or damage. Every change goes through combat_commit, which checks the version
+// (409 when it is stale), stores the idempotency key, writes the log and broadcasts { combatId, version }.
+//
+// Actions (POST, JSON body; every mutating action needs idempotencyKey, and all but create_combat need version):
+//   create_combat       DM   { campaignId, combatId, name, mapId?, grid?, settings? }
+//   add_combatants      DM   { combatants: [{ characterId } | { monsterRef, name?, side?, hidden? }] with x?, y? }
+//   remove_combatant    DM   { combatantId }
+//   roll_initiative     DM for anyone, a player for their own characters   { combatantIds?, surprised? }
+//   start               DM
+//   next_turn           the current combatant's player, or the DM (ends the turn: end_turn_effects runs here)
+//   move                the current combatant's player, or the DM   { combatantId?, path: [{x, y}], forced? (DM) }
+//   take_action         the current combatant's player, or the DM   { choice, help?, ready?, label? }
+//   preview_attack      read-only   { attackerId, targetId, weaponId }
+//   attack              { attackerId?, targetId, weaponId, reaction?, cover? (DM) }
+//   apply_damage, heal, set_temp_hp, apply_condition, remove_condition, set_hidden, reorder_initiative,
+//   undo_last, end_combat   DM
+//   death_save          for the current combatant, when dying
+//   concentration_save  when a concentration save is due
+//
+// Everything that touches the database, the token or randomness is in CombatDeps, so the tests run without a server.
+import {
+  applyDamage,
+  attackPreview,
+  attackSetup,
+  CONDITIONS,
+  cannotAct,
+  computeSheet,
+  conditionEffects,
+  concentrationAfterConditions,
+  concentrationAfterSave,
+  damageDice,
+  distanceBetween,
+  endTurnResources,
+  gainTempHp,
+  heal,
+  healthBand,
+  initiativeMode,
+  isDodging,
+  nextTurn,
+  outOfTurnResources,
+  parseDice,
+  provokesOpportunityAttacks,
+  resolveAttack,
+  resolveDeathSave,
+  resolveRollMode,
+  sortInitiative,
+  spendAttack,
+  spendMovement,
+  startCombat,
+  startTurnResources,
+  takeAction,
+  takeReaction,
+  unarmedStrike,
+  withoutRequirements,
+  abilityModifier,
+  type Ability,
+  type AttackInput,
+  type AttackProfile,
+  type CharacterState,
+  type Combatant,
+  type CombatState,
+  type ComputedSheet,
+  type Condition,
+  type CoverLevel,
+  type CreatureSize,
+  type DamagePart,
+  type DamageType,
+  type DeathState,
+  type DiagonalRule,
+  type Health,
+  type HealthEvent,
+  type MasteryOutcome,
+  type RollMode,
+  type Side,
+  type TurnResources,
+  type WeaponMastery,
+} from '../_shared/rules-engine/index.ts';
+import {
+  CORS_HEADERS,
+  effectOf,
+  itemOf,
+  sheetOf,
+  type CharacterRecord,
+  type EffectRow,
+  type ItemRow,
+  type MemberRole,
+  type RollD20Args,
+} from '../roll/handler.ts';
+
+// RECORDS ---------------------------------------------------------------------------------------------------------
+
+export interface CombatSettings {
+  showMonsterOdds: boolean;
+  groupedInitiative: boolean;
+  diagonalRule: DiagonalRule;
+}
+
+/** A Weapon Mastery mark that lasts past the attack (P5-3 MasteryUntil). */
+export interface Mark {
+  id: string;
+  kind: 'sap' | 'slow' | 'vex';
+  /** Who made the attack. */
+  sourceId: string;
+  /** Who it is on. */
+  targetId: string;
+  at: 'start_of_turn' | 'end_of_turn';
+  /** Whose turn boundary ends it (the attacker's). */
+  combatantId: string;
+  turnsFromNow: 0 | 1;
+}
+
+export interface CombatRecord {
+  id: string;
+  campaignId: string;
+  mapId: string | null;
+  name: string;
+  status: 'setup' | 'active' | 'ended';
+  round: number;
+  turnIndex: number;
+  turnOrder: string[];
+  marks: Mark[];
+  version: number;
+  grid: { squareFt: number; pxPerSquare: number };
+  settings: CombatSettings;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+/** The turn's resources (P5-1), plus what this function tracks between requests. */
+export type Resources = Partial<TurnResources> & {
+  /** Hidden with the Hide action: the Stealth total that finds it. Attacking ends it. */
+  hiding?: { total: number } | null;
+  /** The Death Saving Throw of this turn is made. */
+  deathSaveDone?: boolean;
+};
+
+export interface CombatantRecord {
+  id: string;
+  kind: 'character' | 'monster' | 'npc';
+  characterId: string | null;
+  monsterRef: string | null;
+  name: string;
+  side: Side;
+  size: CreatureSize;
+  initiative: number | null;
+  initiativeOrder: number | null;
+  initBonus: number;
+  dexScore: number;
+  x: number | null;
+  y: number | null;
+  hpCurrent: number;
+  hpMax: number;
+  hpTemp: number;
+  ac: number;
+  speed: number;
+  conditions: Condition[];
+  /** The spell held, and the DC of a Concentration save that is due. */
+  concentration: { spellId: string | null; pendingDc?: number | null } | null;
+  deathSaves: DeathState | null;
+  resources: Resources;
+  hidden: boolean;
+  defeated: boolean;
+  removed: boolean;
+  /** The character's owner (from characters), for permissions. Null for monsters. */
+  ownerId: string | null;
+}
+
+/** The parts of a stat block the function reads (SRD monsters and the DM's own, P3-6). */
+export interface MonsterBlock {
+  name: string;
+  size: string[];
+  armourClass: number;
+  hitPoints: number;
+  initiative?: { bonus: number };
+  speeds?: { walk?: number };
+  abilityScores: Record<Ability, number>;
+  saves?: Partial<Record<Ability, number>>;
+  skills?: { name: string; bonus: number }[];
+  damageResistances?: string[];
+  damageVulnerabilities?: string[];
+  damageImmunities?: string[];
+  actions?: { name: string; description: string }[];
+  attacks?: {
+    name: string;
+    attackBonus?: number;
+    reachOrRange?: string;
+    damage: { dice: string; type: string }[];
+  }[];
+}
+
+export interface LoadedCombat {
+  combat: CombatRecord;
+  combatants: CombatantRecord[];
+  /** Stat blocks by combatant id (monsters and NPCs). */
+  statBlocks: Record<string, MonsterBlock | null>;
+}
+
+export interface ActionRecord {
+  key: string;
+  action: string;
+  before: Snapshot | null;
+  undoOf: string | null;
+  undone: boolean;
+}
+
+/** What undo_last puts back. */
+export interface Snapshot {
+  combat: CombatPatch;
+  combatants: CombatantRecord[];
+  /** Combatants the action added, removed again by the undo. */
+  added: string[];
+}
+
+export interface CombatPatch {
+  name?: string;
+  status?: CombatRecord['status'];
+  round?: number;
+  turn_index?: number;
+  turn_order?: string[];
+  marks?: Mark[];
+  settings?: CombatSettings;
+  started_at?: string | null;
+  ended_at?: string | null;
+}
+
+export interface LogEntry {
+  kind: string;
+  payload: Record<string, unknown>;
+  visibility: 'public' | 'dm';
+  roll_id?: string | null;
+}
+
+export interface CommitArgs {
+  combatId: string;
+  campaignId: string;
+  actor: string;
+  key: string;
+  action: string;
+  expectedVersion: number;
+  create: { name: string; map_id: string | null; grid: CombatRecord['grid']; settings: CombatSettings } | null;
+  patch: CombatPatch;
+  combatants: CombatantRecord[];
+  remove: string[];
+  secrets: { combatant_id: string; stat_block: MonsterBlock | null; notes: string }[];
+  log: LogEntry[];
+  result: unknown;
+  before: Snapshot | null;
+  undoOf: string | null;
+}
+
+export type CommitOutcome =
+  | { status: 'ok'; version: number; result: unknown }
+  | { status: 'duplicate'; version: number | null; result: unknown }
+  | { status: 'conflict'; version?: number }
+  | { status: 'missing' };
+
+export interface RollRow {
+  /** The rolls row, or null for a roll the database did not log (see roll). */
+  id: string | null;
+  dice: number[];
+  kept: number;
+  total: number;
+}
+
+export interface CombatDeps {
+  userFromToken(token: string): Promise<string | null>;
+  roleIn(campaignId: string, userId: string): Promise<MemberRole | null>;
+  loadCombat(combatId: string): Promise<LoadedCombat | null>;
+  /** The stored result of an idempotency key, or null when the key is new. */
+  findAction(combatId: string, key: string): Promise<{ result: unknown } | null>;
+  /** The most recent action of the combat. */
+  lastAction(combatId: string): Promise<ActionRecord | null>;
+  commit(args: CommitArgs): Promise<CommitOutcome>;
+  loadCharacter(characterId: string): Promise<CharacterRecord | null>;
+  loadEffects(characterId: string): Promise<EffectRow[]>;
+  loadItems(characterId: string): Promise<ItemRow[]>;
+  gameSeconds(campaignId: string): Promise<number>;
+  itemRequirements(campaignId: string): Promise<boolean>;
+  /** 'srd:<id>' or 'custom:<uuid>' (the DM's own, in this campaign). */
+  loadMonster(ref: string, campaignId: string): Promise<MonsterBlock | null>;
+  /** public.roll_d20 with the service role: the d20s are rolled and logged by the database. */
+  rollD20(args: RollD20NoTarget): Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
+  /** A fair whole number from 1 to sides, for damage dice. */
+  randomInt(sides: number): number;
+  /** A new id for a combatant or a mark. */
+  newId(): string;
+  now(): string;
+}
+
+/** roll_d20 takes a null target: no success verdict is stored, so a monster's armour class never reaches the feed. */
+export type RollD20NoTarget = Omit<RollD20Args, 'p_target' | 'p_kind' | 'p_character'> & {
+  p_character: string | null;
+  p_target: number | null;
+  p_kind: 'check' | 'save' | 'attack' | 'initiative' | 'death_save';
+};
+
+// HTTP ------------------------------------------------------------------------------------------------------------
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly extra: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } });
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ROLL_ERRORS: Record<string, number> = { PT429: 429, '42501': 403, '22023': 422 };
+
+const MUTATING = [
+  'create_combat',
+  'add_combatants',
+  'remove_combatant',
+  'roll_initiative',
+  'start',
+  'next_turn',
+  'move',
+  'take_action',
+  'attack',
+  'apply_damage',
+  'heal',
+  'set_temp_hp',
+  'apply_condition',
+  'remove_condition',
+  'death_save',
+  'concentration_save',
+  'set_hidden',
+  'reorder_initiative',
+  'undo_last',
+  'end_combat',
+] as const;
+export type MutatingAction = (typeof MUTATING)[number];
+export type CombatAction = MutatingAction | 'preview_attack';
+
+const DM_ONLY: readonly CombatAction[] = [
+  'create_combat',
+  'add_combatants',
+  'remove_combatant',
+  'start',
+  'apply_damage',
+  'heal',
+  'set_temp_hp',
+  'apply_condition',
+  'remove_condition',
+  'set_hidden',
+  'reorder_initiative',
+  'undo_last',
+  'end_combat',
+];
+
+type Body = Record<string, unknown>;
+
+const id = (b: Body, name: string, required = true): string | null => {
+  const v = b[name];
+  if (v === undefined || v === null) {
+    if (required) throw new HttpError(400, `${name} is missing`);
+    return null;
+  }
+  if (typeof v !== 'string' || !UUID.test(v)) throw new HttpError(400, `${name} must be an id`);
+  return v;
+};
+const int = (b: Body, name: string, min: number, max: number): number => {
+  const v = b[name];
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) {
+    throw new HttpError(400, `${name} must be a whole number from ${min} to ${max}`);
+  }
+  return v;
+};
+const text = (b: Body, name: string, max: number, required = true): string | null => {
+  const v = b[name];
+  if (v === undefined || v === null) {
+    if (required) throw new HttpError(400, `${name} is missing`);
+    return null;
+  }
+  if (typeof v !== 'string' || !v.trim() || v.length > max)
+    throw new HttpError(400, `${name} must be 1 to ${max} characters`);
+  return v.trim();
+};
+const ids = (b: Body, name: string): string[] | null => {
+  const v = b[name];
+  if (v === undefined || v === null) return null;
+  if (!Array.isArray(v) || v.length > 100 || !v.every(x => typeof x === 'string' && UUID.test(x))) {
+    throw new HttpError(400, `${name} must be a list of ids`);
+  }
+  return v as string[];
+};
+const isCondition = (v: unknown): v is Condition =>
+  typeof v === 'string' && (CONDITIONS as readonly string[]).includes(v);
+
+// ENGINE GLUE -------------------------------------------------------------------------------------------------------
+
+const SIZES: readonly CreatureSize[] = ['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'];
+const lowerSize = (s: string | undefined): CreatureSize => {
+  const v = (s ?? 'medium').toLowerCase() as CreatureSize;
+  return SIZES.includes(v) ? v : 'medium';
+};
+
+const deathOf = (c: CombatantRecord): DeathState => c.deathSaves ?? { status: 'up', successes: 0, failures: 0 };
+const isDying = (c: CombatantRecord) => deathOf(c).status === 'dying';
+
+/** Reach in feet from a stat block's attacks ("reach 10 ft."); 5 by default. */
+export function reachOf(block: MonsterBlock | null | undefined): number {
+  let best = 5;
+  for (const a of block?.attacks ?? []) {
+    const m = /reach (\d+)/i.exec(a.reachOrRange ?? '');
+    if (m) best = Math.max(best, Number(m[1]));
+  }
+  return best;
+}
+
+/** A combatant as the P5-1 engine sees it. */
+export function toEngine(c: CombatantRecord, block?: MonsterBlock | null): Combatant {
+  return {
+    id: c.id,
+    name: c.name,
+    side: c.side,
+    kind: c.kind,
+    initiative: c.initiative ?? -100,
+    dexScore: c.dexScore,
+    speed: c.speed,
+    size: c.size,
+    defeated: c.defeated,
+    removed: c.removed,
+    dying: isDying(c),
+    conditions: c.conditions,
+    reachFt: c.kind === 'character' ? 5 : reachOf(block),
+    ...(c.x !== null && c.y !== null ? { position: { x: c.x, y: c.y } } : {}),
+  };
+}
+
+const fullResources = (r: Resources): TurnResources => ({
+  actions: r.actions ?? 0,
+  bonusActions: r.bonusActions ?? 0,
+  reactions: r.reactions ?? 1,
+  movementRemainingFt: r.movementRemainingFt ?? 0,
+  attacksRemaining: r.attacksRemaining ?? 0,
+  objectInteractionUsed: r.objectInteractionUsed ?? false,
+  attacksPerAction: r.attacksPerAction ?? 1,
+  speedFt: r.speedFt ?? 0,
+  flags: r.flags ?? { dashes: 0, disengaged: false, dodging: false, helping: null, readied: null },
+});
+const keepExtras = (from: Resources, next: TurnResources): Resources => ({
+  ...next,
+  hiding: from.hiding ?? null,
+  deathSaveDone: from.deathSaveDone ?? false,
+});
+
+/** "1d8+4" or "2d6 + 1d4 - 1" into its dice and its flat part. */
+export function splitDamage(expr: string): { dice: string; modifier: number } {
+  const dice: string[] = [];
+  let modifier = 0;
+  const re = /([+-]?)\s*(\d+)\s*(?:d\s*(\d+))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(expr.replace(/−/g, '-')))) {
+    const sign = m[1] === '-' ? -1 : 1;
+    if (m[3]) dice.push(`${sign < 0 ? '-' : dice.length ? '+' : ''}${m[2]}d${m[3]}`);
+    else modifier += sign * Number(m[2]);
+  }
+  return { dice: dice.join('') || '0', modifier };
+}
+
+/** Rolls "2d8+1d6" (no flat part) with the given random source. "0" rolls 0; a bare "1" is a flat 1. */
+export function rollDice(expr: string, randomInt: (sides: number) => number): number {
+  let total = 0;
+  const re = /([+-]?)(\d+)(?:d(\d+))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(expr.replace(/\s+/g, '')))) {
+    const sign = m[1] === '-' ? -1 : 1;
+    if (!m[3]) {
+      total += sign * Number(m[2]);
+      continue;
+    }
+    const count = Math.min(Number(m[2]), 100);
+    for (let i = 0; i < count; i++) total += sign * randomInt(Number(m[3]));
+  }
+  return total;
+}
+
+const DAMAGE: readonly string[] = [
+  'acid',
+  'bludgeoning',
+  'cold',
+  'fire',
+  'force',
+  'lightning',
+  'necrotic',
+  'piercing',
+  'poison',
+  'psychic',
+  'radiant',
+  'slashing',
+  'thunder',
+];
+const damageType = (t: string): DamageType =>
+  DAMAGE.includes(t.toLowerCase()) ? (t.toLowerCase() as DamageType) : 'force';
+/** "Bludgeoning, Piercing, and Slashing from Nonmagical Attacks" keeps only plain types it can name. */
+const defences = (list: string[] | undefined): DamageType[] =>
+  (list ?? [])
+    .flatMap(s => s.toLowerCase().split(/[,;]|\band\b/))
+    .map(s => s.trim())
+    .filter(s => DAMAGE.includes(s)) as DamageType[];
+
+/**
+ * A stat block's attack as an attack profile. Damage the text adds only on a condition ("plus 2 (1d4) Slashing
+ * damage if the attack roll had Advantage") is left out: the DM applies it with apply_damage.
+ */
+export function monsterAttack(block: MonsterBlock, name: string, distanceFt: number): AttackProfile | null {
+  const a = (block.attacks ?? []).find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (!a || a.attackBonus === undefined) return null;
+  const reach = /reach (\d+)/i.exec(a.reachOrRange ?? '');
+  const range = /range (\d+)(?:\/(\d+))?/i.exec(a.reachOrRange ?? '');
+  const ranged = !!range && (!reach || distanceFt > Number(reach[1]));
+  const description = (block.actions ?? []).find(x => x.name.toLowerCase() === name.toLowerCase())?.description ?? '';
+  const parts = a.damage.filter((d, i) => {
+    if (i === 0) return true;
+    const at = description.indexOf(`(${d.dice})`);
+    return at < 0 || !/^\s*\w+\s+damage\s+if\b/i.test(description.slice(at + d.dice.length + 2));
+  });
+  const scores = block.abilityScores;
+  return {
+    name: a.name,
+    kind: ranged ? 'ranged' : 'melee',
+    attackBonus: a.attackBonus,
+    abilityModifier: Math.max(abilityModifier(scores.str), abilityModifier(scores.dex)),
+    damage: parts.map(d => {
+      const p = parseDice(d.dice);
+      return {
+        dice: p && p.count > 0 ? `${p.count}d${p.sides}` : String(p?.bonus ?? 0),
+        type: damageType(d.type),
+        modifier: p && p.count > 0 ? p.bonus : 0,
+      };
+    }),
+    reachFt: reach ? Number(reach[1]) : 5,
+    range: range ? { normal: Number(range[1]), long: Number(range[2] ?? range[1]) } : null,
+    mastery: null,
+  };
+}
+
+/** What the server knows about a character in this combat. */
+interface CharacterContext {
+  record: CharacterRecord;
+  computed: ComputedSheet;
+  items: ReturnType<typeof itemOf>[];
+  masteries: WeaponMastery[];
+}
+
+async function characterContext(c: CombatantRecord, deps: CombatDeps, campaignId: string): Promise<CharacterContext> {
+  const record = c.characterId ? await deps.loadCharacter(c.characterId) : null;
+  if (!record || record.campaignId !== campaignId)
+    throw new HttpError(404, `${c.name}'s character is not in this campaign`);
+  const [effectRows, itemRows, gameSeconds, requirements] = await Promise.all([
+    deps.loadEffects(record.id),
+    deps.loadItems(record.id),
+    deps.gameSeconds(campaignId),
+    deps.itemRequirements(campaignId),
+  ]);
+  const gear0 = { sheet: sheetOf(record), items: itemRows.map(itemOf) };
+  const gear = requirements ? gear0 : withoutRequirements(gear0);
+  const state: CharacterState = { conditions: c.conditions, exhaustion: record.exhaustion };
+  const computed = computeSheet(gear.sheet, effectRows.map(effectOf), { seconds: gameSeconds }, state, gear.items);
+  const masteries = (Array.isArray(gear.sheet.masteries) ? gear.sheet.masteries : []).map((m: string) =>
+    String(m).toLowerCase(),
+  ) as WeaponMastery[];
+  return { record, computed, items: gear.items, masteries };
+}
+
+/** A character's weapon (or Unarmed Strike) as an attack profile, from the computed sheet and the item. */
+export function characterAttack(ctx: CharacterContext, weaponId: string, distanceFt: number): AttackProfile {
+  const str = ctx.computed.abilities.str.modifier;
+  if (weaponId === 'unarmed') return unarmedStrike(str, ctx.computed.proficiencyBonus);
+  const atk = ctx.computed.attacks.find(a => a.id === weaponId);
+  if (!atk) throw new HttpError(404, 'That weapon is not equipped');
+  if (!atk.usable) throw new HttpError(409, `Cannot use ${atk.name}: ${atk.lockReasons.join('; ')}`);
+  const weapon = ctx.items.find(i => i.id === weaponId)?.definition.weapon;
+  const { dice, modifier } = splitDamage(atk.damage);
+  const reachFt = weapon?.properties.includes('reach') ? 10 : 5;
+  const thrownAway = !!weapon?.properties.includes('thrown') && weapon.kind === 'melee' && distanceFt > reachFt;
+  const ranged = weapon?.kind === 'ranged' || thrownAway;
+  return {
+    name: atk.name,
+    kind: ranged ? 'ranged' : 'melee',
+    attackBonus: atk.bonus,
+    abilityModifier: ctx.computed.abilities[atk.ability].modifier,
+    damage: [{ dice, type: damageType(atk.damageType), modifier }],
+    reachFt,
+    range: weapon?.range ?? null,
+    mastery: (atk.mastery?.toLowerCase() as WeaponMastery | undefined) ?? null,
+  };
+}
+
+/** The bonus to a saving throw, from the sheet or the stat block. */
+function saveBonus(ability: Ability, ctx: CharacterContext | null, block: MonsterBlock | null) {
+  if (ctx) return ctx.computed.saves.find(s => s.ability === ability)?.bonus ?? 0;
+  const listed = block?.saves?.[ability];
+  return typeof listed === 'number' ? listed : abilityModifier(block?.abilityScores?.[ability] ?? 10);
+}
+
+// THE REQUEST -------------------------------------------------------------------------------------------------------
+
+interface Ctx {
+  deps: CombatDeps;
+  userId: string;
+  role: MemberRole;
+  isDm: boolean;
+  body: Body;
+  action: CombatAction;
+  key: string;
+  loaded: LoadedCombat;
+}
+
+/** Whether the caller acts for this combatant: the DM always, a player for their own character. */
+const controls = (ctx: Ctx, c: CombatantRecord) => ctx.isDm || (c.kind === 'character' && c.ownerId === ctx.userId);
+
+const currentId = (combat: CombatRecord) =>
+  combat.status === 'active' ? (combat.turnOrder[combat.turnIndex] ?? null) : null;
+
+function combatantOf(ctx: Ctx, combatantId: string): CombatantRecord {
+  const c = ctx.loaded.combatants.find(x => x.id === combatantId);
+  // a hidden combatant does not exist for a player
+  if (!c || (!ctx.isDm && c.hidden)) throw new HttpError(404, 'No such combatant in this combat');
+  return c;
+}
+
+function requireActive(ctx: Ctx) {
+  if (ctx.loaded.combat.status !== 'active') throw new HttpError(409, 'The combat is not running');
+}
+
+/** The current combatant, which the caller must control. */
+function currentControlled(ctx: Ctx, combatantId: string | null): CombatantRecord {
+  requireActive(ctx);
+  const cur = currentId(ctx.loaded.combat);
+  const who = combatantOf(ctx, combatantId ?? cur ?? '');
+  if (!controls(ctx, who)) throw new HttpError(403, `You do not control ${who.name}`);
+  if (who.id !== cur) throw new HttpError(409, `It is not ${who.name}'s turn`);
+  return who;
+}
+
+const snapshotOf = (combat: CombatRecord): CombatPatch => ({
+  name: combat.name,
+  status: combat.status,
+  round: combat.round,
+  turn_index: combat.turnIndex,
+  turn_order: combat.turnOrder,
+  marks: combat.marks,
+  settings: combat.settings,
+  started_at: combat.startedAt,
+  ended_at: combat.endedAt,
+});
+
+/** A change to write: the rows that change, the log, and what the caller gets back. */
+interface Change {
+  patch?: CombatPatch;
+  combatants?: CombatantRecord[];
+  remove?: string[];
+  secrets?: CommitArgs['secrets'];
+  log: LogEntry[];
+  result: Record<string, unknown>;
+  /** Set false for actions that cannot be undone. Default true. */
+  undoable?: boolean;
+  undoOf?: string | null;
+}
+
+async function commit(ctx: Ctx, change: Change): Promise<Response> {
+  const { combat, combatants } = ctx.loaded;
+  const changed = change.combatants ?? [];
+  const before: Snapshot | null =
+    change.undoable === false
+      ? null
+      : {
+          combat: snapshotOf(combat),
+          combatants: combatants.filter(c => changed.some(x => x.id === c.id) || (change.remove ?? []).includes(c.id)),
+          added: changed.filter(x => !combatants.some(c => c.id === x.id)).map(x => x.id),
+        };
+  const outcome = await ctx.deps.commit({
+    combatId: combat.id,
+    campaignId: combat.campaignId,
+    actor: ctx.userId,
+    key: ctx.key,
+    action: ctx.action,
+    expectedVersion: combat.version,
+    create: null,
+    patch: change.patch ?? {},
+    combatants: changed,
+    remove: change.remove ?? [],
+    secrets: change.secrets ?? [],
+    log: change.log,
+    result: change.result,
+    before,
+    undoOf: change.undoOf ?? null,
+  });
+  return answer(outcome);
+}
+
+function answer(outcome: CommitOutcome): Response {
+  switch (outcome.status) {
+    case 'ok':
+      return json(200, { version: outcome.version, result: outcome.result });
+    case 'duplicate':
+      return json(200, { version: outcome.version, result: outcome.result, replayed: true });
+    case 'conflict':
+      return json(409, { error: 'The combat changed: refresh and try again', version: outcome.version ?? null });
+    case 'missing':
+      return json(404, { error: 'No such combat in this campaign' });
+  }
+}
+
+async function roll(
+  ctx: Ctx,
+  args: {
+    who: CombatantRecord;
+    kind: RollD20NoTarget['p_kind'];
+    label: string;
+    bonus: number;
+    target: number | null;
+    mode: RollMode;
+  },
+): Promise<RollRow> {
+  const { who } = args;
+  if (who.kind !== 'character' && !ctx.isDm) {
+    // a monster's save forced by a player's attack (Topple): the players' roll feed would show the monster's bonus,
+    // and only a DM may hide a roll, so the server rolls it itself and logs it for the DM only
+    const dice = args.mode === 'normal' ? [ctx.deps.randomInt(20)] : [ctx.deps.randomInt(20), ctx.deps.randomInt(20)];
+    const kept =
+      args.mode === 'advantage' ? Math.max(...dice) : args.mode === 'disadvantage' ? Math.min(...dice) : dice[0];
+    return { id: null, dice, kept, total: kept + args.bonus };
+  }
+  // the roll is the character's when the caller may roll for it; otherwise (a monster, or a save someone else forced)
+  // it is the campaign's, and a monster's numbers stay out of the players' feed
+  const linked = who.kind === 'character' && controls(ctx, who) ? who.characterId : null;
+  const { data, error } = await ctx.deps.rollD20({
+    p_actor: ctx.userId,
+    p_campaign: ctx.loaded.combat.campaignId,
+    p_character: linked,
+    p_kind: args.kind,
+    p_label: args.label.slice(0, 80),
+    p_bonus: Math.max(-20, Math.min(40, args.bonus)),
+    p_target: args.target,
+    p_mode: args.mode,
+    p_hidden: who.kind !== 'character' && ctx.isDm,
+    p_breakdown: [{ label: 'Bonus', value: Math.max(-20, Math.min(40, args.bonus)) }],
+  });
+  if (error) throw new HttpError(ROLL_ERRORS[error.code ?? ''] ?? 500, error.message);
+  const row = data as { id: string; dice: number[]; kept: number; total: number };
+  return { id: row.id, dice: row.dice, kept: row.kept, total: row.total };
+}
+
+const publicName = (c: CombatantRecord) => (c.hidden ? 'Someone' : c.name);
+
+// HEALTH ----------------------------------------------------------------------------------------------------------
+
+const healthOf = (c: CombatantRecord, block: MonsterBlock | null): Health => ({
+  hp: c.hpCurrent,
+  max: c.hpMax,
+  temp: c.hpTemp,
+  resistances: defences(block?.damageResistances),
+  vulnerabilities: defences(block?.damageVulnerabilities),
+  immunities: defences(block?.damageImmunities),
+});
+
+/** Applies health events (conditions, death) and what follows from them (Concentration, defeat). */
+function afterHealth(
+  c: CombatantRecord,
+  health: Health,
+  death: DeathState,
+  events: readonly HealthEvent[],
+  concentrationDc: number | null,
+): CombatantRecord {
+  let conditions = [...c.conditions];
+  for (const e of events) {
+    if (e.kind === 'condition_added' && !conditions.includes(e.condition)) conditions.push(e.condition);
+    if (e.kind === 'condition_removed') conditions = conditions.filter(x => x !== e.condition);
+  }
+  if (
+    events.some(e => e.kind === 'condition_removed' && e.condition === 'unconscious') &&
+    !conditions.includes('prone')
+  ) {
+    conditions.push('prone');
+  }
+  const dead = death.status === 'dead';
+  let concentration = c.concentration;
+  if (concentration?.spellId) {
+    const after = concentrationAfterConditions({ spellId: concentration.spellId }, { conditions, dead });
+    concentration = after.ended
+      ? null
+      : concentrationDc !== null
+        ? { spellId: concentration.spellId, pendingDc: Math.max(concentrationDc, concentration.pendingDc ?? 0) }
+        : concentration;
+  }
+  return {
+    ...c,
+    hpCurrent: health.hp,
+    hpTemp: health.temp,
+    conditions,
+    deathSaves: c.kind === 'character' || c.deathSaves ? death : null,
+    defeated: c.defeated || dead,
+    concentration,
+  };
+}
+
+function damage(c: CombatantRecord, block: MonsterBlock | null, parts: DamagePart[], critical: boolean) {
+  const r = applyDamage(healthOf(c, block), parts, {
+    critical,
+    usesDeathSaves: c.kind === 'character',
+    death: deathOf(c),
+  });
+  return { record: afterHealth(c, r.health, r.death, r.events, r.concentrationDc), result: r };
+}
+
+// ACTIONS -------------------------------------------------------------------------------------------------------
+
+async function addCombatants(ctx: Ctx): Promise<Response> {
+  if (ctx.loaded.combat.status === 'ended') throw new HttpError(409, 'The combat has ended');
+  const list = ctx.body.combatants;
+  if (!Array.isArray(list) || list.length === 0 || list.length > 40) {
+    throw new HttpError(400, 'combatants must list 1 to 40 entries');
+  }
+  const added: CombatantRecord[] = [];
+  const secrets: CommitArgs['secrets'] = [];
+  const names = new Map<string, number>();
+  for (const c of ctx.loaded.combatants)
+    names.set(c.name.replace(/ \d+$/, ''), (names.get(c.name.replace(/ \d+$/, '')) ?? 0) + 1);
+  for (const raw of list) {
+    const b = (raw ?? {}) as Body;
+    const x = b.x === undefined || b.x === null ? null : int(b, 'x', -1000, 1000);
+    const y = b.y === undefined || b.y === null ? null : int(b, 'y', -1000, 1000);
+    const base = {
+      id: ctx.deps.newId(),
+      initiative: null,
+      initiativeOrder: null,
+      x,
+      y,
+      concentration: null,
+      removed: false,
+      defeated: false,
+    };
+    const fresh = outOfTurnResources({ speed: 30 });
+    if (b.characterId !== undefined) {
+      const characterId = id(b, 'characterId')!;
+      if (
+        ctx.loaded.combatants.some(c => c.characterId === characterId && !c.removed) ||
+        added.some(c => c.characterId === characterId)
+      ) {
+        throw new HttpError(409, 'That character is already in this combat');
+      }
+      const stub = { kind: 'character', characterId, name: 'Character', conditions: [] } as unknown as CombatantRecord;
+      const cc = await characterContext(stub, ctx.deps, ctx.loaded.combat.campaignId);
+      const sheet = sheetOf(cc.record);
+      added.push({
+        ...base,
+        kind: 'character',
+        characterId,
+        monsterRef: null,
+        name: cc.record.name,
+        side: 'party',
+        size: lowerSize(sheet.size),
+        initBonus: cc.computed.initiative.bonus,
+        dexScore: cc.computed.abilities.dex.score,
+        hpCurrent: Math.min(cc.computed.hp.current, cc.computed.hp.max),
+        hpMax: cc.computed.hp.max,
+        hpTemp: cc.computed.hp.temp ?? 0,
+        ac: cc.computed.armorClass.value,
+        speed: cc.computed.speed.value,
+        conditions: cc.record.conditions.filter(isCondition),
+        deathSaves: { status: cc.computed.hp.current > 0 ? 'up' : 'stable', successes: 0, failures: 0 },
+        resources: keepExtras({}, { ...fresh, speedFt: cc.computed.speed.value }),
+        hidden: false,
+        ownerId: cc.record.ownerId,
+      });
+      continue;
+    }
+    const ref = text(b, 'monsterRef', 140)!;
+    if (!/^(srd:[a-z0-9-]+|custom:[0-9a-f-]{36})$/i.test(ref))
+      throw new HttpError(400, 'monsterRef must be srd:<id> or custom:<id>');
+    const block = await ctx.deps.loadMonster(ref, ctx.loaded.combat.campaignId);
+    if (!block) throw new HttpError(404, `No monster ${ref}`);
+    const plain = text(b, 'name', 60, false) ?? block.name;
+    const n = (names.get(plain) ?? 0) + 1;
+    names.set(plain, n);
+    const side = b.side === 'party' || b.side === 'neutral' ? b.side : 'enemy';
+    added.push({
+      ...base,
+      kind: b.kind === 'npc' ? 'npc' : 'monster',
+      characterId: null,
+      monsterRef: ref,
+      name: n > 1 ? `${plain} ${n}` : plain,
+      side,
+      size: lowerSize(block.size?.[0]),
+      initBonus: block.initiative?.bonus ?? abilityModifier(block.abilityScores.dex),
+      dexScore: block.abilityScores.dex,
+      hpCurrent: block.hitPoints,
+      hpMax: block.hitPoints,
+      hpTemp: 0,
+      ac: block.armourClass,
+      speed: block.speeds?.walk ?? 30,
+      conditions: [],
+      deathSaves: null,
+      resources: keepExtras({}, { ...fresh, speedFt: block.speeds?.walk ?? 30 }),
+      hidden: b.hidden === true,
+      ownerId: null,
+    });
+    secrets.push({ combatant_id: added[added.length - 1].id, stat_block: block, notes: '' });
+  }
+  return await commit(ctx, {
+    combatants: added,
+    secrets,
+    log: [
+      {
+        kind: 'combatants_added',
+        payload: { names: added.filter(c => !c.hidden).map(c => c.name) },
+        visibility: 'public',
+      },
+      {
+        kind: 'combatants_added',
+        payload: { ids: added.map(c => c.id), names: added.map(c => c.name) },
+        visibility: 'dm',
+      },
+    ],
+    result: { added: added.map(c => ({ id: c.id, name: c.name })) },
+  });
+}
+
+async function removeCombatant(ctx: Ctx): Promise<Response> {
+  const c = combatantOf(ctx, id(ctx.body, 'combatantId')!);
+  if (c.removed) throw new HttpError(409, `${c.name} is already out of the combat`);
+  return await commit(ctx, {
+    combatants: [{ ...c, removed: true }],
+    log: [
+      {
+        kind: 'combatant_removed',
+        payload: { combatantId: c.id, name: publicName(c) },
+        visibility: c.hidden ? 'dm' : 'public',
+      },
+    ],
+    result: { removed: c.id },
+  });
+}
+
+/** Ranks again after a change of Initiative mid-combat, keeping the same combatant's turn. */
+function reorder(combat: CombatRecord, list: CombatantRecord[], blocks: LoadedCombat['statBlocks']): CombatPatch {
+  const manual = [...list]
+    .sort((a, b) => (a.initiativeOrder ?? 1e9) - (b.initiativeOrder ?? 1e9))
+    .filter(c => c.initiativeOrder !== null)
+    .map(c => c.id);
+  const order = sortInitiative(
+    list.filter(c => c.initiative !== null).map(c => toEngine(c, blocks[c.id])),
+    manual,
+  ).map(c => c.id);
+  const cur = currentId(combat);
+  const turnIndex = cur ? Math.max(0, order.indexOf(cur)) : combat.turnIndex;
+  return { turn_order: order, turn_index: turnIndex };
+}
+
+async function rollInitiative(ctx: Ctx): Promise<Response> {
+  if (ctx.loaded.combat.status === 'ended') throw new HttpError(409, 'The combat has ended');
+  const asked = ids(ctx.body, 'combatantIds');
+  const surprised = new Set(ids(ctx.body, 'surprised') ?? []);
+  if (surprised.size && !ctx.isDm) throw new HttpError(403, 'Only the DM decides who is surprised');
+  const pool = asked
+    ? asked.map(x => combatantOf(ctx, x))
+    : ctx.loaded.combatants.filter(c => !c.removed && c.initiative === null && controls(ctx, c));
+  if (pool.length === 0) throw new HttpError(409, 'Nobody is waiting to roll Initiative');
+  for (const c of pool) if (!controls(ctx, c)) throw new HttpError(403, `You do not control ${c.name}`);
+  const updated: CombatantRecord[] = [];
+  const log: LogEntry[] = [];
+  for (const c of pool) {
+    const sources = conditionEffects(
+      { conditions: c.conditions, exhaustion: 0 },
+      { role: 'self', kind: 'check', ability: 'dex', initiative: true },
+    );
+    const mode = initiativeMode(surprised.has(c.id), sources).mode;
+    const r = await roll(ctx, {
+      who: c,
+      kind: 'initiative',
+      label: `Initiative: ${c.name}`,
+      bonus: c.initBonus,
+      target: null,
+      mode,
+    });
+    updated.push({ ...c, initiative: r.total });
+    log.push({
+      kind: 'initiative',
+      payload: { combatantId: c.id, name: publicName(c), total: r.total },
+      visibility: c.hidden ? 'dm' : 'public',
+      roll_id: r.id,
+    });
+  }
+  const all = ctx.loaded.combatants.map(c => updated.find(u => u.id === c.id) ?? c).filter(c => !c.removed);
+  const patch = ctx.loaded.combat.status === 'active' ? reorder(ctx.loaded.combat, all, ctx.loaded.statBlocks) : {};
+  return await commit(ctx, {
+    patch,
+    combatants: updated,
+    log,
+    result: { initiative: updated.map(c => ({ id: c.id, total: c.initiative })) },
+  });
+}
+
+async function start(ctx: Ctx): Promise<Response> {
+  const { combat, combatants, statBlocks } = ctx.loaded;
+  if (combat.status !== 'setup') throw new HttpError(409, 'The combat has already started');
+  const playing = combatants.filter(c => !c.removed);
+  const missing = playing.filter(c => c.initiative === null);
+  if (missing.length) throw new HttpError(409, `Roll Initiative first for ${missing.map(c => c.name).join(', ')}`);
+  const manual = playing
+    .filter(c => c.initiativeOrder !== null)
+    .sort((a, b) => a.initiativeOrder! - b.initiativeOrder!)
+    .map(c => c.id);
+  let begun;
+  try {
+    begun = startCombat(
+      playing.map(c => toEngine(c, statBlocks[c.id])),
+      { manualOrder: manual },
+    );
+  } catch (e) {
+    throw new HttpError(409, (e as Error).message);
+  }
+  const first = begun.state.order[begun.state.turnIndex];
+  const updated = playing.map(c => {
+    const r = c.id === first ? startTurnResources(c) : outOfTurnResources(c);
+    return { ...c, resources: keepExtras({ ...c.resources, deathSaveDone: false }, r) };
+  });
+  return await commit(ctx, {
+    patch: {
+      status: 'active',
+      round: 1,
+      turn_index: begun.state.turnIndex,
+      turn_order: begun.state.order,
+      started_at: ctx.deps.now(),
+    },
+    combatants: updated,
+    log: [{ kind: 'combat_started', payload: { round: 1 }, visibility: 'public' }],
+    result: {
+      order: begun.state.order.filter(x => ctx.isDm || !combatants.find(c => c.id === x)?.hidden),
+      currentId: first,
+    },
+  });
+}
+
+/** Marks that end at this moment of this combatant's turn; Vex's "next turn" counts one end of turn first. */
+function tickMarks(marks: Mark[], at: Mark['at'], combatantId: string): { kept: Mark[]; expired: Mark[] } {
+  const kept: Mark[] = [];
+  const expired: Mark[] = [];
+  for (const m of marks) {
+    if (m.at !== at || m.combatantId !== combatantId) kept.push(m);
+    else if (m.turnsFromNow > 0) kept.push({ ...m, turnsFromNow: 0 });
+    else expired.push(m);
+  }
+  return { kept, expired };
+}
+
+async function endTurnAndNext(ctx: Ctx): Promise<Response> {
+  requireActive(ctx);
+  const { combat, combatants, statBlocks } = ctx.loaded;
+  const cur = currentId(combat)!;
+  const current = combatants.find(c => c.id === cur)!;
+  if (!controls(ctx, current)) throw new HttpError(403, `Only ${current.name}'s player or the DM can end this turn`);
+
+  const state: CombatState = {
+    round: combat.round,
+    turnIndex: combat.turnIndex,
+    order: combat.turnOrder,
+    combatants: Object.fromEntries(combatants.map(c => [c.id, toEngine(c, statBlocks[c.id])])),
+  };
+  let turned;
+  try {
+    turned = nextTurn(state);
+  } catch (e) {
+    throw new HttpError(409, (e as Error).message);
+  }
+  const nextId = turned.state.order[turned.state.turnIndex];
+  // end_turn_effects: the ending turn's resources, then the marks that end now
+  const ended = tickMarks(combat.marks, 'end_of_turn', cur);
+  const started = tickMarks(ended.kept, 'start_of_turn', nextId);
+  const marks = started.kept;
+  const slowed = marks.some(m => m.kind === 'slow' && m.targetId === nextId);
+  const changed: CombatantRecord[] = [];
+  const endRes = endTurnResources(fullResources(current.resources));
+  changed.push({ ...current, resources: keepExtras(current.resources, endRes) });
+  const next = combatants.find(c => c.id === nextId)!;
+  const base = changed.find(c => c.id === nextId) ?? next;
+  const speed = Math.max(0, next.speed - (slowed ? 10 : 0));
+  const res = startTurnResources(
+    { speed, conditions: next.conditions },
+    fullResources(next.resources).attacksPerAction,
+  );
+  const nextRecord = { ...base, resources: { ...keepExtras(base.resources, res), deathSaveDone: false } };
+  if (nextId === cur) changed[0] = nextRecord;
+  else changed.push(nextRecord);
+  const expired = [...ended.expired, ...started.expired];
+  return await commit(ctx, {
+    patch: { round: turned.state.round, turn_index: turned.state.turnIndex, marks },
+    combatants: changed,
+    log: [
+      {
+        kind: 'turn',
+        payload: { round: turned.state.round, combatantId: next.hidden ? null : nextId, name: publicName(next) },
+        visibility: 'public',
+      },
+      ...(expired.length
+        ? [
+            {
+              kind: 'marks_ended',
+              payload: { marks: expired.map(m => ({ kind: m.kind, targetId: m.targetId })) },
+              visibility: 'dm' as const,
+            },
+          ]
+        : []),
+    ],
+    result: {
+      round: turned.state.round,
+      currentId: next.hidden && !ctx.isDm ? null : nextId,
+      deathSaveDue: isDying(next),
+      saves: turned.events.flatMap(e => e.saves),
+    },
+  });
+}
+
+function pathCost(
+  from: { x: number; y: number },
+  path: { x: number; y: number }[],
+  rule: DiagonalRule,
+  squareFt: number,
+): number {
+  let diagonals = 0;
+  let feet = 0;
+  let at = from;
+  for (const step of path) {
+    const dx = Math.abs(step.x - at.x);
+    const dy = Math.abs(step.y - at.y);
+    if (dx > 1 || dy > 1 || (dx === 0 && dy === 0))
+      throw new HttpError(400, 'Each step of the path must be to a neighbouring square');
+    if (dx && dy) {
+      diagonals += 1;
+      feet +=
+        rule === 'alternating' && diagonals % 2 === 0
+          ? 2 * squareFt
+          : rule === 'euclidean'
+            ? Math.SQRT2 * squareFt
+            : squareFt;
+    } else feet += squareFt;
+    at = step;
+  }
+  return rule === 'euclidean' ? Math.round(feet) : feet;
+}
+
+async function move(ctx: Ctx): Promise<Response> {
+  const forced = ctx.body.forced === true;
+  if (forced && !ctx.isDm) throw new HttpError(403, 'Only the DM can move a creature by force');
+  const who = forced
+    ? combatantOf(ctx, id(ctx.body, 'combatantId')!)
+    : currentControlled(ctx, id(ctx.body, 'combatantId', false));
+  if (forced) requireActive(ctx);
+  const raw = ctx.body.path;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 60)
+    throw new HttpError(400, 'path must list 1 to 60 squares');
+  const path = raw.map(p => {
+    const b = (p ?? {}) as Body;
+    return { x: int(b, 'x', -1000, 1000), y: int(b, 'y', -1000, 1000) };
+  });
+  if (who.x === null || who.y === null) throw new HttpError(409, `${who.name} is not on the map`);
+  const { grid, settings } = ctx.loaded.combat;
+  const feet = pathCost({ x: who.x, y: who.y }, path, settings.diagonalRule, grid.squareFt);
+  let resources = who.resources;
+  if (!forced) {
+    const spent = spendMovement(fullResources(who.resources), feet);
+    if (!spent.ok) throw new HttpError(409, spent.error!);
+    resources = keepExtras(who.resources, spent.resources);
+  }
+  // who could make an Opportunity Attack on the way (the DM confirms each with attack { reaction: true })
+  const engine = ctx.loaded.combatants.map(c => toEngine(c, ctx.loaded.statBlocks[c.id]));
+  const reactionsLeft = Object.fromEntries(
+    ctx.loaded.combatants.map(c => [c.id, fullResources(c.resources).reactions]),
+  );
+  const candidates = new Map<string, CombatantRecord>();
+  let at = { x: who.x, y: who.y };
+  for (const step of path) {
+    const moved = engine.map(c => (c.id === who.id ? { ...c, position: at } : c));
+    for (const c of provokesOpportunityAttacks(
+      who.id,
+      at,
+      step,
+      moved,
+      { squareFt: grid.squareFt },
+      {
+        how: forced ? 'forced' : 'move',
+        disengaged: !!fullResources(who.resources).flags.disengaged,
+        reactionsLeft,
+      },
+    )) {
+      candidates.set(
+        c.id,
+        ctx.loaded.combatants.find(x => x.id === c.id)!,
+      );
+    }
+    at = step;
+  }
+  const end = path[path.length - 1];
+  const visible = [...candidates.values()].filter(c => ctx.isDm || !c.hidden);
+  return await commit(ctx, {
+    combatants: [{ ...who, x: end.x, y: end.y, resources }],
+    log: [
+      {
+        kind: forced ? 'pushed' : 'moved',
+        payload: { combatantId: who.id, name: publicName(who), to: end, feet },
+        visibility: who.hidden ? 'dm' : 'public',
+      },
+    ],
+    result: {
+      feet,
+      movementRemainingFt: fullResources(resources).movementRemainingFt,
+      opportunityAttacks: visible.map(c => ({ combatantId: c.id, name: c.name })),
+    },
+  });
+}
+
+const CHOICES = {
+  dash: 'Dash',
+  disengage: 'Disengage',
+  dodge: 'Dodge',
+  help: 'Help',
+  hide: 'Hide',
+  ready: 'Ready',
+  other: 'feature',
+} as const;
+
+async function doAction(ctx: Ctx): Promise<Response> {
+  const who = currentControlled(ctx, id(ctx.body, 'combatantId', false));
+  const choice = ctx.body.choice as keyof typeof CHOICES;
+  if (!(choice in CHOICES)) throw new HttpError(400, `choice must be one of ${Object.keys(CHOICES).join(', ')}`);
+  const res = fullResources(who.resources);
+  let spent;
+  if (choice === 'help') {
+    const h = (ctx.body.help ?? {}) as Body;
+    const help =
+      h.kind === 'attack'
+        ? { kind: 'attack' as const, enemyId: combatantOf(ctx, id(h, 'enemyId')!).id }
+        : {
+            kind: 'check' as const,
+            allyId: combatantOf(ctx, id(h, 'allyId')!).id,
+            skillOrTool: text(h, 'skillOrTool', 60)!,
+          };
+    spent = takeAction(res, { name: 'Help', help });
+  } else if (choice === 'ready') {
+    const r = (ctx.body.ready ?? {}) as Body;
+    spent = takeAction(res, {
+      name: 'Ready',
+      ready: { trigger: text(r, 'trigger', 200)!, response: text(r, 'response', 200)! },
+    });
+  } else if (choice === 'other') {
+    spent = takeAction(res, { name: 'feature', label: text(ctx.body, 'label', 60)! });
+  } else {
+    spent = takeAction(res, { name: CHOICES[choice] as 'Dash' | 'Disengage' | 'Dodge' | 'Hide' });
+  }
+  if (!spent.ok) throw new HttpError(409, spent.error!);
+  let updated: CombatantRecord = { ...who, resources: keepExtras(who.resources, spent.resources) };
+  const log: LogEntry[] = [];
+  const spell = choice === 'other' ? text(ctx.body, 'concentrationSpell', 80, false) : null;
+  if (spell) {
+    // casting a Concentration spell ends the one held before (SRD 5.2.1, Concentration)
+    updated = { ...updated, concentration: { spellId: spell, pendingDc: null } };
+    log.push({
+      kind: 'concentration_started',
+      payload: { combatantId: who.id, spell, ended: who.concentration?.spellId ?? null },
+      visibility: who.hidden ? 'dm' : 'public',
+    });
+  }
+  let hidden: { success: boolean; total: number } | null = null;
+  if (choice === 'hide') {
+    // SRD 5.2.1 Hide: a DC 15 Dexterity (Stealth) check; on a success, hidden until it attacks (and more)
+    let bonus: number;
+    if (who.kind === 'character') {
+      const cc = await characterContext(who, ctx.deps, ctx.loaded.combat.campaignId);
+      bonus = cc.computed.skills.find(s => s.key === 'stealth')?.bonus ?? 0;
+    } else {
+      const block = ctx.loaded.statBlocks[who.id];
+      bonus =
+        block?.skills?.find(s => s.name.toLowerCase() === 'stealth')?.bonus ??
+        abilityModifier(block?.abilityScores?.dex ?? 10);
+    }
+    const r = await roll(ctx, { who, kind: 'check', label: `Hide: ${who.name}`, bonus, target: 15, mode: 'normal' });
+    hidden = { success: r.total >= 15, total: r.total };
+    updated = { ...updated, resources: { ...updated.resources, hiding: hidden.success ? { total: r.total } : null } };
+    log.push({
+      kind: 'hide',
+      payload: { combatantId: who.id, total: r.total, success: hidden.success },
+      visibility: 'dm',
+      roll_id: r.id,
+    });
+  }
+  log.unshift({
+    kind: 'action',
+    payload: { combatantId: who.id, name: publicName(who), choice },
+    visibility: who.hidden ? 'dm' : 'public',
+  });
+  return await commit(ctx, {
+    combatants: [updated],
+    log,
+    result: { choice, resources: updated.resources, ...(hidden ? { hide: hidden } : {}) },
+  });
+}
+
+/** Everything an attack needs from the database and the engine, before any dice. */
+async function attackInput(ctx: Ctx, attacker: CombatantRecord, target: CombatantRecord, weaponId: string) {
+  const { combat, combatants, statBlocks } = ctx.loaded;
+  const position = (c: CombatantRecord) => (c.x === null || c.y === null ? null : { x: c.x, y: c.y });
+  const a = position(attacker);
+  const t = position(target);
+  // off the map, everyone is taken to be within reach
+  const distanceFt =
+    a && t ? distanceBetween(a, attacker.size, t, target.size, combat.settings.diagonalRule, combat.grid.squareFt) : 5;
+  const attackerCtx =
+    attacker.kind === 'character' ? await characterContext(attacker, ctx.deps, combat.campaignId) : null;
+  const block = statBlocks[attacker.id] ?? null;
+  let profile: AttackProfile | null;
+  if (attackerCtx) profile = characterAttack(attackerCtx, weaponId, distanceFt);
+  else if (weaponId === 'unarmed') profile = unarmedStrike(abilityModifier(block?.abilityScores?.str ?? 10), 2);
+  else profile = block ? monsterAttack(block, weaponId, distanceFt) : null;
+  if (!profile) throw new HttpError(404, `${attacker.name} has no attack called ${weaponId}`);
+
+  const hostileWithin5ft =
+    !!a &&
+    combatants.some(
+      c =>
+        c.id !== attacker.id &&
+        c.side !== attacker.side &&
+        !c.removed &&
+        !c.defeated &&
+        !cannotAct(c.conditions) &&
+        c.x !== null &&
+        c.y !== null &&
+        distanceBetween({ x: c.x, y: c.y }, c.size, a, attacker.size) <= 5,
+    );
+  const marks = combat.marks;
+  const helper = combatants.find(c => {
+    const h = fullResources(c.resources).flags.helping;
+    return c.id !== attacker.id && c.side === attacker.side && h?.kind === 'attack' && h.enemyId === target.id;
+  });
+  const coverRaw = ctx.body.cover;
+  const cover: CoverLevel =
+    ctx.isDm && (coverRaw === 'half' || coverRaw === 'three_quarters' || coverRaw === 'total') ? coverRaw : 'none';
+  const pb = attackerCtx ? attackerCtx.computed.proficiencyBonus : 2;
+  const input: AttackInput = {
+    attacker: {
+      id: attacker.id,
+      conditions: attacker.conditions,
+      exhaustion: attackerCtx?.record.exhaustion ?? 0,
+      proficiencyBonus: pb,
+      masteries: attackerCtx?.masteries ?? [],
+      hidden: !!attacker.resources.hiding,
+      sapped: marks.some(m => m.kind === 'sap' && m.targetId === attacker.id),
+      vexing: marks.filter(m => m.kind === 'vex' && m.sourceId === attacker.id).map(m => m.targetId),
+    },
+    target: {
+      id: target.id,
+      ac: target.ac,
+      size: target.size,
+      conditions: target.conditions,
+      dodging: isDodging(fullResources(target.resources), target),
+      helped: !!helper,
+      canSeeAttacker: !attacker.resources.hiding,
+    },
+    attack: profile,
+    distanceFt,
+    hostileWithin5ft,
+    cover,
+  };
+  return { input, distanceFt, profile, helper: helper ?? null, attackerCtx };
+}
+
+async function previewAttack(ctx: Ctx): Promise<Response> {
+  const attacker = combatantOf(ctx, id(ctx.body, 'attackerId')!);
+  const target = combatantOf(ctx, id(ctx.body, 'targetId')!);
+  if (!controls(ctx, attacker)) throw new HttpError(403, `You do not control ${attacker.name}`);
+  const weaponId = text(ctx.body, 'weaponId', 80)!;
+  const { input, distanceFt } = await attackInput(ctx, attacker, target, weaponId);
+  const p = attackPreview(input);
+  // a player sees a monster's odds only when the DM allows it, and never its armour class directly
+  const masked = !ctx.isDm && target.kind !== 'character' && !ctx.loaded.combat.settings.showMonsterOdds;
+  return json(200, {
+    allowed: p.allowed,
+    refusal: p.refusal,
+    mode: p.mode,
+    band: p.band,
+    cover: p.cover,
+    distanceFt,
+    notes: p.notes,
+    ...(masked ? { chance: null, critChance: null } : { chance: p.chance, critChance: p.critChance }),
+    ...(ctx.isDm ? { needed: p.needed, targetAc: target.ac + p.coverBonus } : {}),
+  });
+}
+
+async function attack(ctx: Ctx): Promise<Response> {
+  requireActive(ctx);
+  const reaction = ctx.body.reaction === true;
+  const cur = currentId(ctx.loaded.combat);
+  const attacker = combatantOf(ctx, id(ctx.body, 'attackerId', false) ?? cur ?? '');
+  if (!controls(ctx, attacker)) throw new HttpError(403, `You do not control ${attacker.name}`);
+  if (!reaction && attacker.id !== cur) throw new HttpError(409, `It is not ${attacker.name}'s turn`);
+  if (attacker.defeated || attacker.removed) throw new HttpError(409, `${attacker.name} is out of the fight`);
+  const target = combatantOf(ctx, id(ctx.body, 'targetId')!);
+  if (target.id === attacker.id) throw new HttpError(400, 'Choose another target');
+  const weaponId = text(ctx.body, 'weaponId', 80)!;
+
+  // the action economy first: an Opportunity Attack takes the Reaction; otherwise one attack of the Attack action
+  let res = fullResources(attacker.resources);
+  if (reaction) {
+    const r = takeReaction(res);
+    if (!r.ok) throw new HttpError(409, r.error!);
+    res = r.resources;
+  } else {
+    if (res.attacksRemaining < 1) {
+      const taken = takeAction(res, { name: 'Attack' });
+      if (!taken.ok) throw new HttpError(409, taken.error!);
+      res = taken.resources;
+    }
+    const s = spendAttack(res);
+    if (!s.ok) throw new HttpError(409, s.error!);
+    res = s.resources;
+  }
+
+  const { input, profile, helper } = await attackInput(ctx, attacker, target, weaponId);
+  if (reaction && profile.kind !== 'melee') throw new HttpError(409, 'An Opportunity Attack is a melee attack');
+  const setup = attackSetup(input);
+  if (!setup.allowed) throw new HttpError(409, setup.refusal ?? 'That attack cannot be made');
+  const r = await roll(ctx, {
+    who: attacker,
+    kind: 'attack',
+    label: `${attacker.name}: ${profile.name}`,
+    bonus: setup.bonus,
+    target: null,
+    mode: setup.mode.mode,
+  });
+  const d20 = setup.mode.mode === 'normal' ? [r.dice[0]] : r.dice.slice(0, 2);
+  // hit or miss first (the damage totals do not change that), then the damage dice for a hit
+  const preliminary = resolveAttack(input, { d20, damage: profile.damage.map(() => 0) });
+  const damageRolls = preliminary.hit
+    ? damageDice(profile, preliminary.critical).map(expr => rollDice(expr, ctx.deps.randomInt))
+    : undefined;
+  const result = resolveAttack(input, { d20, damage: damageRolls });
+
+  const targetBlock = ctx.loaded.statBlocks[target.id] ?? null;
+  const parts: DamagePart[] = [...result.damageParts];
+  if (result.mastery?.kind === 'graze' && result.mastery.damage) parts.push(result.mastery.damage);
+  let targetAfter = target;
+  let dealt = 0;
+  if (parts.length) {
+    const d = damage(target, targetBlock, parts, result.critical);
+    targetAfter = d.record;
+    dealt = d.result.total;
+  }
+
+  // what the attack changes on the attacker: it stops hiding, uses Vex and Sap, and the helper's Help is spent
+  let marks = ctx.loaded.combat.marks.filter(
+    m =>
+      !(m.kind === 'vex' && m.sourceId === attacker.id && m.targetId === target.id) &&
+      !(m.kind === 'sap' && m.targetId === attacker.id),
+  );
+  const extra = await masteryFollowUp(ctx, result.mastery, attacker, targetAfter, targetBlock);
+  targetAfter = extra.target;
+  marks = [...marks, ...extra.marks];
+  const changed: CombatantRecord[] = [
+    { ...attacker, resources: { ...keepExtras(attacker.resources, res), hiding: null } },
+    targetAfter,
+  ];
+  if (helper && helper.id !== target.id) {
+    const h = fullResources(helper.resources);
+    changed.push({
+      ...helper,
+      resources: keepExtras(helper.resources, { ...h, flags: { ...h.flags, helping: null } }),
+    });
+  }
+
+  const dmView = ctx.isDm;
+  const publicPayload = {
+    attackerId: attacker.hidden ? null : attacker.id,
+    attacker: publicName(attacker),
+    targetId: target.hidden ? null : target.id,
+    target: publicName(target),
+    weapon: profile.name,
+    hit: result.hit,
+    critical: result.critical,
+    fumble: result.fumble,
+    damage: dealt,
+    down: targetAfter.hpCurrent === 0,
+    ...(target.kind === 'character'
+      ? { hp: targetAfter.hpCurrent }
+      : { healthBand: healthBand(targetAfter.hpCurrent, targetAfter.hpMax) }),
+  };
+  const full = {
+    ...publicPayload,
+    natural: result.natural,
+    total: result.total,
+    needed: result.needed,
+    mode: result.mode,
+    parts,
+    hpAfter: targetAfter.hpCurrent,
+    mastery: result.mastery,
+    masteryRolls: extra.rolls,
+  };
+  return await commit(ctx, {
+    patch: { marks },
+    combatants: changed,
+    log: [
+      {
+        kind: 'attack',
+        payload: publicPayload,
+        visibility: attacker.hidden && target.hidden ? 'dm' : 'public',
+        roll_id: r.id,
+      },
+      { kind: 'attack_detail', payload: full, visibility: 'dm', roll_id: r.id },
+    ],
+    result:
+      dmView || target.kind === 'character'
+        ? full
+        : { ...publicPayload, natural: result.natural, total: result.total, mastery: result.mastery },
+  });
+}
+
+/** Turns a mastery outcome into marks and the save Topple asks for; the rest are offered to the player. */
+async function masteryFollowUp(
+  ctx: Ctx,
+  outcome: MasteryOutcome | null,
+  attacker: CombatantRecord,
+  target: CombatantRecord,
+  block: MonsterBlock | null,
+): Promise<{ target: CombatantRecord; marks: Mark[]; rolls: unknown[] }> {
+  if (!outcome) return { target, marks: [], rolls: [] };
+  if (outcome.kind === 'sap' || outcome.kind === 'slow' || outcome.kind === 'vex') {
+    return {
+      target,
+      marks: [
+        { id: ctx.deps.newId(), kind: outcome.kind, sourceId: attacker.id, targetId: target.id, ...outcome.until },
+      ],
+      rolls: [],
+    };
+  }
+  if (outcome.kind === 'topple' && !target.defeated) {
+    const tCtx =
+      target.kind === 'character' ? await characterContext(target, ctx.deps, ctx.loaded.combat.campaignId) : null;
+    const bonus = saveBonus('con', tCtx, block);
+    const auto = conditionEffects(
+      { conditions: target.conditions, exhaustion: 0 },
+      { role: 'self', kind: 'save', ability: 'con' },
+    );
+    const r = await roll(ctx, {
+      who: target,
+      kind: 'save',
+      label: `Topple: ${target.name}`,
+      bonus,
+      target: outcome.save.dc,
+      mode: 'normal',
+    });
+    const saved = !auto.autoFail && r.total >= outcome.save.dc;
+    const conditions =
+      saved || target.conditions.includes('prone') ? target.conditions : [...target.conditions, 'prone' as Condition];
+    return { target: { ...target, conditions }, marks: [], rolls: [{ kind: 'topple', total: r.total, saved }] };
+  }
+  return { target, marks: [], rolls: [] };
+}
+
+async function dmHealth(ctx: Ctx): Promise<Response> {
+  const c = combatantOf(ctx, id(ctx.body, 'combatantId')!);
+  const block = ctx.loaded.statBlocks[c.id] ?? null;
+  const amount = int(ctx.body, 'amount', 0, 9999);
+  let updated: CombatantRecord;
+  let detail: Record<string, unknown>;
+  if (ctx.action === 'apply_damage') {
+    const type = typeof ctx.body.type === 'string' ? damageType(ctx.body.type) : 'force';
+    const d = damage(c, block, [{ amount, type }], ctx.body.critical === true);
+    updated = d.record;
+    detail = { dealt: d.result.total, type };
+  } else if (ctx.action === 'heal') {
+    const h = heal(healthOf(c, block), amount, deathOf(c));
+    updated = afterHealth(c, h.health, h.death, h.events, null);
+    if (c.defeated && h.death.status !== 'dead' && h.healed > 0) updated = { ...updated, defeated: false };
+    detail = { healed: h.healed };
+  } else {
+    const keep = ctx.body.keep === 'new' || ctx.body.keep === 'current' ? ctx.body.keep : 'higher';
+    const t = gainTempHp(healthOf(c, block), amount, keep);
+    updated = { ...c, hpTemp: t.temp };
+    detail = { temp: t.temp };
+  }
+  const band =
+    c.kind === 'character' ? { hp: updated.hpCurrent } : { healthBand: healthBand(updated.hpCurrent, updated.hpMax) };
+  return await commit(ctx, {
+    combatants: [updated],
+    log: [
+      {
+        kind: ctx.action,
+        payload: { combatantId: c.id, name: publicName(c), ...band },
+        visibility: c.hidden ? 'dm' : 'public',
+      },
+      {
+        kind: `${ctx.action}_detail`,
+        payload: { combatantId: c.id, amount, ...detail, hpAfter: updated.hpCurrent },
+        visibility: 'dm',
+      },
+    ],
+    result: { combatantId: c.id, hp: updated.hpCurrent, temp: updated.hpTemp, ...detail },
+  });
+}
+
+async function setCondition(ctx: Ctx): Promise<Response> {
+  const c = combatantOf(ctx, id(ctx.body, 'combatantId')!);
+  const condition = ctx.body.condition;
+  if (!isCondition(condition)) throw new HttpError(400, `condition must be one of ${CONDITIONS.join(', ')}`);
+  const adding = ctx.action === 'apply_condition';
+  const conditions = adding
+    ? c.conditions.includes(condition)
+      ? c.conditions
+      : [...c.conditions, condition]
+    : c.conditions.filter(x => x !== condition);
+  let updated: CombatantRecord = { ...c, conditions };
+  if (c.concentration?.spellId) {
+    const after = concentrationAfterConditions({ spellId: c.concentration.spellId }, { conditions });
+    if (after.ended) updated = { ...updated, concentration: null };
+  }
+  return await commit(ctx, {
+    combatants: [updated],
+    log: [
+      {
+        kind: ctx.action,
+        payload: { combatantId: c.id, name: publicName(c), condition },
+        visibility: c.hidden ? 'dm' : 'public',
+      },
+    ],
+    result: { combatantId: c.id, conditions, concentrationEnded: !!c.concentration?.spellId && !updated.concentration },
+  });
+}
+
+async function deathSave(ctx: Ctx): Promise<Response> {
+  const who = currentControlled(ctx, id(ctx.body, 'combatantId', false));
+  if (!isDying(who)) throw new HttpError(409, `${who.name} is not dying`);
+  if (who.resources.deathSaveDone) throw new HttpError(409, 'The Death Saving Throw of this turn is made');
+  const r = await roll(ctx, {
+    who,
+    kind: 'death_save',
+    label: `Death save: ${who.name}`,
+    bonus: 0,
+    target: 10,
+    mode: 'normal',
+  });
+  const saved = resolveDeathSave(deathOf(who), r.total, r.kept);
+  let updated: CombatantRecord = {
+    ...who,
+    deathSaves: saved.state,
+    resources: { ...who.resources, deathSaveDone: true },
+  };
+  if (saved.outcome === 'regains_1_hp') {
+    const h = heal(healthOf(who, null), 1, saved.state);
+    updated = { ...afterHealth(updated, h.health, h.death, h.events, null), resources: updated.resources };
+  }
+  if (saved.outcome === 'dead') updated = { ...updated, defeated: true };
+  return await commit(ctx, {
+    combatants: [updated],
+    log: [
+      {
+        kind: 'death_save',
+        payload: { combatantId: who.id, name: who.name, outcome: saved.outcome, state: saved.state },
+        visibility: 'public',
+        roll_id: r.id,
+      },
+    ],
+    result: { outcome: saved.outcome, state: saved.state, natural: r.kept },
+  });
+}
+
+async function concentrationSave(ctx: Ctx): Promise<Response> {
+  requireActive(ctx);
+  const who = combatantOf(ctx, id(ctx.body, 'combatantId')!);
+  if (!controls(ctx, who)) throw new HttpError(403, `You do not control ${who.name}`);
+  const dc = who.concentration?.pendingDc;
+  if (!who.concentration?.spellId || !dc) throw new HttpError(409, `${who.name} has no Concentration save to make`);
+  const cc = who.kind === 'character' ? await characterContext(who, ctx.deps, ctx.loaded.combat.campaignId) : null;
+  const bonus = saveBonus('con', cc, ctx.loaded.statBlocks[who.id] ?? null);
+  const effects = conditionEffects(
+    { conditions: who.conditions, exhaustion: cc?.record.exhaustion ?? 0 },
+    { role: 'self', kind: 'save', ability: 'con' },
+  );
+  const mode = resolveRollMode({ advantage: effects.advantage, disadvantage: effects.disadvantage }).mode;
+  const r = await roll(ctx, {
+    who,
+    kind: 'save',
+    label: `Concentration: ${who.name}`,
+    bonus: bonus + effects.d20Penalty,
+    target: dc,
+    mode,
+  });
+  const kept = r.total >= dc && !effects.autoFail;
+  const after = concentrationAfterSave({ spellId: who.concentration.spellId }, kept);
+  return await commit(ctx, {
+    combatants: [{ ...who, concentration: after.ended ? null : { spellId: after.state.spellId, pendingDc: null } }],
+    log: [
+      {
+        kind: 'concentration',
+        payload: { combatantId: who.id, name: publicName(who), kept, dc },
+        visibility: who.hidden ? 'dm' : 'public',
+        roll_id: r.id,
+      },
+    ],
+    result: { kept, total: r.total, dc, ended: after.ended },
+  });
+}
+
+async function setHidden(ctx: Ctx): Promise<Response> {
+  const c = combatantOf(ctx, id(ctx.body, 'combatantId')!);
+  if (typeof ctx.body.hidden !== 'boolean') throw new HttpError(400, 'hidden must be true or false');
+  return await commit(ctx, {
+    combatants: [{ ...c, hidden: ctx.body.hidden }],
+    log: [
+      ...(ctx.body.hidden
+        ? []
+        : [{ kind: 'revealed', payload: { combatantId: c.id, name: c.name }, visibility: 'public' as const }]),
+      { kind: 'set_hidden', payload: { combatantId: c.id, hidden: ctx.body.hidden }, visibility: 'dm' },
+    ],
+    result: { combatantId: c.id, hidden: ctx.body.hidden },
+  });
+}
+
+async function reorderInitiative(ctx: Ctx): Promise<Response> {
+  const order = ids(ctx.body, 'order');
+  const playing = ctx.loaded.combatants.filter(c => !c.removed && c.initiative !== null);
+  if (!order || order.length !== playing.length || !playing.every(c => order.includes(c.id))) {
+    throw new HttpError(400, 'order must list every combatant with Initiative, once each');
+  }
+  const updated = playing.map(c => ({ ...c, initiativeOrder: order.indexOf(c.id) }));
+  const patch: CombatPatch = {};
+  if (ctx.loaded.combat.status === 'active') {
+    const cur = currentId(ctx.loaded.combat);
+    patch.turn_order = order;
+    patch.turn_index = cur ? Math.max(0, order.indexOf(cur)) : 0;
+  }
+  return await commit(ctx, {
+    patch,
+    combatants: updated,
+    log: [{ kind: 'initiative_reordered', payload: {}, visibility: 'public' }],
+    result: { order },
+  });
+}
+
+async function undoLast(ctx: Ctx): Promise<Response> {
+  const last = await ctx.deps.lastAction(ctx.loaded.combat.id);
+  if (!last || last.undone || last.undoOf || !last.before) throw new HttpError(409, 'There is nothing to undo');
+  const before = last.before;
+  return await commit(ctx, {
+    patch: before.combat,
+    combatants: before.combatants,
+    remove: before.added,
+    log: [{ kind: 'undo', payload: { action: last.action }, visibility: 'public' }],
+    result: { undone: last.action, key: last.key },
+    undoable: false,
+    undoOf: last.key,
+  });
+}
+
+async function endCombat(ctx: Ctx): Promise<Response> {
+  if (ctx.loaded.combat.status === 'ended') throw new HttpError(409, 'The combat has already ended');
+  return await commit(ctx, {
+    patch: { status: 'ended', ended_at: ctx.deps.now() },
+    log: [{ kind: 'combat_ended', payload: { round: ctx.loaded.combat.round }, visibility: 'public' }],
+    result: { ended: true },
+    undoable: false,
+  });
+}
+
+async function createCombat(deps: CombatDeps, userId: string, body: Body, key: string): Promise<Response> {
+  const campaignId = id(body, 'campaignId')!;
+  const combatId = id(body, 'combatId')!;
+  const name = text(body, 'name', 80)!;
+  const s = (body.settings ?? {}) as Body;
+  const g = (body.grid ?? {}) as Body;
+  const rule = s.diagonalRule === 'alternating' || s.diagonalRule === 'euclidean' ? s.diagonalRule : 'chebyshev';
+  const outcome = await deps.commit({
+    combatId,
+    campaignId,
+    actor: userId,
+    key,
+    action: 'create_combat',
+    expectedVersion: 0,
+    create: {
+      name,
+      map_id: id(body, 'mapId', false),
+      grid: {
+        squareFt: g.squareFt === undefined ? 5 : int(g, 'squareFt', 1, 100),
+        pxPerSquare: g.pxPerSquare === undefined ? 70 : int(g, 'pxPerSquare', 8, 1000),
+      },
+      settings: {
+        showMonsterOdds: s.showMonsterOdds !== false,
+        groupedInitiative: s.groupedInitiative === true,
+        diagonalRule: rule,
+      },
+    },
+    patch: {},
+    combatants: [],
+    remove: [],
+    secrets: [],
+    log: [{ kind: 'combat_created', payload: { name }, visibility: 'dm' }],
+    result: { combatId },
+    before: null,
+    undoOf: null,
+  });
+  return answer(outcome);
+}
+
+// THE ENTRY POINT -----------------------------------------------------------------------------------------------
+
+const HANDLERS: Record<Exclude<CombatAction, 'create_combat'>, (ctx: Ctx) => Promise<Response>> = {
+  add_combatants: addCombatants,
+  remove_combatant: removeCombatant,
+  roll_initiative: rollInitiative,
+  start,
+  next_turn: endTurnAndNext,
+  move,
+  take_action: doAction,
+  preview_attack: previewAttack,
+  attack,
+  apply_damage: dmHealth,
+  heal: dmHealth,
+  set_temp_hp: dmHealth,
+  apply_condition: setCondition,
+  remove_condition: setCondition,
+  death_save: deathSave,
+  concentration_save: concentrationSave,
+  set_hidden: setHidden,
+  reorder_initiative: reorderInitiative,
+  undo_last: undoLast,
+  end_combat: endCombat,
+};
+
+export async function handle(req: Request, deps: CombatDeps): Promise<Response> {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS_HEADERS });
+  if (req.method !== 'POST') return json(405, { error: 'Use POST' });
+  try {
+    const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? '';
+    const userId = token ? await deps.userFromToken(token) : null;
+    if (!userId) throw new HttpError(401, 'Sign in first');
+    const body = (await req.json().catch(() => null)) as Body | null;
+    if (!body || typeof body !== 'object') throw new HttpError(400, 'Send a JSON object');
+    const action = body.action as CombatAction;
+    if (action !== 'preview_attack' && !(MUTATING as readonly string[]).includes(action)) {
+      throw new HttpError(400, 'Unknown action');
+    }
+    const campaignId = id(body, 'campaignId')!;
+    const role = await deps.roleIn(campaignId, userId);
+    if (!role) throw new HttpError(403, 'Only members of this campaign can do that');
+    const isDm = role === 'dm';
+    if (role === 'spectator') throw new HttpError(403, 'Spectators watch: they cannot act');
+    if (DM_ONLY.includes(action) && !isDm) throw new HttpError(403, 'Only the DM can do that');
+
+    let key = '';
+    if (action !== 'preview_attack') {
+      const k = body.idempotencyKey;
+      if (typeof k !== 'string' || k.length < 8 || k.length > 100) {
+        throw new HttpError(400, 'idempotencyKey of 8 to 100 characters is required');
+      }
+      key = k;
+    }
+    if (action === 'create_combat') return await createCombat(deps, userId, body, key);
+
+    const combatId = id(body, 'combatId')!;
+    if (action !== 'preview_attack') {
+      // a repeated request gets the first answer, without rolling again
+      const stored = await deps.findAction(combatId, key);
+      if (stored) return json(200, { result: stored.result, replayed: true });
+    }
+    const loaded = await deps.loadCombat(combatId);
+    if (!loaded || loaded.combat.campaignId !== campaignId) throw new HttpError(404, 'No such combat in this campaign');
+    if (action !== 'preview_attack') {
+      const version = body.version;
+      if (typeof version !== 'number' || !Number.isInteger(version)) throw new HttpError(400, 'version is missing');
+      if (version !== loaded.combat.version) {
+        throw new HttpError(409, 'The combat changed: refresh and try again', { version: loaded.combat.version });
+      }
+    }
+    return await HANDLERS[action]({ deps, userId, role, isDm, body, action, key, loaded });
+  } catch (e) {
+    if (e instanceof HttpError) return json(e.status, { error: e.message, ...e.extra });
+    console.error(e);
+    return json(500, { error: 'Something went wrong on the server' });
+  }
+}

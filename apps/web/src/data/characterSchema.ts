@@ -84,6 +84,16 @@ export const characterSheetSchema = z.object({
       backstory: z.string().max(4000),
     })
     .optional(),
+  // P5-3: the weapon masteries the character has unlocked; P5-4: death saves mirrored by the combat function
+  masteries: z.array(z.enum(['cleave', 'graze', 'nick', 'push', 'sap', 'slow', 'topple', 'vex'])).optional(),
+  deathSaves: z
+    .object({
+      status: z.enum(['up', 'dying', 'stable', 'dead']),
+      successes: z.number().int().min(0).max(3),
+      failures: z.number().int().min(0).max(3),
+    })
+    .nullable()
+    .optional(),
 }) satisfies z.ZodType<CharacterSheet>;
 
 export const effectDurationSchema = z.discriminatedUnion('kind', [

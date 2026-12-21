@@ -1,0 +1,983 @@
+// P5-4: tests for the combat function, with the database replaced by an in-memory stand-in that follows the same
+// rules as public.combat_commit (version check, idempotency keys, upserts, the log, undo marks).
+//   pnpm test:functions
+import assert from 'node:assert/strict';
+import { BRANNOC, BRANNOC_ITEMS } from '../_shared/rules-engine/index.ts';
+import type { CharacterRecord, ItemRow } from '../roll/handler.ts';
+import {
+  handle,
+  monsterAttack,
+  rollDice,
+  splitDamage,
+  type ActionRecord,
+  type CombatDeps,
+  type CombatantRecord,
+  type CombatRecord,
+  type CommitArgs,
+  type LogEntry,
+  type MonsterBlock,
+  type RollD20NoTarget,
+} from './handler.ts';
+
+const CAMPAIGN = '00000000-0000-4000-8000-000000000001';
+const OTHER_CAMPAIGN = '00000000-0000-4000-8000-000000000002';
+const COMBAT = '00000000-0000-4000-8000-0000000000c1';
+const BRANNOC_ID = '00000000-0000-4000-8000-0000000000b1';
+const SERA_ID = '00000000-0000-4000-8000-0000000000b2';
+const USERS: Record<string, string> = {
+  'token-dm': 'dm',
+  'token-player': 'player',
+  'token-sera': 'sera',
+  'token-watcher': 'watcher',
+  'token-outsider': 'outsider',
+};
+const GEAR: ItemRow[] = BRANNOC_ITEMS.map(i => ({ ...i, equipped: i.kind !== 'gear' }));
+const { name: _n, xp: _x, ...sheet } = BRANNOC;
+
+/** A made-up monster for the tests (not an SRD creature). */
+const RAIDER: MonsterBlock = {
+  name: 'Raider',
+  size: ['Medium'],
+  armourClass: 12,
+  hitPoints: 11,
+  initiative: { bonus: 1 },
+  speeds: { walk: 30 },
+  abilityScores: { str: 12, dex: 12, con: 12, int: 10, wis: 10, cha: 10 },
+  saves: { str: 1, dex: 1, con: 1, int: 0, wis: 0, cha: 0 },
+  damageResistances: [],
+  actions: [{ name: 'Club', description: 'Melee Attack Roll: +3, reach 5 ft. Hit: 3 (1d4 + 1) Bludgeoning damage.' }],
+  attacks: [
+    { name: 'Club', attackBonus: 3, reachOrRange: 'reach 5 ft.', damage: [{ dice: '1d4 + 1', type: 'bludgeoning' }] },
+  ],
+};
+
+interface Store {
+  combats: Record<string, CombatRecord>;
+  combatants: Record<string, Omit<CombatantRecord, 'ownerId'> & { combatId: string }>;
+  secrets: Record<string, MonsterBlock | null>;
+  log: (LogEntry & { combatId: string; seq: number })[];
+  actions: (ActionRecord & { combatId: string; result: unknown })[];
+}
+
+function world(over: { d20?: number[]; dice?: number[]; role?: Record<string, 'player' | 'spectator'> } = {}) {
+  const d20 = [...(over.d20 ?? [])];
+  const dice = [...(over.dice ?? [])];
+  const rolls: RollD20NoTarget[] = [];
+  const commits: CommitArgs[] = [];
+  let ids = 0;
+  const store: Store = { combats: {}, combatants: {}, secrets: {}, log: [], actions: [] };
+  const characters: Record<string, CharacterRecord> = {
+    [BRANNOC_ID]: {
+      id: BRANNOC_ID,
+      campaignId: CAMPAIGN,
+      ownerId: 'player',
+      name: 'Brannoc',
+      sheet,
+      xp: 6900,
+      levelApplied: 5,
+      conditions: [],
+      exhaustion: 0,
+    },
+    [SERA_ID]: {
+      id: SERA_ID,
+      campaignId: CAMPAIGN,
+      ownerId: 'sera',
+      name: 'Sera',
+      sheet: { ...sheet, masteries: ['sap'] },
+      xp: 6900,
+      levelApplied: 5,
+      conditions: [],
+      exhaustion: 0,
+    },
+  };
+  const owner = (c: { characterId: string | null }) =>
+    c.characterId ? (characters[c.characterId]?.ownerId ?? null) : null;
+  const deps: CombatDeps = {
+    userFromToken: t => Promise.resolve(USERS[t] ?? null),
+    roleIn: (campaign, user) =>
+      Promise.resolve(
+        campaign !== CAMPAIGN || user === 'outsider'
+          ? null
+          : user === 'dm'
+            ? 'dm'
+            : user === 'watcher'
+              ? 'spectator'
+              : (over.role?.[user] ?? 'player'),
+      ),
+    loadCombat: combatId => {
+      const combat = store.combats[combatId];
+      if (!combat) return Promise.resolve(null);
+      const list = Object.values(store.combatants)
+        .filter(c => c.combatId === combatId)
+        .map(({ combatId: _c, ...c }) => structured({ ...c, ownerId: owner(c) }));
+      return Promise.resolve({
+        combat: structured(combat),
+        combatants: list,
+        statBlocks: Object.fromEntries(list.map(c => [c.id, store.secrets[c.id] ?? null])),
+      });
+    },
+    findAction: (combatId, key) => {
+      const a = store.actions.find(x => x.combatId === combatId && x.key === key);
+      return Promise.resolve(a ? { result: a.result } : null);
+    },
+    lastAction: combatId => {
+      const list = store.actions.filter(a => a.combatId === combatId);
+      return Promise.resolve(list.length ? structured(list[list.length - 1]) : null);
+    },
+    commit: args => {
+      commits.push(structured(args));
+      const dup = store.actions.find(a => a.combatId === args.combatId && a.key === args.key);
+      if (dup)
+        return Promise.resolve({
+          status: 'duplicate',
+          version: store.combats[args.combatId]?.version ?? null,
+          result: dup.result,
+        });
+      let version: number;
+      if (args.create) {
+        if (store.combats[args.combatId]) return Promise.resolve({ status: 'conflict' });
+        store.combats[args.combatId] = {
+          id: args.combatId,
+          campaignId: args.campaignId,
+          mapId: args.create.map_id,
+          name: args.create.name,
+          status: 'setup',
+          round: 0,
+          turnIndex: 0,
+          turnOrder: [],
+          marks: [],
+          version: 1,
+          grid: args.create.grid,
+          settings: args.create.settings,
+          startedAt: null,
+          endedAt: null,
+        };
+        version = 1;
+      } else {
+        const c = store.combats[args.combatId];
+        if (!c || c.campaignId !== args.campaignId) return Promise.resolve({ status: 'missing' });
+        if (c.version !== args.expectedVersion) return Promise.resolve({ status: 'conflict', version: c.version });
+        const p = args.patch;
+        store.combats[args.combatId] = {
+          ...c,
+          name: p.name ?? c.name,
+          status: p.status ?? c.status,
+          round: p.round ?? c.round,
+          turnIndex: p.turn_index ?? c.turnIndex,
+          turnOrder: p.turn_order ?? c.turnOrder,
+          marks: p.marks ?? c.marks,
+          settings: p.settings ?? c.settings,
+          startedAt: 'started_at' in p ? (p.started_at ?? null) : c.startedAt,
+          endedAt: 'ended_at' in p ? (p.ended_at ?? null) : c.endedAt,
+          version: c.version + 1,
+        };
+        version = c.version + 1;
+      }
+      for (const row of args.combatants) {
+        const { ownerId: _o, ...rest } = row;
+        store.combatants[row.id] = structured({ ...rest, combatId: args.combatId });
+      }
+      for (const id of args.remove) delete store.combatants[id];
+      for (const s of args.secrets) store.secrets[s.combatant_id] = s.stat_block;
+      let seq = store.log.filter(l => l.combatId === args.combatId).length;
+      for (const l of args.log) store.log.push({ ...l, combatId: args.combatId, seq: ++seq });
+      store.actions.push({
+        combatId: args.combatId,
+        key: args.key,
+        action: args.action,
+        before: args.before,
+        undoOf: args.undoOf,
+        undone: false,
+        result: args.result,
+      });
+      if (args.undoOf) {
+        const undone = store.actions.find(a => a.combatId === args.combatId && a.key === args.undoOf);
+        if (undone) undone.undone = true;
+      }
+      return Promise.resolve({ status: 'ok', version, result: args.result });
+    },
+    loadCharacter: id => Promise.resolve(characters[id] ?? null),
+    loadEffects: () => Promise.resolve([]),
+    loadItems: () => Promise.resolve(GEAR),
+    gameSeconds: () => Promise.resolve(0),
+    itemRequirements: () => Promise.resolve(true),
+    loadMonster: ref => Promise.resolve(ref === 'srd:raider' ? structured(RAIDER) : null),
+    rollD20: args => {
+      rolls.push(args);
+      const n = args.p_mode === 'normal' ? 1 : 2;
+      const got = Array.from({ length: n }, () => d20.shift() ?? 10);
+      const kept =
+        args.p_mode === 'advantage' ? Math.max(...got) : args.p_mode === 'disadvantage' ? Math.min(...got) : got[0];
+      return Promise.resolve({
+        data: { id: `roll-${rolls.length}`, dice: got, kept, total: kept + args.p_bonus },
+        error: null,
+      });
+    },
+    randomInt: sides => Math.min(sides, dice.shift() ?? Math.ceil(sides / 2)),
+    newId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
+    now: () => '2026-12-21T12:00:00.000Z',
+  };
+  return { deps, store, rolls, commits, d20, dice, characters };
+}
+
+function structured<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+let keys = 0;
+const key = () => `test-key-${++keys}`;
+
+async function call(deps: CombatDeps, token: string | null, body: Record<string, unknown>) {
+  const res = await handle(
+    new Request('http://localhost/combat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    }),
+    deps,
+  );
+  return { status: res.status, body: await res.json() };
+}
+
+type World = ReturnType<typeof world>;
+const version = (w: World) => w.store.combats[COMBAT].version;
+const byName = (w: World, name: string) => Object.values(w.store.combatants).find(c => c.name === name)!;
+const current = (w: World) => w.store.combats[COMBAT].turnOrder[w.store.combats[COMBAT].turnIndex];
+
+/** Sends an action with the current version and a fresh idempotency key. */
+async function act(w: World, token: string, action: string, body: Record<string, unknown> = {}) {
+  return await call(w.deps, token, {
+    action,
+    campaignId: CAMPAIGN,
+    combatId: COMBAT,
+    version: w.store.combats[COMBAT]?.version,
+    idempotencyKey: key(),
+    ...body,
+  });
+}
+
+/** A combat with Brannoc, Sera and two Raiders, set up but not started. */
+async function setUp(w: World) {
+  const made = await call(w.deps, 'token-dm', {
+    action: 'create_combat',
+    campaignId: CAMPAIGN,
+    combatId: COMBAT,
+    name: 'Ambush at the ford',
+    idempotencyKey: key(),
+  });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const added = await act(w, 'token-dm', 'add_combatants', {
+    combatants: [
+      { characterId: BRANNOC_ID, x: 0, y: 0 },
+      { characterId: SERA_ID, x: 0, y: 1 },
+      { monsterRef: 'srd:raider', x: 1, y: 0 },
+      { monsterRef: 'srd:raider', x: 6, y: 6 },
+    ],
+  });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+}
+
+/** Set up, Initiative rolled so the order is Brannoc, Raider, Sera, Raider 2, and started. */
+async function running(over: Parameters<typeof world>[0] = {}) {
+  const w = world(over);
+  await setUp(w);
+  // the order of the rolls is the order of the combatants: Brannoc, Sera, Raider, Raider 2
+  w.d20.push(18, 5, 12, 2);
+  const rolled = await act(w, 'token-dm', 'roll_initiative');
+  assert.equal(rolled.status, 200, JSON.stringify(rolled.body));
+  const started = await act(w, 'token-dm', 'start');
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  return w;
+}
+
+// PARSING -----------------------------------------------------------------------------------------------------------
+
+Deno.test('splitDamage and rollDice read the engine’s damage expressions', () => {
+  assert.deepEqual(splitDamage('1d8+4'), { dice: '1d8', modifier: 4 });
+  assert.deepEqual(splitDamage('2d6 + 1d4 - 1'), { dice: '2d6+1d4', modifier: -1 });
+  assert.equal(
+    rollDice('2d8+1d6', () => 3),
+    9,
+  );
+  assert.equal(
+    rollDice('1', () => 6),
+    1,
+  );
+});
+
+Deno.test('monsterAttack reads reach, range and leaves out damage that needs a condition', () => {
+  const thrower: MonsterBlock = {
+    ...RAIDER,
+    actions: [
+      {
+        name: 'Spear',
+        description:
+          'Melee or Ranged Attack Roll: +4, reach 5 ft. or range 20/60 ft. Hit: 5 (1d6 + 2) Piercing damage, plus 2 (1d4) Piercing damage if the attack roll had Advantage.',
+      },
+    ],
+    attacks: [
+      {
+        name: 'Spear',
+        attackBonus: 4,
+        reachOrRange: 'reach 5 ft. or range 20/60 ft.',
+        damage: [
+          { dice: '1d6 + 2', type: 'piercing' },
+          { dice: '1d4', type: 'piercing' },
+        ],
+      },
+    ],
+  };
+  const near = monsterAttack(thrower, 'spear', 5)!;
+  assert.equal(near.kind, 'melee');
+  assert.deepEqual(near.damage, [{ dice: '1d6', type: 'piercing', modifier: 2 }]);
+  const far = monsterAttack(thrower, 'Spear', 30)!;
+  assert.equal(far.kind, 'ranged');
+  assert.deepEqual(far.range, { normal: 20, long: 60 });
+  assert.equal(monsterAttack(thrower, 'Bite', 5), null);
+});
+
+// AUTHORISATION AND REQUESTS ---------------------------------------------------------------------------------------
+
+Deno.test('a request needs a signed-in member, a known action and an idempotency key', async () => {
+  const w = world();
+  assert.equal((await call(w.deps, null, { action: 'start' })).status, 401);
+  assert.equal((await call(w.deps, 'token-outsider', { action: 'start', campaignId: CAMPAIGN })).status, 403);
+  assert.equal((await call(w.deps, 'token-dm', { action: 'explode', campaignId: CAMPAIGN })).status, 400);
+  const noKey = await call(w.deps, 'token-dm', {
+    action: 'create_combat',
+    campaignId: CAMPAIGN,
+    combatId: COMBAT,
+    name: 'x',
+  });
+  assert.equal(noKey.status, 400);
+  assert.match(noKey.body.error, /idempotencyKey/);
+});
+
+Deno.test('create_combat: DM only; repeating the key returns the first answer', async () => {
+  const w = world();
+  const body = {
+    action: 'create_combat',
+    campaignId: CAMPAIGN,
+    combatId: COMBAT,
+    name: 'Bridge',
+    idempotencyKey: 'create-once',
+  };
+  assert.equal((await call(w.deps, 'token-player', body)).status, 403);
+  const first = await call(w.deps, 'token-dm', body);
+  assert.equal(first.status, 200);
+  const again = await call(w.deps, 'token-dm', body);
+  assert.equal(again.status, 200);
+  assert.equal(again.body.replayed, true);
+  assert.equal(Object.keys(w.store.combats).length, 1);
+  // a second combat with the same id and a new key is refused
+  assert.equal((await call(w.deps, 'token-dm', { ...body, idempotencyKey: 'create-twice' })).status, 409);
+});
+
+Deno.test('a combat in another campaign is not found', async () => {
+  const w = world();
+  await setUp(w);
+  const res = await call(w.deps, 'token-dm', {
+    action: 'start',
+    campaignId: OTHER_CAMPAIGN,
+    combatId: COMBAT,
+    version: version(w),
+    idempotencyKey: key(),
+  });
+  assert.equal(res.status, 403);
+});
+
+Deno.test('add_combatants: characters from their sheets, monsters from the stat block, numbered; DM only', async () => {
+  const w = world();
+  await setUp(w);
+  const brannoc = byName(w, 'Brannoc');
+  assert.equal(brannoc.hpMax, 50);
+  assert.equal(brannoc.hpCurrent, 39);
+  assert.equal(brannoc.side, 'party');
+  assert.equal(byName(w, 'Raider').ac, 12);
+  assert.equal(byName(w, 'Raider 2').hpMax, 11);
+  assert.deepEqual(w.store.secrets[byName(w, 'Raider').id], RAIDER);
+  assert.equal(
+    (await act(w, 'token-player', 'add_combatants', { combatants: [{ monsterRef: 'srd:raider' }] })).status,
+    403,
+  );
+  assert.equal((await act(w, 'token-dm', 'add_combatants', { combatants: [{ characterId: BRANNOC_ID }] })).status, 409);
+  assert.equal(
+    (await act(w, 'token-dm', 'add_combatants', { combatants: [{ monsterRef: 'srd:dragon' }] })).status,
+    404,
+  );
+});
+
+Deno.test('stale version: 409 with the current version, and nothing is written', async () => {
+  const w = world();
+  await setUp(w);
+  const before = w.commits.length;
+  const res = await call(w.deps, 'token-dm', {
+    action: 'roll_initiative',
+    campaignId: CAMPAIGN,
+    combatId: COMBAT,
+    version: version(w) - 1,
+    idempotencyKey: key(),
+  });
+  assert.equal(res.status, 409);
+  assert.equal(res.body.version, version(w));
+  assert.equal(w.commits.length, before);
+  assert.equal(w.rolls.length, 0);
+});
+
+Deno.test(
+  'every mutating action: stale version 409, spectators 403, repeated key returns the stored answer',
+  async () => {
+    const actions = [
+      'add_combatants',
+      'remove_combatant',
+      'roll_initiative',
+      'start',
+      'next_turn',
+      'move',
+      'take_action',
+      'attack',
+      'apply_damage',
+      'heal',
+      'set_temp_hp',
+      'apply_condition',
+      'remove_condition',
+      'death_save',
+      'concentration_save',
+      'set_hidden',
+      'reorder_initiative',
+      'undo_last',
+      'end_combat',
+    ];
+    const w = await running();
+    for (const action of actions) {
+      const stale = await call(w.deps, 'token-dm', {
+        action,
+        campaignId: CAMPAIGN,
+        combatId: COMBAT,
+        version: version(w) + 5,
+        idempotencyKey: key(),
+      });
+      assert.equal(stale.status, 409, `${action}: stale version`);
+      const watcher = await act(w, 'token-watcher', action);
+      assert.equal(watcher.status, 403, `${action}: spectator`);
+    }
+    // a stored key answers before anything is checked or rolled
+    const raider = byName(w, 'Raider');
+    const first = await call(w.deps, 'token-dm', {
+      action: 'apply_damage',
+      campaignId: CAMPAIGN,
+      combatId: COMBAT,
+      version: version(w),
+      idempotencyKey: 'damage-once',
+      combatantId: raider.id,
+      amount: 3,
+      type: 'fire',
+    });
+    assert.equal(first.status, 200);
+    const replay = await call(w.deps, 'token-dm', {
+      action: 'apply_damage',
+      campaignId: CAMPAIGN,
+      combatId: COMBAT,
+      version: 1,
+      idempotencyKey: 'damage-once',
+      combatantId: raider.id,
+      amount: 3,
+      type: 'fire',
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body.replayed, true);
+    assert.deepEqual(replay.body.result, first.body.result);
+    assert.equal(byName(w, 'Raider').hpCurrent, 8);
+  },
+);
+
+// INITIATIVE AND TURNS ---------------------------------------------------------------------------------------------
+
+Deno.test('roll_initiative: the server rolls with the stored bonus; a client bonus and mode are ignored', async () => {
+  const w = world();
+  await setUp(w);
+  w.d20.push(18, 5, 12, 2);
+  const res = await act(w, 'token-dm', 'roll_initiative', { bonus: 30, mode: 'advantage', total: 99 });
+  assert.equal(res.status, 200);
+  assert.ok(w.rolls.every(r => r.p_kind === 'initiative' && r.p_mode === 'normal'));
+  assert.equal(w.rolls[0].p_bonus, 1); // Brannoc: Dexterity 12
+  assert.equal(byName(w, 'Brannoc').initiative, 19);
+  // monsters' rolls are hidden from the players' feed
+  assert.equal(w.rolls[2].p_hidden, true);
+  assert.equal(w.rolls[2].p_character, null);
+});
+
+Deno.test('roll_initiative: a player rolls only for their own character; surprise gives Disadvantage', async () => {
+  const w = world();
+  await setUp(w);
+  const sera = byName(w, 'Sera');
+  assert.equal((await act(w, 'token-player', 'roll_initiative', { combatantIds: [sera.id] })).status, 403);
+  const mine = await act(w, 'token-player', 'roll_initiative');
+  assert.equal(mine.status, 200);
+  assert.deepEqual(
+    mine.body.result.initiative.map((x: { id: string }) => x.id),
+    [byName(w, 'Brannoc').id],
+  );
+  assert.equal((await act(w, 'token-player', 'roll_initiative', { surprised: [sera.id] })).status, 403);
+  w.d20.push(15, 4);
+  await act(w, 'token-dm', 'roll_initiative', { combatantIds: [sera.id], surprised: [sera.id] });
+  assert.equal(w.rolls[w.rolls.length - 1].p_mode, 'disadvantage');
+  assert.equal(byName(w, 'Sera').initiative, 5);
+});
+
+Deno.test('start: needs everyone’s Initiative, ranks them, and gives the first turn its resources', async () => {
+  const w = world();
+  await setUp(w);
+  assert.equal((await act(w, 'token-dm', 'start')).status, 409);
+  w.d20.push(18, 5, 12, 2);
+  await act(w, 'token-dm', 'roll_initiative');
+  assert.equal((await act(w, 'token-player', 'start')).status, 403);
+  const res = await act(w, 'token-dm', 'start');
+  assert.equal(res.status, 200);
+  const c = w.store.combats[COMBAT];
+  assert.equal(c.status, 'active');
+  assert.equal(c.round, 1);
+  assert.deepEqual(
+    c.turnOrder.map(id => w.store.combatants[id].name),
+    ['Brannoc', 'Raider', 'Sera', 'Raider 2'],
+  );
+  assert.equal(byName(w, 'Brannoc').resources.actions, 1);
+  assert.equal(byName(w, 'Sera').resources.actions, 0);
+  assert.equal((await act(w, 'token-dm', 'start')).status, 409);
+});
+
+Deno.test('next_turn: only the current combatant’s player or the DM; rounds advance', async () => {
+  const w = await running();
+  assert.equal((await act(w, 'token-sera', 'next_turn')).status, 403);
+  assert.equal((await act(w, 'token-player', 'next_turn')).status, 200);
+  assert.equal(w.store.combatants[current(w)].name, 'Raider');
+  assert.equal(byName(w, 'Brannoc').resources.actions, 0);
+  await act(w, 'token-dm', 'next_turn');
+  await act(w, 'token-sera', 'next_turn');
+  const res = await act(w, 'token-dm', 'next_turn');
+  assert.equal(res.body.result.round, 2);
+  assert.equal(w.store.combatants[current(w)].name, 'Brannoc');
+});
+
+// MOVEMENT AND ACTIONS -----------------------------------------------------------------------------------------------
+
+Deno.test(
+  'move: spends movement along the path, lists Opportunity Attacks, refuses too far and out of turn',
+  async () => {
+    const w = await running();
+    // Brannoc (speed 25) leaves the Raider's reach: the Raider may make an Opportunity Attack
+    const res = await act(w, 'token-player', 'move', {
+      path: [
+        { x: -1, y: 0 },
+        { x: -2, y: 0 },
+      ],
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.result.feet, 10);
+    assert.equal(res.body.result.movementRemainingFt, 15);
+    assert.deepEqual(
+      res.body.result.opportunityAttacks.map((o: { name: string }) => o.name),
+      ['Raider'],
+    );
+    assert.equal(byName(w, 'Brannoc').x, -2);
+    const far = await act(w, 'token-player', 'move', { path: [-3, -4, -5, -6].map(x => ({ x, y: 0 })) });
+    assert.equal(far.status, 409);
+    assert.match(far.body.error, /15 ft/);
+    assert.equal(
+      (await act(w, 'token-sera', 'move', { combatantId: byName(w, 'Sera').id, path: [{ x: 0, y: 2 }] })).status,
+      409,
+    );
+    assert.equal((await act(w, 'token-player', 'move', { path: [{ x: 5, y: 5 }] })).status, 400);
+  },
+);
+
+Deno.test('take_action: Disengage stops Opportunity Attacks; a second action is refused', async () => {
+  const w = await running();
+  assert.equal((await act(w, 'token-player', 'take_action', { choice: 'disengage' })).status, 200);
+  const moved = await act(w, 'token-player', 'move', { path: [{ x: -1, y: 0 }] });
+  assert.deepEqual(moved.body.result.opportunityAttacks, []);
+  const again = await act(w, 'token-player', 'take_action', { choice: 'dodge' });
+  assert.equal(again.status, 409);
+  assert.match(again.body.error, /No action left/);
+  assert.equal(
+    (await act(w, 'token-sera', 'take_action', { combatantId: byName(w, 'Sera').id, choice: 'dash' })).status,
+    409,
+  );
+});
+
+Deno.test('take_action: Dash adds the Speed again; Hide rolls Stealth against DC 15 on the server', async () => {
+  const w = await running();
+  await act(w, 'token-player', 'take_action', { choice: 'dash' });
+  assert.equal(byName(w, 'Brannoc').resources.movementRemainingFt, 50);
+  await act(w, 'token-player', 'next_turn');
+  await act(w, 'token-dm', 'next_turn');
+  w.d20.push(14);
+  const hid = await act(w, 'token-sera', 'take_action', { choice: 'hide', bonus: 20 });
+  assert.equal(hid.status, 200);
+  const roll = w.rolls[w.rolls.length - 1];
+  assert.equal(roll.p_target, 15);
+  assert.notEqual(roll.p_bonus, 20);
+  assert.equal(hid.body.result.hide.success, roll.p_bonus + 14 >= 15);
+});
+
+// ATTACKS ------------------------------------------------------------------------------------------------------------
+
+Deno.test('attack: the server rolls the d20 and damage; a client bonus, mode and damage are ignored', async () => {
+  const w = await running({ dice: [6] });
+  const raider = byName(w, 'Raider');
+  w.d20.push(9);
+  const res = await act(w, 'token-player', 'attack', {
+    targetId: raider.id,
+    weaponId: 'longsword',
+    bonus: 40,
+    mode: 'advantage',
+    damage: 99,
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const roll = w.rolls[w.rolls.length - 1];
+  assert.equal(roll.p_kind, 'attack');
+  assert.equal(roll.p_mode, 'normal');
+  assert.equal(roll.p_bonus, 7); // Strength +3, Proficiency +3, +1 weapon
+  assert.equal(roll.p_target, null); // the Raider's armour class stays out of the roll feed
+  assert.equal(res.body.result.hit, true);
+  // 1d8 showed 6, +3 Strength +1 magic = 10 of the Raider's 11
+  assert.equal(byName(w, 'Raider').hpCurrent, 1);
+  assert.equal(res.body.result.healthBand, 'near_death');
+  assert.equal(res.body.result.hpAfter, undefined);
+  // the attack used the Attack action
+  assert.equal(byName(w, 'Brannoc').resources.actions, 0);
+  assert.equal(byName(w, 'Brannoc').resources.attacksRemaining, 0);
+  // the public log has no hit points of the monster; the DM entry does
+  const pub = w.store.log.filter(l => l.kind === 'attack');
+  assert.equal(pub[0].visibility, 'public');
+  assert.equal('hpAfter' in pub[0].payload, false);
+  assert.equal(w.store.log.find(l => l.kind === 'attack_detail')!.payload.hpAfter, 1);
+});
+
+Deno.test(
+  'attack: a second attack without one left is refused; another player cannot attack with Brannoc',
+  async () => {
+    const w = await running();
+    const raider = byName(w, 'Raider');
+    assert.equal(
+      (
+        await act(w, 'token-sera', 'attack', {
+          attackerId: byName(w, 'Brannoc').id,
+          targetId: raider.id,
+          weaponId: 'longsword',
+        })
+      ).status,
+      403,
+    );
+    w.d20.push(2);
+    assert.equal((await act(w, 'token-player', 'attack', { targetId: raider.id, weaponId: 'longsword' })).status, 200);
+    const second = await act(w, 'token-player', 'attack', { targetId: raider.id, weaponId: 'longsword' });
+    assert.equal(second.status, 409);
+    assert.match(second.body.error, /No action left/);
+  },
+);
+
+Deno.test(
+  'attack: out of turn is refused unless it is a Reaction; an Opportunity Attack uses the Reaction',
+  async () => {
+    const w = await running();
+    const brannoc = byName(w, 'Brannoc');
+    const raider = byName(w, 'Raider');
+    const out = await act(w, 'token-dm', 'attack', { attackerId: raider.id, targetId: brannoc.id, weaponId: 'Club' });
+    assert.equal(out.status, 409);
+    w.d20.push(15);
+    const oa = await act(w, 'token-dm', 'attack', {
+      attackerId: raider.id,
+      targetId: brannoc.id,
+      weaponId: 'Club',
+      reaction: true,
+    });
+    assert.equal(oa.status, 200, JSON.stringify(oa.body));
+    assert.equal(byName(w, 'Raider').resources.reactions, 0);
+    // the monster's roll is hidden and not linked to a character
+    assert.equal(w.rolls[w.rolls.length - 1].p_hidden, true);
+    const twice = await act(w, 'token-dm', 'attack', {
+      attackerId: raider.id,
+      targetId: brannoc.id,
+      weaponId: 'Club',
+      reaction: true,
+    });
+    assert.equal(twice.status, 409);
+  },
+);
+
+Deno.test('attack: out of reach is refused before any dice are rolled', async () => {
+  const w = await running();
+  const far = byName(w, 'Raider 2');
+  const before = w.rolls.length;
+  const res = await act(w, 'token-player', 'attack', { targetId: far.id, weaponId: 'longsword' });
+  assert.equal(res.status, 409);
+  assert.match(res.body.error, /reach/);
+  assert.equal(w.rolls.length, before);
+});
+
+Deno.test(
+  'attack: a natural 20 doubles the dice; a character at 0 falls Unconscious and is mirrored as dying',
+  async () => {
+    const w = await running({ dice: [4, 4] });
+    const brannoc = byName(w, 'Brannoc');
+    await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: 36, type: 'slashing' });
+    await act(w, 'token-player', 'next_turn');
+    w.d20.push(20);
+    const res = await act(w, 'token-dm', 'attack', { targetId: brannoc.id, weaponId: 'Club' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.result.critical, true);
+    // 2d4 showed 4 + 4, +1 = 9 against 3 hit points left
+    assert.equal(byName(w, 'Brannoc').hpCurrent, 0);
+    assert.deepEqual(byName(w, 'Brannoc').deathSaves, { status: 'dying', successes: 0, failures: 0 });
+    assert.ok(byName(w, 'Brannoc').conditions.includes('unconscious'));
+  },
+);
+
+Deno.test(
+  'preview_attack: the engine’s odds; a monster’s odds are hidden from players when the DM says so',
+  async () => {
+    const w = await running();
+    const raider = byName(w, 'Raider');
+    const p = await call(w.deps, 'token-player', {
+      action: 'preview_attack',
+      campaignId: CAMPAIGN,
+      combatId: COMBAT,
+      attackerId: byName(w, 'Brannoc').id,
+      targetId: raider.id,
+      weaponId: 'longsword',
+    });
+    assert.equal(p.status, 200);
+    assert.equal(p.body.chance, 0.8); // +7 against AC 12
+    assert.equal(p.body.targetAc, undefined);
+    w.store.combats[COMBAT].settings.showMonsterOdds = false;
+    const masked = await call(w.deps, 'token-player', {
+      action: 'preview_attack',
+      campaignId: CAMPAIGN,
+      combatId: COMBAT,
+      attackerId: byName(w, 'Brannoc').id,
+      targetId: raider.id,
+      weaponId: 'longsword',
+    });
+    assert.equal(masked.body.chance, null);
+    const dm = await call(w.deps, 'token-dm', {
+      action: 'preview_attack',
+      campaignId: CAMPAIGN,
+      combatId: COMBAT,
+      attackerId: byName(w, 'Brannoc').id,
+      targetId: raider.id,
+      weaponId: 'longsword',
+    });
+    assert.equal(dm.body.targetAc, 12);
+  },
+);
+
+Deno.test('Weapon Mastery: Sera has unlocked Sap, so a hit marks the target until her next turn', async () => {
+  const w = await running();
+  await act(w, 'token-player', 'next_turn');
+  await act(w, 'token-dm', 'next_turn');
+  // Sera's longsword has the Sap mastery in the fixture; she has unlocked it
+  const raider = byName(w, 'Raider');
+  await act(w, 'token-dm', 'move', { combatantId: raider.id, path: [{ x: 1, y: 1 }], forced: true });
+  w.d20.push(15);
+  const res = await act(w, 'token-sera', 'attack', { targetId: raider.id, weaponId: 'longsword' });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.result.mastery?.kind, 'sap');
+  assert.equal(w.store.combats[COMBAT].marks.length, 1);
+  // the Raider's next attack has Disadvantage
+  await act(w, 'token-sera', 'next_turn');
+  await act(w, 'token-dm', 'next_turn');
+  await act(w, 'token-player', 'next_turn');
+  const preview = await call(w.deps, 'token-dm', {
+    action: 'preview_attack',
+    campaignId: CAMPAIGN,
+    combatId: COMBAT,
+    attackerId: raider.id,
+    targetId: byName(w, 'Sera').id,
+    weaponId: 'Club',
+  });
+  assert.equal(preview.body.mode.mode, 'disadvantage');
+  // it ends at the start of Sera's next turn
+  await act(w, 'token-dm', 'next_turn');
+  assert.equal(w.store.combats[COMBAT].marks.length, 0);
+});
+
+// HEALTH, CONDITIONS AND SAVES -----------------------------------------------------------------------------------
+
+Deno.test('apply_damage, heal and set_temp_hp: DM only, through the engine', async () => {
+  const w = await running();
+  const brannoc = byName(w, 'Brannoc');
+  assert.equal((await act(w, 'token-player', 'heal', { combatantId: brannoc.id, amount: 5 })).status, 403);
+  await act(w, 'token-dm', 'set_temp_hp', { combatantId: brannoc.id, amount: 5 });
+  assert.equal(byName(w, 'Brannoc').hpTemp, 5);
+  await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: 8, type: 'fire' });
+  assert.equal(byName(w, 'Brannoc').hpTemp, 0);
+  assert.equal(byName(w, 'Brannoc').hpCurrent, 36);
+  await act(w, 'token-dm', 'heal', { combatantId: brannoc.id, amount: 100 });
+  assert.equal(byName(w, 'Brannoc').hpCurrent, 50);
+});
+
+Deno.test('a monster at 0 hit points is defeated and skipped', async () => {
+  const w = await running();
+  const raider = byName(w, 'Raider');
+  await act(w, 'token-dm', 'apply_damage', { combatantId: raider.id, amount: 20, type: 'fire' });
+  assert.equal(byName(w, 'Raider').defeated, true);
+  await act(w, 'token-player', 'next_turn');
+  assert.equal(w.store.combatants[current(w)].name, 'Sera');
+});
+
+Deno.test('conditions: DM only, checked against the list; Incapacitated ends Concentration', async () => {
+  const w = await running();
+  const brannoc = byName(w, 'Brannoc');
+  assert.equal(
+    (await act(w, 'token-player', 'apply_condition', { combatantId: brannoc.id, condition: 'prone' })).status,
+    403,
+  );
+  assert.equal(
+    (await act(w, 'token-dm', 'apply_condition', { combatantId: brannoc.id, condition: 'sleepy' })).status,
+    400,
+  );
+  await act(w, 'token-player', 'take_action', { choice: 'other', label: 'Magic', concentrationSpell: 'bless' });
+  assert.equal(byName(w, 'Brannoc').concentration?.spellId, 'bless');
+  const res = await act(w, 'token-dm', 'apply_condition', { combatantId: brannoc.id, condition: 'stunned' });
+  assert.equal(res.body.result.concentrationEnded, true);
+  await act(w, 'token-dm', 'remove_condition', { combatantId: brannoc.id, condition: 'stunned' });
+  assert.deepEqual(byName(w, 'Brannoc').conditions, []);
+});
+
+Deno.test('concentration_save: due after damage, rolled by the server against the DC', async () => {
+  const w = await running();
+  const brannoc = byName(w, 'Brannoc');
+  assert.equal((await act(w, 'token-player', 'concentration_save', { combatantId: brannoc.id })).status, 409);
+  await act(w, 'token-player', 'take_action', { choice: 'other', label: 'Magic', concentrationSpell: 'bless' });
+  await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: 24, type: 'fire' });
+  assert.equal(byName(w, 'Brannoc').concentration?.pendingDc, 12);
+  w.d20.push(3);
+  const res = await act(w, 'token-player', 'concentration_save', { combatantId: brannoc.id, bonus: 30 });
+  assert.equal(res.status, 200);
+  assert.equal(w.rolls[w.rolls.length - 1].p_target, 12);
+  assert.equal(res.body.result.kept, false);
+  assert.equal(byName(w, 'Brannoc').concentration, null);
+});
+
+Deno.test('death_save: only for the dying current combatant, once a turn; three successes make it stable', async () => {
+  const w = await running();
+  const brannoc = byName(w, 'Brannoc');
+  assert.equal((await act(w, 'token-player', 'death_save')).status, 409);
+  await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: 39, type: 'fire' });
+  w.d20.push(12, 13, 14);
+  assert.equal((await act(w, 'token-sera', 'death_save')).status, 403);
+  assert.equal((await act(w, 'token-player', 'death_save')).body.result.outcome, 'success');
+  assert.equal((await act(w, 'token-player', 'death_save')).status, 409);
+  for (let turn = 0; turn < 2; turn++) {
+    for (let i = 0; i < 4; i++) await act(w, i === 0 ? 'token-player' : 'token-dm', 'next_turn');
+    await act(w, 'token-player', 'death_save');
+  }
+  assert.equal(byName(w, 'Brannoc').deathSaves?.status, 'stable');
+});
+
+Deno.test('set_hidden, reorder_initiative, remove_combatant and end_combat are the DM’s', async () => {
+  const w = await running();
+  const raider2 = byName(w, 'Raider 2');
+  assert.equal((await act(w, 'token-player', 'set_hidden', { combatantId: raider2.id, hidden: true })).status, 403);
+  assert.equal((await act(w, 'token-dm', 'set_hidden', { combatantId: raider2.id, hidden: true })).status, 200);
+  // a hidden combatant does not exist for players
+  assert.equal((await act(w, 'token-player', 'attack', { targetId: raider2.id, weaponId: 'longsword' })).status, 404);
+  const order = [...w.store.combats[COMBAT].turnOrder].reverse();
+  assert.equal((await act(w, 'token-player', 'reorder_initiative', { order })).status, 403);
+  assert.equal((await act(w, 'token-dm', 'reorder_initiative', { order: order.slice(1) })).status, 400);
+  assert.equal((await act(w, 'token-dm', 'reorder_initiative', { order })).status, 200);
+  assert.equal(w.store.combatants[current(w)].name, 'Brannoc');
+  assert.equal((await act(w, 'token-dm', 'remove_combatant', { combatantId: raider2.id })).status, 200);
+  assert.equal(byName(w, 'Raider 2').removed, true);
+  assert.equal((await act(w, 'token-player', 'end_combat')).status, 403);
+  assert.equal((await act(w, 'token-dm', 'end_combat')).status, 200);
+  assert.equal(w.store.combats[COMBAT].status, 'ended');
+  assert.equal((await act(w, 'token-player', 'next_turn')).status, 409);
+});
+
+// UNDO -----------------------------------------------------------------------------------------------------------
+
+Deno.test('undo_last: an attack is undone, restoring hit points and the action economy, once', async () => {
+  const w = await running({ dice: [6] });
+  const raider = byName(w, 'Raider');
+  w.d20.push(15);
+  await act(w, 'token-player', 'attack', { targetId: raider.id, weaponId: 'longsword' });
+  assert.equal(byName(w, 'Raider').hpCurrent, 1);
+  assert.equal(byName(w, 'Brannoc').resources.actions, 0);
+  assert.equal((await act(w, 'token-player', 'undo_last')).status, 403);
+  const undo = await act(w, 'token-dm', 'undo_last');
+  assert.equal(undo.status, 200);
+  assert.equal(undo.body.result.undone, 'attack');
+  assert.equal(byName(w, 'Raider').hpCurrent, 11);
+  assert.equal(byName(w, 'Brannoc').resources.actions, 1);
+  // the log keeps the attack and adds the undo
+  assert.deepEqual(
+    w.store.log.slice(-3).map(l => l.kind),
+    ['attack', 'attack_detail', 'undo'],
+  );
+  assert.equal((await act(w, 'token-dm', 'undo_last')).status, 409);
+});
+
+Deno.test('undo_last: undoing add_combatants removes them again', async () => {
+  const w = world();
+  await setUp(w);
+  await act(w, 'token-dm', 'add_combatants', { combatants: [{ monsterRef: 'srd:raider' }] });
+  assert.ok(byName(w, 'Raider 3'));
+  await act(w, 'token-dm', 'undo_last');
+  assert.equal(byName(w, 'Raider 3'), undefined);
+});
+
+// THE SCRIPTED COMBAT --------------------------------------------------------------------------------------------
+
+Deno.test(
+  'a scripted combat: create, two characters and two monsters, Initiative, three rounds of attacks, end',
+  async () => {
+    const w = await running({ dice: Array(40).fill(3) });
+    const id = (name: string) => byName(w, name).id;
+    for (let round = 1; round <= 3; round++) {
+      assert.equal(w.store.combats[COMBAT].round, round);
+      // Brannoc swings at the Raider next to him
+      w.d20.push(14);
+      if (!byName(w, 'Raider').defeated) {
+        assert.equal(
+          (await act(w, 'token-player', 'attack', { targetId: id('Raider'), weaponId: 'longsword' })).status,
+          200,
+        );
+      }
+      await act(w, 'token-player', 'next_turn');
+      // the Raider hits back if it still can
+      if (w.store.combatants[current(w)].name === 'Raider') {
+        w.d20.push(12);
+        assert.equal((await act(w, 'token-dm', 'attack', { targetId: id('Brannoc'), weaponId: 'Club' })).status, 200);
+        await act(w, 'token-dm', 'next_turn');
+      }
+      // Sera walks up to the second Raider and attacks when she reaches it
+      const sera = byName(w, 'Sera');
+      if (round === 1) {
+        const path = [1, 2, 3, 4, 5].map(n => ({ x: n, y: Math.min(n + 1, 5) }));
+        assert.equal((await act(w, 'token-sera', 'move', { path })).status, 200);
+      }
+      if (sera.x !== null && !byName(w, 'Raider 2').defeated) {
+        w.d20.push(16);
+        await act(w, 'token-sera', 'attack', { targetId: id('Raider 2'), weaponId: 'longsword' });
+      }
+      await act(w, 'token-sera', 'next_turn');
+      if (w.store.combatants[current(w)].name === 'Raider 2') {
+        w.d20.push(8);
+        await act(w, 'token-dm', 'attack', { targetId: id('Sera'), weaponId: 'Club' });
+        await act(w, 'token-dm', 'next_turn');
+      }
+    }
+    assert.equal(byName(w, 'Raider').defeated, true);
+    assert.equal(byName(w, 'Raider 2').defeated, true);
+    const ended = await act(w, 'token-dm', 'end_combat');
+    assert.equal(ended.status, 200);
+    assert.equal(w.store.combats[COMBAT].status, 'ended');
+    // every write went through combat_commit, each with its own key, and the version counted them
+    const keysUsed = new Set(w.commits.map(c => c.key));
+    assert.equal(keysUsed.size, w.commits.length);
+    assert.equal(version(w), w.commits.length);
+    assert.ok(w.store.log.some(l => l.kind === 'attack' && l.payload.hit === true));
+  },
+);

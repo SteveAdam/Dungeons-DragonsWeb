@@ -1368,6 +1368,31 @@ create policy "dm writes positions" on graph_positions for all to authenticated 
     sql: `create or replace function delete_campaign(p_campaign uuid, p_name text) returns void language plpgsql security definer set search_path = public as $$ begin perform require_dm(p_campaign); perform set_config('app.campaign_admin', 'on', true); update campaigns set deleted_at = now() where id = p_campaign; perform set_config('app.campaign_admin', '', true); end $$;`,
     fails: ['T100'],
   },
+  {
+    name: 'players read combatants directly (P5-4)',
+    why: 'monster hit points, armour class and hidden combatants would reach players',
+    sql: `create policy "members read combatants" on combatants for select to authenticated using (is_member(combat_campaign(combat_id)));`,
+    fails: ['T102'],
+  },
+  {
+    name: 'players read the whole combat log (P5-4)',
+    why: 'the DM-only entries would reach players',
+    sql: `drop policy "dms read the log" on combat_log;
+create policy "dms read the log" on combat_log for select to authenticated using (is_member(combat_campaign(combat_id)));`,
+    fails: ['T102'],
+  },
+  {
+    name: 'the combat log loses its append-only trigger (P5-4)',
+    why: 'a finished fight could be rewritten',
+    sql: `drop trigger combat_log_append_only_trg on combat_log;`,
+    fails: ['T102'],
+  },
+  {
+    name: 'anyone signed in can call combat_commit (P5-4)',
+    why: 'a client could write any hit points it likes, past the Edge Function',
+    sql: `grant execute on function combat_commit(uuid, uuid, uuid, text, text, int, jsonb, jsonb, jsonb, uuid[], jsonb, jsonb, jsonb, jsonb, text) to authenticated;`,
+    fails: ['T102'],
+  },
 ];
 
 const dbContainerRunning = () =>

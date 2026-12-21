@@ -25,7 +25,7 @@
     "test:scripts": "node --test scripts/load-sim-stats.test.mjs",
     "engine:sync": "node scripts/sync-engine.mjs",
     "engine:check": "node scripts/sync-engine.mjs --check",
-    "functions:check": "deno check --config supabase/functions/deno.json supabase/functions/roll supabase/functions/create-character supabase/functions/apply-level-up && deno lint --config supabase/functions/deno.json supabase/functions/roll supabase/functions/create-character supabase/functions/apply-level-up",
+    "functions:check": "deno check --config supabase/functions/deno.json supabase/functions/roll supabase/functions/create-character supabase/functions/apply-level-up supabase/functions/combat && deno lint --config supabase/functions/deno.json supabase/functions/roll supabase/functions/create-character supabase/functions/apply-level-up supabase/functions/combat",
     "functions:serve": "supabase functions serve",
     "test:functions": "deno test --no-prompt --config supabase/functions/deno.json supabase/functions",
     "srd:import": "node packages/srd-data/scripts/import.ts",
