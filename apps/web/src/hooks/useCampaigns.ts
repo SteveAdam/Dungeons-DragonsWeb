@@ -132,7 +132,16 @@ export function useTransferCampaign(campaignId: string) {
 
 /** Owner only. */
 export function useDeleteCampaign(campaignId: string) {
-  return useMutation({ mutationFn: (name: string) => deleteCampaign(campaignId, name) });
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => deleteCampaign(campaignId, name),
+    // the list must lose it and the deleted list must offer it back, however recently either was loaded
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.campaigns, exact: true }),
+        client.invalidateQueries({ queryKey: queryKeys.deletedCampaigns }),
+      ]),
+  });
 }
 
 export const useDeletedCampaigns = () =>

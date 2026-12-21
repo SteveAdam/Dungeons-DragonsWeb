@@ -279,14 +279,14 @@ describe('batching and pacing (P4-12)', () => {
     expect(sent.filter(s => s.startsWith('group_moved'))).toHaveLength(2);
   });
 
-  it('never announces presence more than five times in 30 seconds, and the last change gets out', async () => {
+  it('never announces presence more than four times in 32 seconds, and the last change gets out', async () => {
     const player = await joinPaced(PLAYER);
     fake.flush();
     for (let i = 0; i < 40; i++) {
       player.setIdentity({ name: `Name ${i}`, characterId: null, groupId: null });
       await vi.advanceTimersByTimeAsync(500);
     }
-    expect(sent.length).toBeLessThanOrEqual(5);
+    expect(sent.length).toBeLessThanOrEqual(4);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(sent[sent.length - 1]).toBe('track Name 39');
     player.stop();

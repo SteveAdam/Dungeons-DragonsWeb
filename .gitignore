@@ -36,3 +36,6 @@ e2e/playwright-report/
 
 # the Edge Functions log CI writes (P2-12)
 functions.log
+
+# latency numbers the Phase 4 test saves (P4-13)
+e2e/latency/

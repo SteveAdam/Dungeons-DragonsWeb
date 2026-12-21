@@ -11,14 +11,9 @@
 // Local stack only: it refuses any URL that is not 127.0.0.1 or localhost. The accounts are called
 // load-sim-<number>@example.test, have no password, and are deleted with their campaign at the end. It exits with 1
 // when an event is lost or the p95 of a reveal is not under a second.
-import { execSync } from 'node:child_process';
-import { createHmac } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
+import { admin as adminCall, createPeople, join, LABEL, localEnv } from './load-sim-client.mjs';
 import { summary, TARGET_P95_MS } from './load-sim-stats.mjs';
-
-// supabase-js belongs to the app, so it is found from there
-const { createClient } = createRequire(new URL('../apps/web/package.json', import.meta.url))('@supabase/supabase-js');
 
 const { values, positionals } = parseArgs({
   args: process.argv.slice(2).filter(a => a !== '--'),
@@ -42,56 +37,18 @@ const REVEALS = whole('--reveals', values.reveals, 1, 200);
 const LINES = whole('--lines', values.lines, 0, 200);
 const RATE = whole('--rate', values.rate, 1, 5000);
 
-const env = Object.fromEntries(
-  execSync('pnpm exec supabase status -o env', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-    .split(/\r?\n/)
-    .filter(line => line.includes('='))
-    .map(line => {
-      const i = line.indexOf('=');
-      return [line.slice(0, i), line.slice(i + 1).replace(/^"|"$/g, '')];
-    }),
-);
-const api = env.API_URL;
-if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(api ?? '')) {
-  console.error(`Refusing to load ${api}: this script only runs against the local stack (pnpm db:start).`);
+let env;
+try {
+  env = localEnv();
+} catch (e) {
+  console.error(e.message);
   process.exit(2);
 }
+/** Sets the campaign up and takes it away. Everything measured goes through the clients. */
+const admin = (method, path, body) => adminCall(env, method, path, body);
 
-const LABEL = 'load-sim-';
 const CAMPAIGN_NAME = 'Load simulation (safe to delete)';
 const sleep = ms => new Promise(done => setTimeout(done, ms));
-
-/** The service role: sets the campaign up and takes it away. Everything measured goes through the clients. */
-async function admin(method, path, body) {
-  const r = await fetch(`${api}${path}`, {
-    method,
-    headers: {
-      apikey: env.SERVICE_ROLE_KEY,
-      Authorization: `Bearer ${env.SERVICE_ROLE_KEY}`,
-      'Content-Type': 'application/json',
-      Prefer: 'return=representation',
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await r.text();
-  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text}`);
-  return text ? JSON.parse(text) : null;
-}
-
-/** Signed here with the local stack's own secret, because sign-ins are limited to 30 in five minutes. */
-function tokenFor(userId, email) {
-  const part = o => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const now = Math.floor(Date.now() / 1000);
-  const body = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({
-    sub: userId,
-    email,
-    role: 'authenticated',
-    aud: 'authenticated',
-    iat: now,
-    exp: now + 3600,
-  })}`;
-  return `${body}.${createHmac('sha256', env.JWT_SECRET).update(body).digest('base64url')}`;
-}
 
 async function cleanUp() {
   const { users } = await admin('GET', '/auth/v1/admin/users?per_page=1000');
@@ -105,12 +62,10 @@ async function cleanUp() {
 }
 
 async function setUp() {
-  const people = [];
-  for (let i = 0; i < CLIENTS; i++) {
-    const email = `${LABEL}${i}@example.test`;
-    const user = await admin('POST', '/auth/v1/admin/users', { email, email_confirm: true });
-    people.push({ id: user.id, email, name: i === 0 ? 'Load DM' : `Load player ${i}` });
-  }
+  const people = await createPeople(
+    env,
+    Array.from({ length: CLIENTS }, (_, i) => (i === 0 ? 'Load DM' : `Load player ${i}`)),
+  );
   const [dm, ...players] = people;
   const [campaign] = await admin('POST', '/rest/v1/campaigns', { name: CAMPAIGN_NAME, owner_id: dm.id });
   const c = campaign.id;
@@ -149,49 +104,6 @@ async function setUp() {
   return { people, campaignId: c, groupId: group.id, mapId: map.id, pins, npcId: npc.id };
 }
 
-/** One person at the table: an own connection, the app's channels, and their presence. */
-async function join(person, index, campaignId, heard) {
-  const token = tokenFor(person.id, person.email);
-  const client = createClient(api, env.ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    accessToken: async () => token,
-  });
-  await client.realtime.setAuth(token);
-  const topics = [`campaign:${campaignId}`, `user:${campaignId}:${person.id}`];
-  if (index === 0) topics.push(`dm:${campaignId}`);
-  let seen = 0;
-  await Promise.all(
-    topics.map(
-      (topic, i) =>
-        new Promise((done, fail) => {
-          const channel = client.channel(topic, {
-            config: { private: true, ...(i === 0 ? { presence: { key: person.id } } : {}) },
-          });
-          channel.on('broadcast', { event: '*' }, m => heard(person.id, m.event, m.payload?.data));
-          if (i === 0) {
-            channel.on('presence', { event: 'sync' }, () => (seen = Object.keys(channel.presenceState()).length));
-          }
-          channel.subscribe((status, error) => {
-            if (status === 'SUBSCRIBED') {
-              if (i === 0) {
-                void channel.track({
-                  userId: person.id,
-                  name: person.name,
-                  characterId: null,
-                  groupId: null,
-                  status: 'active',
-                  since: new Date().toISOString(),
-                });
-              }
-              done();
-            } else if (status !== 'CLOSED') fail(new Error(`${person.name} could not join: ${status} ${error ?? ''}`));
-          });
-        }),
-    ),
-  );
-  return { ...person, client, seen: () => seen };
-}
-
 async function run() {
   const { people, campaignId, groupId, mapId, pins, npcId } = await setUp();
   const waiting = new Map(); // key -> { kind, at, left: the people who have not had it yet }
@@ -209,7 +121,7 @@ async function run() {
     // ten at a time: everyone arriving in the same instant is not what a table does
     for (let i = 0; i < people.length; i += 10) {
       const some = people.slice(i, i + 10);
-      clients.push(...(await Promise.all(some.map((p, j) => join(p, i + j, campaignId, heard)))));
+      clients.push(...(await Promise.all(some.map((p, j) => join(env, p, { campaignId, isDm: i + j === 0, heard })))));
     }
     const joinedMs = performance.now() - started;
     const [dm, ...players] = clients;
@@ -290,15 +202,14 @@ async function run() {
     );
     return ok;
   } finally {
-    await Promise.all(clients.map(c => c.client.removeAllChannels()));
-    for (const c of clients) await c.client.realtime.disconnect();
+    await Promise.all(clients.map(c => c.leave()));
   }
 }
 
 await cleanUp(); // what a run that was stopped half-way left behind
 let ok = false;
 try {
-  console.log(`Simulating ${CLIENTS} clients (1 DM, ${CLIENTS - 1} players) on ${api}.`);
+  console.log(`Simulating ${CLIENTS} clients (1 DM, ${CLIENTS - 1} players) on ${env.API_URL}.`);
   ok = await run();
 } finally {
   console.log(`Removed the campaign and ${await cleanUp()} test accounts.`);

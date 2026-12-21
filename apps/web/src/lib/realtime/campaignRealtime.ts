@@ -64,10 +64,12 @@ interface BatchedEvent {
 type PresencePace = Pick<BatchOptions, 'intervalMs' | 'limit'>;
 
 /**
- * Supabase allows five presence updates from a client in 30 seconds. Loading a campaign changes a person's entry several
- * times in a moment, so changes close together go out as one.
+ * Supabase allows five presence updates from a client in 30 seconds, and the sixth does not just fail: the server drops
+ * the person's presence and it does not come back (tried on the local stack, 2026-12-20). Its window is measured where
+ * the updates arrive, so this keeps a margin: four in any 32 seconds. Loading a campaign changes a person's entry
+ * several times in a moment, so changes close together go out as one.
  */
-export const PRESENCE_PACE: PresencePace = { intervalMs: 250, limit: { max: 5, perMs: 30_000 } };
+export const PRESENCE_PACE: PresencePace = { intervalMs: 250, limit: { max: 4, perMs: 32_000 } };
 
 type Handler<T extends RealtimeEventType> = (payload: PayloadOf<T>, meta: EventMeta) => void;
 type AnyHandler = (payload: never, meta: EventMeta) => void;

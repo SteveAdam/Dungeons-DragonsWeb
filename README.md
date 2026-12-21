@@ -813,7 +813,7 @@ Breakpoints live in `apps/web/src/styles/breakpoints.ts` and nowhere else. CSS a
 
 **Presence.** The list of people (the avatars in the header) is by party group, with a legend. "In scene" sets itself: the player's group has the spotlight, or is on another map than every DM who has a map open. The DM's map travels in presence only when players may see it.
 
-**Batching.** `realtime.sendBatched(target, type, key, payload)` sends at most one message in 100 ms about each key, and always the last (`lib/realtime/batch.ts`). Fog strokes and group tokens use it; use it for anything that changes many times a second. Hit points have no live event yet, so nothing sends them. Presence is held to the five updates in 30 seconds that Supabase allows.
+**Batching.** `realtime.sendBatched(target, type, key, payload)` sends at most one message in 100 ms about each key, and always the last (`lib/realtime/batch.ts`). Fog strokes and group tokens use it; use it for anything that changes many times a second. Hit points have no live event yet, so nothing sends them. Presence is held to four updates in 32 seconds: Supabase allows five in 30, and the sixth drops the person's presence for good.
 
 **Connection budget.** Every open tab is one connection. A DM sees "7 of 25" in the list of people, a toast at four fifths of the budget and a banner when it is reached. Nobody is turned away. The budget is a campaign setting (5 to 200, default 25; migration `0038_connection_budget.sql`).
 
@@ -875,6 +875,8 @@ and refuses to run against anything that is not local. It takes about three minu
 step 8 (shown with item secrets made readable to members: "A reads item secrets"). `pnpm format` touches every
 file, and `functions:serve` restarts when files change, so wait for it to come back before running the test.
 `e2e/tests/phase3.spec.ts` (P3-9) adds layered maps, region content, the library, groups, discovery, the calendar and weather, and takes under two minutes. A policy weakened on a table it checks fails its step 8. Fixed content goes in through the API as the DM; the search outcome is made certain by a very high Wisdom effect, so the game has no test switch in it. CI runs both in the `e2e` job on a fresh stack and keeps the report and trace when it fails.
+
+`e2e/tests/phase4.spec.ts` (P4-13) is one evening of Phase 4: two groups and the "1 inside" badge, per-group fog, an NPC line and a check with hidden odds (the roll's bonus is the server's), a handout for one player, a ping, an anonymous X-card, a shared session log with a DM box and a script tag, a revealed relationship, and music across five screens. Step 10 adds six simulated players (`scripts/load-sim-client.mjs`, the same clients as `pnpm load:sim`) who ping twice a second, and times 15 reveals and 15 NPC lines from the DM's click to player A's screen; p95 must be under a second. The numbers are printed and saved to `e2e/latency/phase4-latency.json`, which CI keeps as the `phase4-latency` artifact on every run. Step 11 uses the players' own tokens: they cannot join `dm:` or each other's `user:` channels, nor read the other group's fog or dialogue, another's handout or messages, or a page's DM box; each check is soft, so one leak does not hide another. Loosening those six rules at once fails all eleven checks. It takes about three minutes; the limit is ten. The local Realtime server restarts itself about every ten minutes ("rebalancing" in its log), and an event sent in that moment is lost, so a single failed live step there is worth one rerun.
 
 ## Rules content licence
 

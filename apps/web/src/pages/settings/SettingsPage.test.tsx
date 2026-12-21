@@ -37,10 +37,10 @@ const character = (id: string, ownerId: string | null, name: string) => ({
   levelApplied: 1,
 });
 
-function show({ role = 'dm', me = DAN, path = '/campaigns/c1/settings' } = {}) {
-  vi.mocked(membersApi.getMyRole).mockResolvedValue(role as membersApi.Role);
+function show({ role = 'dm' as membersApi.Role | null, me = DAN, path = '/campaigns/c1/settings' } = {}) {
+  vi.mocked(membersApi.getMyRole).mockResolvedValue(role);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <AuthContext.Provider
         value={{
@@ -59,6 +59,7 @@ function show({ role = 'dm', me = DAN, path = '/campaigns/c1/settings' } = {}) {
       </AuthContext.Provider>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 const section = (name: string) => screen.findByRole('region', { name });
 
@@ -88,10 +89,15 @@ beforeEach(() => {
 });
 
 describe('who may open it', () => {
-  it.each(['player', 'spectator'])('sends a %s back to the campaign', async role => {
+  it.each(['player', 'spectator'] as const)('sends a %s back to the campaign', async role => {
     show({ role });
     expect(await screen.findByText('The campaign hub')).toBeInTheDocument();
     expect(campaignsApi.getInviteCode).not.toHaveBeenCalled();
+  });
+
+  it('sends someone with no role, as after the campaign is deleted, to the campaign list and not into the campaign', async () => {
+    show({ role: null });
+    expect(await screen.findByText('The campaign list')).toBeInTheDocument();
   });
 
   it('gives the DM the five sections, and has no accessibility problems', async () => {
@@ -263,6 +269,20 @@ describe('danger zone', () => {
     await user.click(button);
     expect(campaignsApi.deleteCampaign).toHaveBeenCalledWith('c1', 'The Sunken Crown');
     expect(await screen.findByText('The campaign list')).toBeInTheDocument();
+  });
+
+  it('stays on the campaign list when the role is found gone just after the delete (CI, 2026-12-20)', async () => {
+    const user = userEvent.setup();
+    const { client } = show();
+    const zone = await section('Danger zone');
+    await user.type(within(zone).getByRole('textbox'), 'The Sunken Crown');
+    vi.mocked(membersApi.getMyRole).mockResolvedValue(null);
+    const deleted = vi.spyOn(client, 'invalidateQueries');
+    await user.click(within(zone).getByRole('button', { name: 'Delete campaign' }));
+    await client.invalidateQueries();
+    expect(await screen.findByText('The campaign list')).toBeInTheDocument();
+    expect(screen.queryByText('The campaign hub')).not.toBeInTheDocument();
+    expect(deleted).toHaveBeenCalledWith({ queryKey: ['deleted-campaigns'] });
   });
 
   it('transfers to another member after a confirmation', async () => {

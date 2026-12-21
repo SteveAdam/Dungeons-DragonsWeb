@@ -48,7 +48,7 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     # the step limit below fires first, so a hang fails the step and the report is still uploaded
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -82,7 +82,15 @@ jobs:
           cat vite.log
           exit 1
       - run: pnpm test:e2e
-        timeout-minutes: 20
+        timeout-minutes: 25
+      # P4-13: the click-to-screen times of the Phase 4 test, kept on every run, passed or not
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase4-latency
+          path: e2e/latency/
+          if-no-files-found: warn
+          retention-days: 30
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

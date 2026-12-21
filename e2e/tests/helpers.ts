@@ -185,3 +185,25 @@ export async function createCharacter(
   await page.waitForURL(created, { timeout: 5_000 });
   return page.url().split('/').pop() as string;
 }
+
+/** A quiet tone as a WAV file: 8-bit mono, 8 kHz. */
+export function tone(seconds: number, pitch: number): Buffer {
+  const rate = 8000;
+  const samples = Buffer.alloc(seconds * rate);
+  for (let i = 0; i < samples.length; i++)
+    samples[i] = 128 + Math.round(20 * Math.sin((2 * Math.PI * pitch * i) / rate));
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + samples.length, 4);
+  head.write('WAVEfmt ', 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate, 28);
+  head.writeUInt16LE(1, 32);
+  head.writeUInt16LE(8, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(samples.length, 40);
+  return Buffer.concat([head, samples]);
+}

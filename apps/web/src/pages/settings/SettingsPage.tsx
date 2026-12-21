@@ -34,6 +34,8 @@ export default function SettingsPage() {
     if (ready && hash) document.getElementById(hash.slice(1))?.scrollIntoView?.();
   }, [ready, hash]);
 
+  // no role at all means the campaign is gone, deleted from this page a moment ago perhaps: back to the list, not into it
+  if (role.isSuccess && role.data === null) return <Navigate to="/campaigns" replace />;
   if (role.isSuccess && role.data !== 'dm') return <Navigate to={`/campaigns/${campaignId}`} replace />;
   const failed = [campaign, role].find(q => q.isError);
   return (
