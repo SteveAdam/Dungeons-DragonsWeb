@@ -77,6 +77,12 @@ describe('resolveAttack: the table', () => {
     expect(resolveAttack(input, { d20: [18, 4] })).toMatchObject({ natural: 4, hit: false });
   });
 
+  it('gives the bonus with the odds: the screen shows it even when the odds are hidden (P5-6)', () => {
+    const p = attackPreview(swing());
+    expect(p.bonus).toBe(5);
+    expect(p.needed).toBe(13 - 5);
+  });
+
   it('has Disadvantage with a ranged attack when an enemy is within 5 feet', () => {
     expect(mode(swing({ attack: longbow, distanceFt: 30, hostileWithin5ft: true }))).toBe('disadvantage');
   });

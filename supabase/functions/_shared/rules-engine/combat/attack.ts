@@ -215,6 +215,8 @@ export interface AttackPreview {
   critChance: number;
   /** The number the d20 must show (before bonus dice). */
   needed: number;
+  /** The attack bonus the roll will add (P5-6: the screen shows it even when the odds are hidden). */
+  bonus: number;
   mode: ResolvedRollMode;
   band: AttackSetup['band'];
   cover: CoverLevel;
@@ -240,6 +242,7 @@ export function attackPreview(input: AttackInput): AttackPreview {
     chance,
     critChance: !s.allowed ? 0 : s.critOnHit ? chance : critChance(s.mode.mode),
     needed: s.targetAc - s.bonus,
+    bonus: s.bonus,
     mode: s.mode,
     band: s.band,
     cover: s.cover,

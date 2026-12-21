@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1224);
+select plan(1227);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2371,6 +2371,13 @@ insert into combatant_secrets (combatant_id, stat_block, notes) values
 insert into combat_log (combat_id, seq, kind, payload, visibility) values
   (tests.u('combat'), 1, 'turn', '{"text": "PUBLIC-LOG-OK"}', 'public'),
   (tests.u('combat'), 2, 'attack_detail', '{"text": "DMLOG-CANARY-9931"}', 'dm');
+-- P5-6: public log entries carry their roll's dice, but not its label, and nothing from a hidden roll
+insert into rolls (id, campaign_id, rolled_by, kind, label, bonus, mode, dice, kept, total, hidden) values
+  (tests.u('roll:seen'), tests.u('campaign'), tests.u('user:dm'), 'attack', 'ROLL-LABEL-CANARY', 5, 'advantage', '{17,4}', 17, 22, false),
+  (tests.u('roll:hidden'), tests.u('campaign'), tests.u('user:dm'), 'attack', 'Hidden roll', 7, 'normal', '{13}', 13, 9137, true);
+insert into combat_log (combat_id, seq, kind, payload, visibility, roll_id) values
+  (tests.u('combat'), 10, 'attack', '{"text": "ROLLED-OK"}', 'public', tests.u('roll:seen')),
+  (tests.u('combat'), 11, 'attack', '{"text": "HIDDEN-ROLL-OK"}', 'public', tests.u('roll:hidden'));
 create function tests.combat_view() returns jsonb language sql as $$ select get_combat_view(tests.u('combat')) $$;
 create function tests.has_number(j jsonb, n numeric) returns boolean language sql immutable as $$
   select jsonb_path_exists(j, 'strict $.** ? (@.type() == "number" && @ == $n)', jsonb_build_object('n', n))
@@ -2392,6 +2399,11 @@ select ok(tests.combat_view()::text not like '%NOTES-CANARY%', 'T102: no DM note
 select ok(tests.combat_view()::text not like '%DMLOG-CANARY%' and tests.combat_view()::text like '%PUBLIC-LOG-OK%', 'T102: public log entries only');
 select ok(not tests.has_number(tests.combat_view(), 4321) and not tests.has_number(tests.combat_view(), 8765), 'T102: no exact monster hit points');
 select ok(not tests.has_number(tests.combat_view(), 29), 'T102: no monster armour class');
+select is((select v -> 'roll' from jsonb_array_elements(tests.combat_view() -> 'log') v where v #>> '{payload,text}' = 'ROLLED-OK'),
+  '{"dice": [17, 4], "kept": 17, "bonus": 5, "total": 22, "mode": "advantage"}'::jsonb, 'T102: a public roll''s dice, bonus and total are in the log (P5-6)');
+select ok(tests.combat_view()::text not like '%ROLL-LABEL-CANARY%', 'T102: but not the roll''s label, which may name a hidden combatant');
+select ok((select v -> 'roll' = 'null'::jsonb from jsonb_array_elements(tests.combat_view() -> 'log') v where v #>> '{payload,text}' = 'HIDDEN-ROLL-OK')
+  and not tests.has_number(tests.combat_view(), 9137), 'T102: and nothing of a hidden roll');
 select is((select v ->> 'healthBand' from jsonb_array_elements(tests.combat_view() -> 'combatants') v where v ->> 'name' = 'Marauder'), 'bloodied', 'T102: a monster shows a health band');
 select is((select (v ->> 'ac')::int from jsonb_array_elements(tests.combat_view() -> 'combatants') v where v ->> 'name' = 'Brannoc'), 16, 'T102: the owner sees their character''s armour class');
 select ok((select v ? 'hp' and not v ? 'ac' from jsonb_array_elements(tests.combat_view() -> 'combatants') v where v ->> 'name' = 'Pell'), 'T102: a party member''s hit points, not their armour class');
@@ -2419,7 +2431,7 @@ select is(combat_commit(tests.u('combat'), tests.u('campaign'), tests.u('user:dm
   '{}', '[]', '[{"kind": "apply_damage", "payload": {"hp": 12}, "visibility": "public"}]', '{"hp": 12}') ->> 'version', '2', 'T102: a commit with the right version goes through and counts up');
 select is(combat_commit(tests.u('combat'), tests.u('campaign'), tests.u('user:dm'), 'damage-key-01', 'apply_damage', 1) -> 'result', '{"hp": 12}'::jsonb, 'T102: the same key returns the stored result');
 select is((select version from combats where id = tests.u('combat')), 2, 'T102: and writes nothing again');
-select is((select max(seq) from combat_log where combat_id = tests.u('combat')), 3, 'T102: the log entry is appended after the last');
+select is((select max(seq) from combat_log where combat_id = tests.u('combat')), 12, 'T102: the log entry is appended after the last');
 select is((select (sheet #>> '{hp,current}')::int from characters where id = tests.u('char:brannoc')), 12, 'T102: the character''s hit points follow while the combat runs');
 select is((select conditions from characters where id = tests.u('char:brannoc')), array['prone', 'poisoned'], 'T102: and its conditions');
 reset role;

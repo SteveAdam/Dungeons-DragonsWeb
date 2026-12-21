@@ -732,6 +732,25 @@ Deno.test(
   },
 );
 
+Deno.test('a hidden character’s rolls are hidden and keep its name out of the roll feed (P5-6)', async () => {
+  const w = await running();
+  const brannoc = byName(w, 'Brannoc');
+  const raider = byName(w, 'Raider');
+  assert.equal((await act(w, 'token-dm', 'set_hidden', { combatantId: brannoc.id, hidden: true })).status, 200);
+  // while hidden, the character does not exist for its player: the DM runs it
+  assert.equal((await act(w, 'token-player', 'attack', { targetId: raider.id, weaponId: 'longsword' })).status, 404);
+  const res = await act(w, 'token-dm', 'attack', {
+    attackerId: brannoc.id,
+    targetId: raider.id,
+    weaponId: 'longsword',
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const roll = w.rolls[w.rolls.length - 1];
+  assert.equal(roll.p_hidden, true);
+  assert.ok(!roll.p_label.includes('Brannoc'), roll.p_label);
+  assert.ok(roll.p_label.startsWith('Someone'), roll.p_label);
+});
+
 Deno.test('attack: out of reach is refused before any dice are rolled', async () => {
   const w = await running();
   const far = byName(w, 'Raider 2');
@@ -776,6 +795,9 @@ Deno.test(
     assert.equal(p.status, 200);
     assert.equal(p.body.chance, 0.8); // +7 against AC 12
     assert.equal(p.body.targetAc, undefined);
+    // P5-6: the tooltip names the weapon and its bonus
+    assert.equal(p.body.weapon, 'Longsword +1');
+    assert.equal(p.body.bonus, 7);
     w.store.combats[COMBAT].settings.showMonsterOdds = false;
     const masked = await call(w.deps, 'token-player', {
       action: 'preview_attack',
@@ -786,6 +808,10 @@ Deno.test(
       weaponId: 'longsword',
     });
     assert.equal(masked.body.chance, null);
+    assert.equal(masked.body.critChance, null);
+    // the bonus and the reasons are still shown
+    assert.equal(masked.body.bonus, 7);
+    assert.ok(Array.isArray(masked.body.mode.reasons));
     const dm = await call(w.deps, 'token-dm', {
       action: 'preview_attack',
       campaignId: CAMPAIGN,

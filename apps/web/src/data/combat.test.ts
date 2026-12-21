@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { supabase } from '../lib/supabase';
-import { getCombatOverview, startEncounter, type EncounterPlan } from './combat';
+import {
+  CombatConflict,
+  combatAction,
+  fullTurnResources,
+  getCombatView,
+  previewAttack,
+  startEncounter,
+  type EncounterPlan,
+} from './combat';
 
 vi.mock('../lib/supabase', () => ({
   supabase: { rpc: vi.fn(), functions: { invoke: vi.fn() } },
@@ -99,28 +107,90 @@ describe('startEncounter', () => {
   });
 });
 
-describe('getCombatOverview', () => {
-  it('reads the masked view and keeps the order, names and Initiative', async () => {
+describe('getCombatView', () => {
+  it('reads the masked view: the order, the log with its dice, and the grid with its defaults', async () => {
     vi.mocked(supabase.rpc).mockResolvedValueOnce(
       ok({
-        combat: { id: 'k1', name: 'Mourning Wood', status: 'active', round: 1, currentCombatantId: 'a' },
+        combat: { id: 'k1', name: 'Mourning Wood', status: 'active', round: 1, version: 5, currentCombatantId: 'a' },
         combatants: [
           { id: 'a', name: 'Wolf 1', side: 'enemy', initiative: 17, healthBand: 'unhurt' },
-          { id: 'b', name: 'Brannoc', side: 'party', initiative: 12, hp: 44 },
+          { id: 'b', name: 'Brannoc', side: 'party', initiative: 12, hp: 44, conditions: ['prone'] },
+        ],
+        log: [
+          { seq: 1, kind: 'turn', payload: { round: 1 }, createdAt: 't' },
+          { seq: 2, kind: 'attack', payload: {}, createdAt: 't', roll: { dice: [14], kept: 14, bonus: 5, total: 19 } },
         ],
       }),
     );
-    const view = await getCombatOverview('k1');
+    const view = await getCombatView('k1');
     expect(supabase.rpc).toHaveBeenCalledWith('get_combat_view', { p_combat: 'k1' });
-    expect(view.combatants).toEqual([
-      { id: 'a', name: 'Wolf 1', side: 'enemy', initiative: 17 },
-      { id: 'b', name: 'Brannoc', side: 'party', initiative: 12 },
-    ]);
-    expect(view.currentCombatantId).toBe('a');
+    expect(view.combatants.map(c => c.name)).toEqual(['Wolf 1', 'Brannoc']);
+    expect(view.combatants[0].conditions).toEqual([]);
+    expect(view.combatants[1].conditions).toEqual(['prone']);
+    expect(view.combat.grid).toEqual({ squareFt: 5, pxPerSquare: 70 });
+    expect(view.log.map(l => l.roll?.total ?? null)).toEqual([null, 19]);
   });
 
   it('an empty answer is not found', async () => {
     vi.mocked(supabase.rpc).mockResolvedValueOnce(ok({}));
-    await expect(getCombatOverview('k1')).rejects.toMatchObject({ kind: 'not-found' });
+    await expect(getCombatView('k1')).rejects.toMatchObject({ kind: 'not-found' });
+  });
+});
+
+describe('combatAction', () => {
+  const view = { combat: { id: 'k1', version: 7 } } as never;
+  const httpError = (status: number, body: object) =>
+    ({
+      data: null,
+      error: { name: 'FunctionsHttpError', context: new Response(JSON.stringify(body), { status }) },
+    }) as never;
+
+  it('sends the version the screen saw and a fresh key each time', async () => {
+    invoke.mockReset();
+    invoke.mockResolvedValue(ok({ result: { feet: 10 }, version: 8 }));
+    await expect(combatAction(view, 'c1', 'move', { path: [{ x: 1, y: 0 }] })).resolves.toEqual({ feet: 10 });
+    await combatAction(view, 'c1', 'next_turn');
+    const [a, b] = bodies();
+    expect(a).toMatchObject({ action: 'move', campaignId: 'c1', combatId: 'k1', version: 7, path: [{ x: 1, y: 0 }] });
+    expect(String(a.idempotencyKey).length).toBeGreaterThanOrEqual(8);
+    expect(a.idempotencyKey).not.toBe(b.idempotencyKey);
+  });
+
+  it('a stale version is a conflict; the rules refusing is an ordinary error with the reason', async () => {
+    invoke.mockReset();
+    invoke.mockResolvedValueOnce(httpError(409, { error: 'The combat changed: refresh and try again', version: 9 }));
+    await expect(combatAction(view, 'c1', 'attack')).rejects.toBeInstanceOf(CombatConflict);
+    invoke.mockResolvedValueOnce(httpError(409, { error: 'It is not Wolf 1’s turn' }));
+    await expect(combatAction(view, 'c1', 'attack')).rejects.toMatchObject({
+      kind: 'validation',
+      message: 'It is not Wolf 1’s turn',
+    });
+  });
+});
+
+describe('previewAttack and the economy', () => {
+  it('asks the function for the odds without a version or key', async () => {
+    invoke.mockReset();
+    invoke.mockResolvedValueOnce(ok({ weapon: 'Shortbow', bonus: 5, chance: null }));
+    const args = { campaignId: 'c1', combatId: 'k1', attackerId: 'a', targetId: 'b', weaponId: 'w' };
+    await expect(previewAttack(args)).resolves.toMatchObject({ weapon: 'Shortbow', chance: null });
+    expect(bodies()[0]).toEqual({ action: 'preview_attack', ...args });
+  });
+
+  it('fills a fresh turn from the Speed', () => {
+    expect(fullTurnResources({ speed: 25 })).toEqual({
+      actions: 1,
+      bonusActions: 1,
+      reactions: 1,
+      movementRemainingFt: 25,
+      attacksRemaining: 0,
+      attacksPerAction: 1,
+      speedFt: 25,
+    });
+    expect(fullTurnResources({ speed: 30, resources: { actions: 0, movementRemainingFt: 10 } })).toMatchObject({
+      actions: 0,
+      movementRemainingFt: 10,
+      speedFt: 30,
+    });
   });
 });

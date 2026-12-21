@@ -1,14 +1,112 @@
+import { BRANNOC, BRANNOC_ITEMS } from '@dnd-manager/rules-engine';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as combatApi from '../../data/combat';
+import type { CombatView, ViewCombatant } from '../../data/combat';
+import { onCombatCue } from '../../state/combatCues';
+import { axeViolations } from '../../test/axe';
 import CombatPage from './CombatPage';
 
 vi.mock('../../data/combat', async importOriginal => ({
   ...(await importOriginal<typeof import('../../data/combat')>()),
-  getCombatOverview: vi.fn(),
+  getCombatView: vi.fn(),
+  combatAction: vi.fn(),
+  previewAttack: vi.fn(),
 }));
+let role = 'player';
+vi.mock('../../hooks/useMembers', () => ({ useMyRole: () => ({ data: role }) }));
+vi.mock('../../hooks/useMapView', () => ({
+  useMap: () => ({ data: undefined }),
+  useMapImageUrl: () => ({ data: undefined }),
+}));
+vi.mock('../../data/characters', () => ({
+  getCharacter: vi.fn(async (id: string) => ({ id, campaignId: 'c1', ownerId: 'u1', name: 'Aldric', sheet: BRANNOC })),
+}));
+vi.mock('../../hooks/useCampaigns', () => ({
+  useCampaign: () => ({ data: { gameSeconds: 0, settings: { itemStatRequirements: true } } }),
+}));
+vi.mock('../../hooks/useItems', () => ({
+  useItems: () => ({
+    data: BRANNOC_ITEMS.map(i => ({ ...i, equipped: true, ownerType: 'character', ownerId: 'ch1' })),
+  }),
+}));
+
+const base = {
+  kind: 'character' as const,
+  size: 'medium' as const,
+  conditions: [],
+  defeated: false,
+  characterId: null,
+  mine: false,
+};
+const ALDRIC: ViewCombatant = {
+  ...base,
+  id: 'a',
+  name: 'Aldric',
+  side: 'party',
+  x: 2,
+  y: 2,
+  initiative: 15,
+  characterId: 'ch1',
+  mine: true,
+  hp: 12,
+  hpMax: 12,
+  ac: 16,
+  speed: 30,
+  resources: { actions: 1, bonusActions: 1, reactions: 1, movementRemainingFt: 30, attacksRemaining: 0, speedFt: 30 },
+};
+const WOLF: ViewCombatant = {
+  ...base,
+  id: 'w',
+  kind: 'monster',
+  name: 'Wolf 1',
+  side: 'enemy',
+  x: 4,
+  y: 2,
+  initiative: 12,
+  healthBand: 'unhurt',
+};
+const BRIN: ViewCombatant = {
+  ...base,
+  id: 'b',
+  name: 'Brin',
+  side: 'party',
+  x: 2,
+  y: 4,
+  initiative: 8,
+  hp: 9,
+  hpMax: 9,
+};
+
+const view = (over: Partial<CombatView['combat']> = {}): CombatView => ({
+  combat: {
+    id: 'k1',
+    name: 'Mourning Wood',
+    status: 'active',
+    round: 1,
+    version: 6,
+    mapId: null,
+    grid: { squareFt: 5, pxPerSquare: 70 },
+    settings: { showMonsterOdds: true, diagonalRule: 'chebyshev' },
+    currentCombatantId: 'a',
+    ...over,
+  },
+  combatants: [ALDRIC, WOLF, BRIN],
+  log: [
+    { seq: 1, kind: 'combat_started', payload: {}, createdAt: '', roll: null },
+    {
+      seq: 2,
+      kind: 'initiative',
+      payload: { name: 'Aldric', total: 15 },
+      createdAt: '',
+      roll: { dice: [13], kept: 13, bonus: 2, total: 15, mode: 'normal' },
+    },
+    { seq: 3, kind: 'turn', payload: { round: 1, name: 'Aldric' }, createdAt: '', roll: null },
+  ],
+});
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -23,30 +121,150 @@ function renderPage() {
   );
 }
 
-describe('CombatPage (placeholder until P5-6)', () => {
-  it('shows the round, the order of play and whose turn it is', async () => {
-    vi.mocked(combatApi.getCombatOverview).mockResolvedValue({
-      id: 'k1',
-      name: 'Mourning Wood',
-      status: 'active',
-      round: 1,
-      currentCombatantId: 'w1',
-      combatants: [
-        { id: 'w1', name: 'Thornwolf 1', side: 'enemy', initiative: 17 },
-        { id: 'b', name: 'Brannoc', side: 'party', initiative: 12 },
-      ],
+const cues: unknown[] = [];
+let stop = () => {};
+beforeEach(() => {
+  role = 'player';
+  cues.length = 0;
+  stop = onCombatCue(c => cues.push(c));
+  vi.mocked(combatApi.getCombatView).mockReset().mockResolvedValue(view());
+  vi.mocked(combatApi.combatAction).mockReset().mockResolvedValue({ feet: 5, opportunityAttacks: [] });
+  vi.mocked(combatApi.previewAttack)
+    .mockReset()
+    .mockResolvedValue({
+      weapon: 'Longsword +1',
+      bonus: 7,
+      allowed: true,
+      refusal: null,
+      mode: { mode: 'normal', reasons: [] },
+      band: 'reach',
+      cover: 'none',
+      distanceFt: 5,
+      notes: [],
+      chance: 0.65,
+      critChance: 0.05,
     });
-    renderPage();
-    expect(await screen.findByRole('heading', { name: 'Round 1' })).toBeInTheDocument();
+});
+afterEach(() => stop());
+
+const myToken = () => screen.findByRole('button', { name: /^Aldric, party, at column 3, row 3/ });
+
+describe('CombatPage: the player’s turn', () => {
+  it('says it is your turn (and raises the cue once), with the order, the economy and the log newest first', async () => {
+    const { container } = renderPage();
+    expect(await screen.findByText('Your turn, Aldric')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Mourning Wood' })).toBeInTheDocument();
-    const order = within(screen.getByRole('list', { name: 'Initiative order' })).getAllByRole('listitem');
-    expect(order.map(li => li.textContent)).toEqual(['Thornwolf 1Initiative 17', 'BrannocInitiative 12']);
-    expect(order[0]).toHaveAttribute('aria-current', 'true');
-    expect(combatApi.getCombatOverview).toHaveBeenCalledWith('k1');
+    expect(screen.getByRole('heading', { name: 'Round 1' })).toBeInTheDocument();
+    expect(cues).toEqual([{ type: 'your_turn', combatId: 'k1', combatantId: 'a', name: 'Aldric' }]);
+    const log = within(screen.getByRole('log', { name: 'Combat log' })).getAllByRole('listitem');
+    expect(log.map(l => l.textContent)).toEqual([
+      'Round 1: Aldric’s turn.',
+      'Aldric rolled 15 for Initiative. d20 13 + 2 = 15',
+      'The combat began.',
+    ]);
+    expect(screen.getByText('30 of 30 ft')).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('moves with the arrow keys, refuses a taken square, and confirms with Enter', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    (await myToken()).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('group', { name: 'Move' })).toHaveTextContent('Move 5 ft to column 4, row 3');
+    // the wolf stands on the next square
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('group', { name: 'Move' })).toHaveTextContent('column 4, row 3');
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('group', { name: 'Move' })).toHaveTextContent('Move 5 ft to column 4, row 2');
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(combatApi.combatAction).toHaveBeenCalledWith(
+        expect.objectContaining({ combat: expect.anything() }),
+        'c1',
+        'move',
+        {
+          path: [{ x: 3, y: 1 }],
+        },
+      ),
+    );
+    expect(await screen.findByText('Moved 5 ft.')).toBeInTheDocument();
+    // Escape drops a planned move
+    (await myToken()).focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('group', { name: 'Move' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'Move' })).not.toBeInTheDocument();
+  });
+
+  it('choosing a target shows the odds from the function, then attacks with the chosen weapon', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await myToken();
+    const wolf = screen.getByRole('button', { name: 'Wolf 1, enemy, at column 5, row 3' });
+    await user.click(wolf);
+    const tip = await screen.findByRole('tooltip');
+    await waitFor(() => expect(tip).toHaveTextContent('Hit chance65%'));
+    expect(wolf).toHaveAttribute('aria-describedby', tip.id);
+    expect(combatApi.previewAttack).toHaveBeenCalledWith(
+      expect.objectContaining({ attackerId: 'a', targetId: 'w', combatId: 'k1', campaignId: 'c1' }),
+    );
+    vi.mocked(combatApi.combatAction).mockResolvedValueOnce({ hit: true, damage: 9 });
+    const attack = await screen.findByRole('button', { name: /^Attack Wolf 1 with / });
+    await user.click(attack);
+    await waitFor(() =>
+      expect(combatApi.combatAction).toHaveBeenCalledWith(
+        expect.anything(),
+        'c1',
+        'attack',
+        expect.objectContaining({ targetId: 'w' }),
+      ),
+    );
+    expect(await screen.findByText('A hit for 9 damage.')).toBeInTheDocument();
+  });
+
+  it('a stale picture of the table: says the table moved on and refetches', async () => {
+    const user = userEvent.setup();
+    vi.mocked(combatApi.combatAction).mockRejectedValueOnce(new combatApi.CombatConflict());
+    renderPage();
+    await myToken();
+    await user.click(screen.getByRole('button', { name: 'Dodge' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The table moved on; try again.');
+    await waitFor(() => expect(combatApi.getCombatView).toHaveBeenCalledTimes(2));
+  });
+
+  it('the list view stands in for the grid, and targets from there', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await myToken();
+    await user.click(screen.getByRole('button', { name: 'Show as a list' }));
+    const list = screen.getByRole('list', { name: 'Combatants' });
+    expect(list).toHaveTextContent('Wolf 1 enemy, column 5, row 3, unhurt');
+    expect(list).toHaveTextContent('Brin party, column 3, row 5, 9 of 9 hit points');
+    await user.click(within(list).getByRole('button', { name: 'Target Wolf 1' }));
+    expect(await screen.findByRole('tooltip')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Wolf 1, enemy/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('CombatPage: someone else’s turn', () => {
+  it('is read only: no actions, no movement, no odds, and no cue', async () => {
+    const user = userEvent.setup();
+    vi.mocked(combatApi.getCombatView).mockResolvedValue(view({ currentCombatantId: 'w' }));
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Wolf 1’s turn' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'End turn' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Your turn, Aldric')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Wolf 1, enemy/ }));
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(combatApi.previewAttack).not.toHaveBeenCalled();
+    const items = within(screen.getByRole('list', { name: 'Initiative order' })).getAllByRole('listitem');
+    expect(items[1]).toHaveAttribute('aria-current', 'true');
+    expect(cues).toEqual([]);
   });
 
   it('says so when the combat cannot be read', async () => {
-    vi.mocked(combatApi.getCombatOverview).mockRejectedValue(new Error('gone'));
+    vi.mocked(combatApi.getCombatView).mockRejectedValue(new Error('gone'));
     renderPage();
     expect(await screen.findByRole('alert')).toBeInTheDocument();
   });

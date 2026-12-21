@@ -739,11 +739,12 @@ async function roll(
     p_campaign: ctx.loaded.combat.campaignId,
     p_character: linked,
     p_kind: args.kind,
-    p_label: args.label.slice(0, 80),
+    // P5-6: a hidden combatant's name stays out of the players' roll feed, and the DM's rolls for it are hidden
+    p_label: (who.hidden ? args.label.replaceAll(who.name, publicName(who)) : args.label).slice(0, 80),
     p_bonus: Math.max(-20, Math.min(40, args.bonus)),
     p_target: args.target,
     p_mode: args.mode,
-    p_hidden: who.kind !== 'character' && ctx.isDm,
+    p_hidden: (who.kind !== 'character' || who.hidden) && ctx.isDm,
     p_breakdown: [{ label: 'Bonus', value: Math.max(-20, Math.min(40, args.bonus)) }],
   });
   if (error) throw new HttpError(ROLL_ERRORS[error.code ?? ''] ?? 500, error.message);
@@ -1379,11 +1380,14 @@ async function previewAttack(ctx: Ctx): Promise<Response> {
   const target = combatantOf(ctx, id(ctx.body, 'targetId')!);
   if (!controls(ctx, attacker)) throw new HttpError(403, `You do not control ${attacker.name}`);
   const weaponId = text(ctx.body, 'weaponId', 80)!;
-  const { input, distanceFt } = await attackInput(ctx, attacker, target, weaponId);
+  const { input, distanceFt, profile } = await attackInput(ctx, attacker, target, weaponId);
   const p = attackPreview(input);
   // a player sees a monster's odds only when the DM allows it, and never its armour class directly
   const masked = !ctx.isDm && target.kind !== 'character' && !ctx.loaded.combat.settings.showMonsterOdds;
   return json(200, {
+    // P5-6: the screen's tooltip names the weapon and its bonus, which the attacker's controller knows anyway
+    weapon: profile.name,
+    bonus: p.bonus,
     allowed: p.allowed,
     refusal: p.refusal,
     mode: p.mode,
