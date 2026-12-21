@@ -1,6 +1,6 @@
 // P5-6: the combat log in words. The payloads are what the function wrote for everyone (a hidden combatant is
 // "Someone"); the dice come from the roll itself and never include its label.
-import type { HealthBand, LogEntry, ViewCombatant } from '../../data/combat';
+import type { HealthBand, LogEntry, SpellOutcome, ViewCombatant } from '../../data/combat';
 
 const BAND_WORDS: Record<HealthBand, string> = {
   unhurt: 'unhurt',
@@ -56,6 +56,31 @@ export function logText(entry: LogEntry): string {
     }
     case 'concentration_started':
       return `${str(p.name)} began concentrating on ${str(p.spell, 'a spell')}.`;
+    // P5-9: spells
+    case 'spell_cast': {
+      const slot = typeof p.slotLevel === 'number' ? ` with a level ${p.slotLevel} slot` : '';
+      return `${str(p.caster)} cast ${str(p.spell, 'a spell')}${slot}${p.manual ? ': the DM resolves it' : ''}.`;
+    }
+    case 'spell_result': {
+      const spell = str(p.spell, 'The spell');
+      const text = spellOutcomeText(spell, {
+        combatantId: '',
+        name: str(p.name),
+        saved: typeof p.saved === 'boolean' ? p.saved : null,
+        ...(typeof p.hit === 'boolean' ? { hit: p.hit, critical: !!p.critical } : {}),
+        damage: Number(p.damage ?? 0),
+        healing: Number(p.healing ?? 0),
+        condition: typeof p.condition === 'string' ? p.condition : null,
+        unreached: !!p.unreached,
+      });
+      return p.down ? `${text.slice(0, -1)}. ${str(p.name)} is down.` : text;
+    }
+    case 'spell_ended': {
+      const freed = Array.isArray(p.freed) ? (p.freed as string[]) : [];
+      return `${str(p.caster)}’s ${str(p.spell, 'spell')} ended${freed.length ? `: ${freed.join(', ')} ${freed.length > 1 ? 'are' : 'is'} free of it` : ''}.`;
+    }
+    case 'concentration':
+      return `${str(p.name)} ${p.kept ? 'kept' : 'lost'} Concentration (DC ${String(p.dc ?? '?')}).`;
     case 'death_save':
       return `${str(p.name)} made a death saving throw.`;
     case 'revealed':
@@ -114,6 +139,14 @@ export function logText(entry: LogEntry): string {
       // the DM's own record of what an action did (only the DM reads these)
       if (entry.kind === 'set_hp_detail') return `Hit points ${String(p.from)} → ${String(p.to)}.`;
       if (entry.kind === 'save_action_detail') return `DC ${String(p.dc)} ${str(p.ability, '').toUpperCase()} save.`;
+      if (entry.kind === 'spell_detail') {
+        const rolled = (p.rolled ?? {}) as { damage?: number; healing?: number };
+        const dice = [
+          typeof rolled.damage === 'number' ? `${rolled.damage} damage rolled` : '',
+          typeof rolled.healing === 'number' ? `${rolled.healing} healing rolled` : '',
+        ].filter(Boolean);
+        return `${str(p.spell, 'Spell')}: DC ${String(p.dc)}${dice.length ? `, ${dice.join(', ')}` : ''}.`;
+      }
       if (entry.kind.endsWith('_detail') && typeof p.hpAfter === 'number') {
         return `${String(p.dealt ?? p.amount ?? 0)} applied: ${p.hpAfter} hit points left.`;
       }
@@ -130,4 +163,22 @@ export function rollText(entry: LogEntry, combatants: readonly ViewCombatant[]):
   const targetId = entry.kind === 'attack' ? entry.payload.targetId : null;
   const ac = typeof targetId === 'string' ? combatants.find(c => c.id === targetId)?.ac : undefined;
   return `${dice}${bonus} = ${r.total}${typeof ac === 'number' ? ` against AC ${ac}` : ''}`;
+}
+
+/** One target's result in words. */
+export function spellOutcomeText(spell: string, o: SpellOutcome): string {
+  if (o.unreached) return `${spell} could not reach ${o.name} (total cover).`;
+  if (o.hit !== undefined) {
+    return o.hit
+      ? `${spell} hit ${o.name}${o.critical ? ' (a critical hit)' : ''} for ${o.damage} damage.`
+      : `${spell} missed ${o.name}.`;
+  }
+  const parts: string[] = [];
+  if (o.saved === true) parts.push('saved');
+  if (o.saved === false) parts.push('failed the save');
+  if (o.damage > 0) parts.push(`took ${o.damage} damage`);
+  if ((o.healing ?? 0) > 0) parts.push(`regained ${o.healing} hit points`);
+  if (o.condition) parts.push(`is ${o.condition}`);
+  if (typeof o.total === 'number') parts.push(`(rolled ${o.total})`);
+  return `${o.name} ${parts.length ? parts.join(', ') : 'was not affected'}.`;
 }

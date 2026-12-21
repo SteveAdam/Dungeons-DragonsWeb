@@ -3,6 +3,8 @@
 // confirmed. Pan by dragging the map (or scrolling), zoom with the buttons, Ctrl and the wheel, or a pinch.
 // The active combatant's own token moves with a drag or the arrow keys; Enter confirms and Escape cancels.
 // P5-8: the map's terrain and obstacles are drawn over the grid; while the DM draws one, a click adds a point instead.
+// P5-9: while an area spell is being placed, a click (or a drag) on the map places its point, the squares it covers
+// are shaded and the creatures it reaches are marked.
 import { footprint } from '@dnd-manager/rules-engine';
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import type { BattleFeatureRow } from '../../data/battleFeatures';
@@ -40,6 +42,11 @@ export interface CombatBoardProps {
   /** P5-8: the shape the DM is drawing: a click on the map adds a point to it (in image pixels). */
   draft?: FeatureDraft | null;
   onDrawPoint?: (point: { x: number; y: number }) => void;
+  /** P5-9: placing an area spell: where the pointer is on the grid, in squares (not rounded). */
+  onAimPoint?: (point: { x: number; y: number }) => void;
+  /** P5-9: the squares the area covers, and the combatants it reaches. */
+  aimCells?: ReadonlySet<string>;
+  affectedIds?: ReadonlySet<string>;
 }
 
 const KEYS: Record<string, Cell> = {
@@ -74,8 +81,16 @@ export function CombatBoard(props: CombatBoardProps) {
     const scale = props.pxPerSquare / cell;
     return { x: Math.round((clientX - rect.left) * scale), y: Math.round((clientY - rect.top) * scale) };
   };
+  const aiming = !!props.onAimPoint && !drawing;
+  const aimAt = (clientX: number, clientY: number) => {
+    const rect = surface.current?.getBoundingClientRect();
+    if (!rect || !rect.width) return;
+    props.onAimPoint!({ x: (clientX - rect.left) / cell, y: (clientY - rect.top) / cell });
+  };
+  const aimDrag = useRef(false);
   const click = (clientX: number, clientY: number) => {
-    if (drawing) {
+    if (aiming) aimAt(clientX, clientY);
+    else if (drawing) {
       const p = imagePoint(clientX, clientY);
       if (p) props.onDrawPoint!(p);
     } else choose(cellAt(clientX, clientY));
@@ -97,6 +112,12 @@ export function CombatBoard(props: CombatBoardProps) {
       return;
     }
     if (e.button !== 0 || !viewport.current) return;
+    if (aiming) {
+      // placing a spell: the drag moves the area instead of the map
+      aimDrag.current = true;
+      aimAt(e.clientX, e.clientY);
+      return;
+    }
     pan.current = {
       x: e.clientX,
       y: e.clientY,
@@ -118,6 +139,10 @@ export function CombatBoard(props: CombatBoardProps) {
       }
       return;
     }
+    if (aimDrag.current) {
+      aimAt(e.clientX, e.clientY);
+      return;
+    }
     const p = pan.current;
     if (!p || !viewport.current) return;
     const dx = e.clientX - p.x;
@@ -131,6 +156,10 @@ export function CombatBoard(props: CombatBoardProps) {
       touches.current.delete(e.pointerId);
       if (touches.current.size < 2) pinch.current = null;
       if (!pinch.current) click(e.clientX, e.clientY);
+      return;
+    }
+    if (aimDrag.current) {
+      aimDrag.current = false;
       return;
     }
     const p = pan.current;
@@ -193,13 +222,15 @@ export function CombatBoard(props: CombatBoardProps) {
         ref={surface}
         className={styles.surface}
         style={{ width, height, backgroundSize: `${cell}px ${cell}px` }}
-        data-drawing={drawing || undefined}
+        data-drawing={drawing || aiming || undefined}
+        data-aiming={aiming || undefined}
         data-testid="combat-surface"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={() => {
           pan.current = null;
+          aimDrag.current = false;
           touches.current.clear();
           pinch.current = null;
         }}
@@ -237,6 +268,13 @@ export function CombatBoard(props: CombatBoardProps) {
           const [x, y] = k.split(',').map(Number);
           return <div key={k} className={styles.reach} style={at(x, y)} aria-hidden="true" data-testid="reach" />;
         })}
+        {[...(props.aimCells ?? [])].map(k => {
+          const [x, y] = k.split(',').map(Number);
+          if (x < 0 || y < 0 || x >= board.cols || y >= board.rows) return null;
+          return (
+            <div key={`aim-${k}`} className={styles.aimCell} style={at(x, y)} aria-hidden="true" data-testid="aim" />
+          );
+        })}
         {movable && pendingTo && (
           <div className={styles.ghost} style={at(pendingTo.x, pendingTo.y, size(movable))} aria-hidden="true" />
         )}
@@ -254,11 +292,12 @@ export function CombatBoard(props: CombatBoardProps) {
               data-shape={TOKEN_SHAPE[c.side]}
               data-now={c.id === props.currentId || undefined}
               data-target={isTarget || undefined}
+              data-affected={props.affectedIds?.has(c.id) || undefined}
               data-defeated={c.defeated || undefined}
               data-hidden={c.hidden || undefined}
-              aria-label={
+              aria-label={`${
                 mine ? `${tokenLabel(c)}. Use the arrow keys to plan a move, Enter to confirm` : tokenLabel(c)
-              }
+              }${props.affectedIds?.has(c.id) ? '. In the spell’s area' : ''}`}
               aria-pressed={mine ? undefined : isTarget}
               aria-describedby={isTarget && props.tooltipId ? props.tooltipId : undefined}
               onPointerDown={mine ? tokenPointerDown : e => e.stopPropagation()}

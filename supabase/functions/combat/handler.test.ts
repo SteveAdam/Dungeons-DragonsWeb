@@ -2,7 +2,7 @@
 // rules as public.combat_commit (version check, idempotency keys, upserts, the log, undo marks).
 //   pnpm test:functions
 import assert from 'node:assert/strict';
-import { BRANNOC, BRANNOC_ITEMS, type BattleFeature } from '../_shared/rules-engine/index.ts';
+import { BRANNOC, BRANNOC_ITEMS, type BattleFeature, type CombatSpell } from '../_shared/rules-engine/index.ts';
 import type { CharacterRecord, ItemRow } from '../roll/handler.ts';
 import {
   handle,
@@ -51,6 +51,72 @@ const RAIDER: MonsterBlock = {
   ],
 };
 
+/** Made-up spells for the tests (not SRD spells), worded the way spell descriptions are. */
+const SPELLS: Record<string, CombatSpell> = {
+  Emberburst: {
+    id: 'emberburst',
+    name: 'Emberburst',
+    level: 3,
+    castingTime: 'Action',
+    range: '120 feet',
+    components: { v: true, s: true, m: true, materialText: 'a pinch of soot' },
+    duration: 'Instantaneous',
+    concentration: false,
+    text: 'Sparks gather at a point you choose within range. Each creature in a 10-foot-radius Sphere centered on that point makes a Dexterity saving throw, taking 6d6 Fire damage on a failed save or half as much damage on a successful one.',
+    mechanics: {
+      damage: { dice: '6d6', type: 'fire', perSlotLevel: '1d6' },
+      save: { ability: 'dex', onSuccess: 'half' },
+    },
+  },
+  Frostlance: {
+    id: 'frostlance',
+    name: 'Frostlance',
+    level: 0,
+    castingTime: 'Action',
+    range: '60 feet',
+    components: { v: true, s: true, m: false },
+    duration: 'Instantaneous',
+    concentration: false,
+    text: 'You hurl a shard of ice. Make a ranged spell attack against the target. On a hit, it takes 1d8 Cold damage.',
+    mechanics: { attack: true, damage: { dice: '1d8', type: 'cold' }, cantripScaling: true },
+  },
+  'Stilling Gaze': {
+    id: 'stilling-gaze',
+    name: 'Stilling Gaze',
+    level: 2,
+    castingTime: 'Action',
+    range: '20 feet',
+    components: { v: true, s: true, m: false },
+    duration: 'Concentration, up to 1 minute',
+    concentration: true,
+    text: 'Choose a creature you can see within range. On a failed save, the target has the Paralyzed condition for the duration. At the end of each of its turns, the target repeats the save, ending the spell on itself on a success.',
+    mechanics: { save: { ability: 'wis', onSuccess: 'other' } },
+  },
+  'Mending Light': {
+    id: 'mending-light',
+    name: 'Mending Light',
+    level: 1,
+    castingTime: 'Bonus Action',
+    range: '60 feet',
+    components: { v: true, s: false, m: false },
+    duration: 'Instantaneous',
+    concentration: false,
+    text: 'A creature you can see regains Hit Points equal to 1d6 plus your spellcasting ability modifier.',
+    mechanics: { healing: { dice: '1d6', addAbilityModifier: true, perSlotLevel: '1d6' } },
+  },
+  'Whispered Ward': {
+    id: 'whispered-ward',
+    name: 'Whispered Ward',
+    level: 1,
+    castingTime: 'Action',
+    range: 'Touch',
+    components: { v: true, s: true, m: false },
+    duration: '1 hour',
+    concentration: false,
+    text: 'A faint ward settles on a creature you touch.',
+  },
+};
+
 interface Store {
   combats: Record<string, CombatRecord>;
   combatants: Record<string, Omit<CombatantRecord, 'ownerId'> & { combatId: string }>;
@@ -61,11 +127,20 @@ interface Store {
   features: BattleFeature[];
 }
 
-function world(over: { d20?: number[]; dice?: number[]; role?: Record<string, 'player' | 'spectator'> } = {}) {
+function world(
+  over: {
+    d20?: number[];
+    dice?: number[];
+    role?: Record<string, 'player' | 'spectator'>;
+    spendError?: { code?: string; message: string };
+  } = {},
+) {
   const d20 = [...(over.d20 ?? [])];
   const dice = [...(over.dice ?? [])];
   const rolls: RollD20NoTarget[] = [];
   const commits: CommitArgs[] = [];
+  const spent: { token: string; characterId: string; spell: string; slotLevel: number | null }[] = [];
+  const broken: string[] = [];
   let ids = 0;
   const store: Store = { combats: {}, combatants: {}, secrets: {}, log: [], actions: [], features: [] };
   const characters: Record<string, CharacterRecord> = {
@@ -85,7 +160,16 @@ function world(over: { d20?: number[]; dice?: number[]; role?: Record<string, 'p
       campaignId: CAMPAIGN,
       ownerId: 'sera',
       name: 'Sera',
-      sheet: { ...sheet, masteries: ['sap'] },
+      // P5-9: Sera casts with Intelligence (9: -1), Proficiency Bonus +3 at level 5: DC 10, attack +2
+      sheet: {
+        ...sheet,
+        masteries: ['sap'],
+        spellcastingAbility: 'int',
+        spells: {
+          cantrips: ['Frostlance'],
+          prepared: ['Emberburst', 'Stilling Gaze', 'Mending Light', 'Whispered Ward'],
+        },
+      },
       xp: 6900,
       levelApplied: 5,
       conditions: [],
@@ -217,10 +301,19 @@ function world(over: { d20?: number[]; dice?: number[]; role?: Record<string, 'p
       });
     },
     randomInt: sides => Math.min(sides, dice.shift() ?? Math.ceil(sides / 2)),
+    loadSpell: name => Promise.resolve(SPELLS[name] ? structured(SPELLS[name]) : null),
+    spendSpell: (token, args) => {
+      spent.push({ token, ...args });
+      return Promise.resolve(over.spendError ?? null);
+    },
+    breakConcentration: (_token, characterId) => {
+      broken.push(characterId);
+      return Promise.resolve();
+    },
     newId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
     now: () => '2026-12-21T12:00:00.000Z',
   };
-  return { deps, store, rolls, commits, d20, dice, characters };
+  return { deps, store, rolls, commits, d20, dice, characters, spent, broken };
 }
 
 function structured<T>(v: T): T {
@@ -1508,4 +1601,268 @@ Deno.test('save_action: cover helps a Dexterity save; Total Cover keeps a target
     targetIds: [byName(w3, 'Brannoc').id],
   });
   assert.equal(withCover - w3.rolls.at(-1)!.p_bonus, 2);
+});
+
+// SPELLS (P5-9) -------------------------------------------------------------------------------------------------------
+
+/** Running, and the DM ends turns until it is Sera's (the order is Brannoc, Raider, Sera, Raider 2). */
+async function serasTurn(over: Parameters<typeof world>[0] = {}) {
+  const w = await running(over);
+  for (let i = 0; i < 2; i++) assert.equal((await act(w, 'token-dm', 'next_turn')).status, 200);
+  assert.equal(current(w), byName(w, 'Sera').id);
+  return w;
+}
+
+Deno.test('P5-9: an area spell hits everyone in it; each saves; damage is rolled once; half on a success', async () => {
+  // six 6s of damage first (36), then the saves in the order of the combatants: Brannoc and Sera roll d20s, the
+  // Raider's save is rolled by the server (a player cast it) from the dice
+  const w = await serasTurn({ dice: [6, 6, 6, 6, 6, 6, 1] });
+  w.d20.push(2, 15);
+  const raider = byName(w, 'Raider');
+  // the sphere's centre is the corner between Brannoc (0,0), Sera (0,1) and the Raider (1,0)
+  const preview = await call(w.deps, 'token-sera', {
+    action: 'preview_spell',
+    campaignId: CAMPAIGN,
+    combatId: COMBAT,
+    spell: 'Emberburst',
+    area: { origin: { x: 1, y: 1 }, direction: 0 },
+  });
+  assert.equal(preview.status, 200, JSON.stringify(preview.body));
+  assert.deepEqual(
+    preview.body.targets.map((t: { name: string }) => t.name),
+    ['Brannoc', 'Sera', 'Raider'],
+  );
+  assert.deepEqual(preview.body.save, { ability: 'dex', dc: 10 });
+  assert.equal(JSON.stringify(preview.body).includes('armourClass'), false);
+
+  const r = await act(w, 'token-sera', 'cast_spell', {
+    spell: 'Emberburst',
+    area: { origin: { x: 1, y: 1 }, direction: 0 },
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(w.spent, [{ token: 'token-sera', characterId: SERA_ID, spell: 'Emberburst', slotLevel: 3 }]);
+  const out = r.body.result.outcomes as { name: string; saved: boolean; damage: number; total?: number }[];
+  assert.deepEqual(
+    out.map(o => [o.name, o.saved, o.damage]),
+    [
+      ['Brannoc', false, 36],
+      ['Sera', true, 18],
+      ['Raider', false, 36],
+    ],
+  );
+  // a player sees the characters' totals, never the monster's
+  assert.equal(typeof out[0].total, 'number');
+  assert.equal('total' in out[2], false);
+  assert.equal(byName(w, 'Raider').hpCurrent, 0);
+  assert.equal(byName(w, 'Raider').id, raider.id);
+  const results = w.store.log.filter(l => l.kind === 'spell_result');
+  assert.equal(results.length, 3);
+  assert.ok(results.every(l => l.visibility === 'public'));
+  assert.equal(JSON.stringify(results).includes('"total"'), false);
+  // the Magic action is spent, and the slot of the turn
+  const sera = byName(w, 'Sera');
+  assert.equal(sera.resources.actions, 0);
+  assert.ok(sera.resources.slotSpentTurn);
+});
+
+Deno.test('P5-9: a higher slot adds dice; only one slot a turn', async () => {
+  const w = await serasTurn();
+  const r = await act(w, 'token-sera', 'cast_spell', {
+    spell: 'Emberburst',
+    slotLevel: 5,
+    area: { origin: { x: 8, y: 8 }, direction: 0 },
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const detail = w.store.log.find(l => l.kind === 'spell_detail')!;
+  // 8d6 with every die on 3 (the stand-in's default)
+  assert.equal((detail.payload.rolled as { damage: number }).damage, 24);
+  assert.equal(w.spent[0].slotLevel, 5);
+  const second = await act(w, 'token-sera', 'cast_spell', {
+    spell: 'Mending Light',
+    targetIds: [byName(w, 'Brannoc').id],
+  });
+  assert.equal(second.status, 409);
+  assert.equal(second.body.error, 'On a turn, you can expend only one spell slot to cast a spell.');
+  // the preview says so too, so the screen keeps Cast off; a cantrip is still allowed
+  const preview = await act(w, 'token-sera', 'preview_spell', {
+    spell: 'Mending Light',
+    targetIds: [byName(w, 'Brannoc').id],
+  });
+  assert.deepEqual(preview.body, {
+    allowed: false,
+    refusal: 'On a turn, you can expend only one spell slot to cast a spell.',
+  });
+});
+
+Deno.test('P5-9: targets must be in range; the area’s point too', async () => {
+  const w = await serasTurn();
+  // Raider 2 is at (6,6), 30 feet from Sera; Stilling Gaze reaches 20
+  const far = await act(w, 'token-sera', 'cast_spell', {
+    spell: 'Stilling Gaze',
+    targetIds: [byName(w, 'Raider 2').id],
+  });
+  assert.equal(far.status, 409);
+  assert.match(far.body.error, /Raider 2 is 30 ft away; Stilling Gaze reaches 20 ft/);
+  const preview = await call(w.deps, 'token-sera', {
+    action: 'preview_spell',
+    campaignId: CAMPAIGN,
+    combatId: COMBAT,
+    spell: 'Stilling Gaze',
+    targetIds: [byName(w, 'Raider 2').id],
+  });
+  assert.deepEqual(preview.body, { allowed: false, refusal: far.body.error });
+  const point = await act(w, 'token-sera', 'cast_spell', {
+    spell: 'Emberburst',
+    area: { origin: { x: 40, y: 1 }, direction: 0 },
+  });
+  assert.equal(point.status, 409);
+  assert.match(point.body.error, /reaches 120 ft/);
+  const touch = await act(w, 'token-sera', 'cast_spell', {
+    spell: 'Whispered Ward',
+    targetIds: [byName(w, 'Raider 2').id],
+  });
+  assert.equal(touch.status, 409);
+  // nothing was spent for any of them
+  assert.equal(w.spent.length, 0);
+  // an area spell needs its area
+  assert.equal((await act(w, 'token-sera', 'cast_spell', { spell: 'Emberburst' })).status, 400);
+});
+
+Deno.test('P5-9: who may cast what', async () => {
+  const w = await serasTurn();
+  // Brannoc's player cannot cast for Sera
+  assert.equal(
+    (await act(w, 'token-player', 'cast_spell', { spell: 'Frostlance', targetIds: [byName(w, 'Raider').id] })).status,
+    403,
+  );
+  // not prepared, unknown, and a monster caster
+  const unknown = await act(w, 'token-sera', 'cast_spell', { spell: 'Nonesuch', targetIds: [byName(w, 'Raider').id] });
+  assert.equal(unknown.status, 404);
+  w.characters[SERA_ID].sheet = { ...(w.characters[SERA_ID].sheet as object), spells: { cantrips: [], prepared: [] } };
+  const unprepared = await act(w, 'token-sera', 'cast_spell', {
+    spell: 'Frostlance',
+    targetIds: [byName(w, 'Raider').id],
+  });
+  assert.equal(unprepared.status, 409);
+  assert.match(unprepared.body.error, /not one of Sera’s cantrips/);
+  const monster = await act(w, 'token-dm', 'cast_spell', { casterId: byName(w, 'Raider').id, spell: 'Frostlance' });
+  assert.equal(monster.status, 409);
+  // the database's own refusal (a slot that is not there) comes back as it is
+  const v = await serasTurn({ spendError: { code: '22023', message: 'No level 3 spell slot left' } });
+  const none = await act(v, 'token-sera', 'cast_spell', {
+    spell: 'Emberburst',
+    area: { origin: { x: 8, y: 8 }, direction: 0 },
+  });
+  assert.equal(none.status, 422);
+  assert.equal(none.body.error, 'No level 3 spell slot left');
+  assert.equal(v.store.log.filter(l => l.kind === 'spell_cast').length, 0);
+});
+
+Deno.test('P5-9: an attack spell rolls against the target’s armour class; a healing spell heals', async () => {
+  const w = await serasTurn({ dice: [8] });
+  w.d20.push(15);
+  const raider = byName(w, 'Raider');
+  const r = await act(w, 'token-sera', 'cast_spell', { spell: 'Frostlance', targetIds: [raider.id] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  // 15 + 2 against AC 12: a hit, and the cantrip is 2d8 at level 5 (8 + 4)
+  assert.equal(r.body.result.outcomes[0].hit, true);
+  assert.equal(byName(w, 'Raider').hpCurrent, Math.max(0, raider.hpCurrent - 12));
+  assert.deepEqual(w.spent[0], { token: 'token-sera', characterId: SERA_ID, spell: 'Frostlance', slotLevel: null });
+  // a Bonus Action spell after a cantrip: the turn's slot is still free
+  const brannoc = byName(w, 'Brannoc');
+  w.store.combatants[brannoc.id].hpCurrent = 10;
+  const healed = await act(w, 'token-sera', 'cast_spell', { spell: 'Mending Light', targetIds: [brannoc.id] });
+  assert.equal(healed.status, 200, JSON.stringify(healed.body));
+  // 1d6 (3) minus 1 for Intelligence
+  assert.equal(byName(w, 'Brannoc').hpCurrent, 12);
+  assert.equal(byName(w, 'Sera').resources.bonusActions, 0);
+});
+
+Deno.test('P5-9: Concentration: the spell’s condition ends when the caster fails the save', async () => {
+  // the Raider's Wisdom save is rolled from the dice: 1 fails against DC 10
+  const w = await serasTurn({ dice: [1] });
+  const raider = byName(w, 'Raider');
+  const cast = await act(w, 'token-sera', 'cast_spell', { spell: 'Stilling Gaze', targetIds: [raider.id] });
+  assert.equal(cast.status, 200, JSON.stringify(cast.body));
+  assert.ok(byName(w, 'Raider').conditions.includes('paralyzed'));
+  assert.deepEqual(byName(w, 'Sera').concentration, { spellId: 'Stilling Gaze', pendingDc: null });
+  const mark = w.store.combats[COMBAT].marks.find(m => m.kind === 'condition')!;
+  assert.deepEqual(mark.spell, { casterId: byName(w, 'Sera').id, name: 'Stilling Gaze' });
+  assert.deepEqual(mark.save, { ability: 'wis', dc: 10 });
+  assert.equal(mark.turnsFromNow, 9);
+
+  // damage brings a DC 10 save; the odds are there for whoever rolls it
+  assert.equal(
+    (
+      await act(w, 'token-dm', 'apply_damage', {
+        combatantId: byName(w, 'Sera').id,
+        parts: [{ amount: 6, type: 'fire' }],
+      })
+    ).status,
+    200,
+  );
+  const odds = await call(w.deps, 'token-sera', {
+    action: 'preview_save',
+    campaignId: CAMPAIGN,
+    combatId: COMBAT,
+    combatantId: byName(w, 'Sera').id,
+  });
+  assert.equal(odds.status, 200);
+  assert.equal(odds.body.dc, 10);
+  assert.ok(odds.body.chance > 0 && odds.body.chance < 1);
+  w.d20.push(1);
+  const save = await act(w, 'token-sera', 'concentration_save', { combatantId: byName(w, 'Sera').id });
+  assert.equal(save.status, 200, JSON.stringify(save.body));
+  assert.equal(save.body.result.kept, false);
+  assert.equal(byName(w, 'Sera').concentration, null);
+  assert.equal(byName(w, 'Raider').conditions.includes('paralyzed'), false);
+  assert.equal(
+    w.store.combats[COMBAT].marks.some(m => m.spell),
+    false,
+  );
+  const ended = w.store.log.find(l => l.kind === 'spell_ended')!;
+  assert.deepEqual(ended.payload, {
+    casterId: byName(w, 'Sera').id,
+    caster: 'Sera',
+    spell: 'Stilling Gaze',
+    freed: ['Raider'],
+  });
+  assert.deepEqual(w.broken, [SERA_ID]);
+});
+
+Deno.test('P5-9: ending Concentration by choice; a spell with no mechanics is only logged', async () => {
+  const w = await serasTurn({ dice: [1] });
+  await act(w, 'token-sera', 'cast_spell', { spell: 'Stilling Gaze', targetIds: [byName(w, 'Raider').id] });
+  const end = await act(w, 'token-sera', 'end_concentration', { combatantId: byName(w, 'Sera').id });
+  assert.equal(end.status, 200, JSON.stringify(end.body));
+  assert.equal(byName(w, 'Raider').conditions.includes('paralyzed'), false);
+
+  const v = await serasTurn();
+  const ward = await act(v, 'token-sera', 'cast_spell', {
+    spell: 'Whispered Ward',
+    targetIds: [byName(v, 'Brannoc').id],
+  });
+  assert.equal(ward.status, 200, JSON.stringify(ward.body));
+  assert.equal(ward.body.result.manual, true);
+  assert.deepEqual(ward.body.result.outcomes, []);
+  const logged = v.store.log.find(l => l.kind === 'spell_cast')!;
+  assert.equal(logged.payload.manual, true);
+  assert.equal(logged.payload.components, 'V, S');
+});
+
+Deno.test('P5-9: the DM may change an area’s targets', async () => {
+  const w = await serasTurn();
+  const r = await act(w, 'token-dm', 'cast_spell', {
+    casterId: byName(w, 'Sera').id,
+    spell: 'Emberburst',
+    area: { origin: { x: 1, y: 1 }, direction: 0 },
+    targetIds: [byName(w, 'Raider 2').id],
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(
+    r.body.result.outcomes.map((o: { name: string }) => o.name),
+    ['Raider 2'],
+  );
+  // the DM sees the monster's total
+  assert.equal(typeof r.body.result.outcomes[0].total, 'number');
 });

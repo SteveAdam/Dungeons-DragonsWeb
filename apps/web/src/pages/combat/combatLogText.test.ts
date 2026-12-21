@@ -77,3 +77,58 @@ describe('logText: the DM’s details (P5-7)', () => {
     expect(logText(e('save_action_detail', { dc: 12, ability: 'con' }))).toBe('DC 12 CON save.');
   });
 });
+
+describe('logText: spells (P5-9)', () => {
+  it('says who cast what and what it did to each target', () => {
+    expect(logText(entry('spell_cast', { caster: 'Ilse', spell: 'Emberburst', slotLevel: 3 }))).toBe(
+      'Ilse cast Emberburst with a level 3 slot.',
+    );
+    expect(logText(entry('spell_cast', { caster: 'Ilse', spell: 'Whispered Ward', slotLevel: 1, manual: true }))).toBe(
+      'Ilse cast Whispered Ward with a level 1 slot: the DM resolves it.',
+    );
+    expect(
+      logText(entry('spell_result', { name: 'Wolf 1', spell: 'Emberburst', saved: false, damage: 21, down: true })),
+    ).toBe('Wolf 1 failed the save, took 21 damage. Wolf 1 is down.');
+    expect(logText(entry('spell_result', { name: 'Brin', spell: 'Emberburst', saved: true, damage: 10 }))).toBe(
+      'Brin saved, took 10 damage.',
+    );
+    expect(logText(entry('spell_result', { name: 'Wolf 1', spell: 'Frostlance', hit: true, damage: 6 }))).toBe(
+      'Frostlance hit Wolf 1 for 6 damage.',
+    );
+    expect(logText(entry('spell_result', { name: 'Wolf 1', spell: 'Frostlance', hit: false, damage: 0 }))).toBe(
+      'Frostlance missed Wolf 1.',
+    );
+    expect(
+      logText(
+        entry('spell_result', {
+          name: 'Wolf 2',
+          spell: 'Stilling Gaze',
+          saved: false,
+          damage: 0,
+          condition: 'paralyzed',
+        }),
+      ),
+    ).toBe('Wolf 2 failed the save, is paralyzed.');
+    expect(logText(entry('spell_result', { name: 'Brin', spell: 'Mending Light', damage: 0, healing: 5 }))).toBe(
+      'Brin regained 5 hit points.',
+    );
+    expect(logText(entry('spell_result', { name: 'Wolf 1', spell: 'Emberburst', unreached: true, damage: 0 }))).toBe(
+      'Emberburst could not reach Wolf 1 (total cover).',
+    );
+  });
+
+  it('says when Concentration and its spell end', () => {
+    expect(logText(entry('concentration', { name: 'Ilse', kept: false, dc: 11 }))).toBe(
+      'Ilse lost Concentration (DC 11).',
+    );
+    expect(logText(entry('spell_ended', { caster: 'Ilse', spell: 'Stilling Gaze', freed: ['Wolf 2'] }))).toBe(
+      'Ilse’s Stilling Gaze ended: Wolf 2 is free of it.',
+    );
+    expect(logText(entry('spell_ended', { caster: 'Ilse', spell: 'Stilling Gaze', freed: [] }))).toBe(
+      'Ilse’s Stilling Gaze ended.',
+    );
+    expect(logText(entry('spell_detail', { spell: 'Emberburst', dc: 13, rolled: { damage: 21 } }))).toBe(
+      'Emberburst: DC 13, 21 damage rolled.',
+    );
+  });
+});

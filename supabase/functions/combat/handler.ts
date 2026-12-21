@@ -31,6 +31,17 @@
 // P5-8: the combat map's battle features (difficult terrain, obstacles) price and block movement (move refuses a path
 // through an obstacle or an enemy, or ending in an occupied square), and obstacles and creatures in the way give the
 // cover of attacks and of Dexterity saves against a monster's saving-throw action.
+// P5-9, spells:
+//   preview_spell       read-only, the caster's controller   { casterId?, spell, slotLevel?, targetIds?, area? }
+//                       area: { origin: { x, y } in squares (corners are whole numbers), direction (degrees) }
+//   cast_spell          the current combatant's player, or the DM (a Reaction spell out of turn)   same body
+//                       Spends the casting time and the slot (public.cast_spell, as the caller), checks the range,
+//                       rolls the attack or each target's save, applies damage, healing and conditions, and starts
+//                       Concentration. A spell with no encoded mechanics is only logged for the DM to resolve.
+//   end_concentration   the concentrating combatant's controller   { combatantId }
+//   preview_save        read-only   { combatantId }: the DC and the odds of a pending Concentration save
+// When a combatant's Concentration ends (a failed save, a new Concentration spell, Incapacitated, by choice), the
+// conditions its spell gave end with it.
 //
 // Everything that touches the database, the token or randomness is in CombatDeps, so the tests run without a server.
 import {
@@ -39,6 +50,22 @@ import {
   attackSetup,
   CONDITIONS,
   cannotAct,
+  castingCost,
+  castingKind,
+  cellsInTemplate,
+  componentsText,
+  coverBetween,
+  creaturesInArea,
+  hasMechanics,
+  POINT_SHAPES,
+  rangeLimitFt,
+  resolveSpell,
+  spellArea,
+  spellAttackProfile,
+  spellCondition,
+  spellDice,
+  spellRange,
+  successChance,
   COVER_BONUS,
   computeSheet,
   conditionEffects,
@@ -77,7 +104,9 @@ import {
   type Ability,
   type AttackInput,
   type AttackProfile,
+  type AreaTemplate,
   type BattleFeature,
+  type CombatSpell,
   type GridCreature,
   type CharacterState,
   type Combatant,
@@ -137,6 +166,8 @@ export interface Mark {
   endless?: boolean;
   /** P5-7: the save the target repeats at the end of each of its turns, ending the condition on a success. */
   save?: { ability: Ability; dc: number };
+  /** P5-9: the spell that gave the condition; it ends when the caster's Concentration on that spell ends. */
+  spell?: { casterId: string; name: string };
 }
 
 export interface CombatRecord {
@@ -162,6 +193,8 @@ export type Resources = Partial<TurnResources> & {
   hiding?: { total: number } | null;
   /** The Death Saving Throw of this turn is made. */
   deathSaveDone?: boolean;
+  /** P5-9: the turn ("round:turnIndex") on which a spell slot was last spent: one a turn. */
+  slotSpentTurn?: string | null;
 };
 
 export interface CombatantRecord {
@@ -323,6 +356,18 @@ export interface CombatDeps {
   randomInt(sides: number): number;
   /** A new id for a combatant or a mark. */
   newId(): string;
+  /** P5-9: an SRD spell by name. */
+  loadSpell(name: string): Promise<CombatSpell | null>;
+  /**
+   * P5-9: public.cast_spell as the caller (their own token): checks the spell is known or prepared, spends the slot,
+   * starts Concentration on the sheet and logs the cast.
+   */
+  spendSpell(
+    token: string,
+    args: { characterId: string; spell: string; slotLevel: number | null },
+  ): Promise<{ code?: string; message: string } | null>;
+  /** P5-9: public.break_concentration as the caller, when Concentration ends in the fight. */
+  breakConcentration(token: string, characterId: string): Promise<void>;
   now(): string;
 }
 
@@ -377,11 +422,13 @@ const MUTATING = [
   'save_action',
   'log_action',
   'set_notes',
+  'cast_spell',
+  'end_concentration',
 ] as const;
 export type MutatingAction = (typeof MUTATING)[number];
-export type CombatAction = MutatingAction | 'preview_attack' | 'preview_damage';
+export type CombatAction = MutatingAction | 'preview_attack' | 'preview_damage' | 'preview_spell' | 'preview_save';
 /** Actions that change nothing: no key, no version. */
-const READ_ONLY: readonly CombatAction[] = ['preview_attack', 'preview_damage'];
+const READ_ONLY: readonly CombatAction[] = ['preview_attack', 'preview_damage', 'preview_spell', 'preview_save'];
 
 const DM_ONLY: readonly CombatAction[] = [
   'create_combat',
@@ -500,6 +547,7 @@ const keepExtras = (from: Resources, next: TurnResources): Resources => ({
   ...next,
   hiding: from.hiding ?? null,
   deathSaveDone: from.deathSaveDone ?? false,
+  slotSpentTurn: from.slotSpentTurn ?? null,
 });
 
 /** Attacks one Attack action gives: a monster's Multiattack names how many (P5-7); a character's sheet says. */
@@ -667,6 +715,8 @@ function saveBonus(ability: Ability, ctx: CharacterContext | null, block: Monste
 
 interface Ctx {
   deps: CombatDeps;
+  /** The caller's own token: P5-9 spends spell slots as them. */
+  token: string;
   userId: string;
   role: MemberRole;
   isDm: boolean;
@@ -728,8 +778,52 @@ interface Change {
   undoOf?: string | null;
 }
 
-async function commit(ctx: Ctx, change: Change): Promise<Response> {
+/**
+ * P5-9: when a combatant's Concentration ends in this change, the conditions its spell gave end too: their marks go,
+ * and so does the condition, unless another mark still gives it.
+ */
+function endSpellEffects(ctx: Ctx, change: Change): { change: Change; broken: CombatantRecord[] } {
+  const changed = [...(change.combatants ?? [])];
+  const ended: { caster: CombatantRecord; name: string }[] = [];
+  for (const c of changed) {
+    const old = ctx.loaded.combatants.find(x => x.id === c.id)?.concentration?.spellId;
+    if (old && c.concentration?.spellId !== old) ended.push({ caster: c, name: old });
+  }
+  if (!ended.length) return { change, broken: [] };
+  const marks = change.patch?.marks ?? ctx.loaded.combat.marks;
+  const isGone = (m: Mark) =>
+    !!m.spell && ended.some(e => e.caster.id === m.spell!.casterId && e.name === m.spell!.name);
+  const gone = marks.filter(isGone);
+  const kept = marks.filter(m => !isGone(m));
+  const log = [...change.log];
+  for (const e of ended) {
+    const freed: string[] = [];
+    for (const m of gone.filter(g => g.spell!.casterId === e.caster.id && g.spell!.name === e.name)) {
+      if (!m.condition || kept.some(k => k.targetId === m.targetId && k.condition === m.condition)) continue;
+      const at = changed.findIndex(c => c.id === m.targetId);
+      const target = at >= 0 ? changed[at] : ctx.loaded.combatants.find(c => c.id === m.targetId);
+      if (!target) continue;
+      const after = { ...target, conditions: target.conditions.filter(c => c !== m.condition) };
+      if (at >= 0) changed[at] = after;
+      else changed.push(after);
+      if (!target.hidden) freed.push(target.name);
+    }
+    log.push({
+      kind: 'spell_ended',
+      payload: { casterId: e.caster.hidden ? null : e.caster.id, caster: publicName(e.caster), spell: e.name, freed },
+      visibility: e.caster.hidden ? 'dm' : 'public',
+    });
+  }
+  return {
+    change: { ...change, combatants: changed, patch: { ...(change.patch ?? {}), marks: kept }, log },
+    // the sheet's Concentration ends too, unless a new spell took its place (cast_spell set that already)
+    broken: ended.map(e => e.caster).filter(c => c.kind === 'character' && c.characterId && !c.concentration?.spellId),
+  };
+}
+
+async function commit(ctx: Ctx, original: Change): Promise<Response> {
   const { combat, combatants } = ctx.loaded;
+  const { change, broken } = endSpellEffects(ctx, original);
   const changed = change.combatants ?? [];
   const before: Snapshot | null =
     change.undoable === false
@@ -756,6 +850,9 @@ async function commit(ctx: Ctx, change: Change): Promise<Response> {
     before,
     undoOf: change.undoOf ?? null,
   });
+  if (outcome.status === 'ok') {
+    for (const c of broken) await ctx.deps.breakConcentration(ctx.token, c.characterId!).catch(() => undefined);
+  }
   return answer(outcome);
 }
 
@@ -1409,7 +1506,7 @@ async function doAction(ctx: Ctx): Promise<Response> {
     updated = { ...updated, concentration: { spellId: spell, pendingDc: null } };
     log.push({
       kind: 'concentration_started',
-      payload: { combatantId: who.id, spell, ended: who.concentration?.spellId ?? null },
+      payload: { combatantId: who.id, name: publicName(who), spell, ended: who.concentration?.spellId ?? null },
       visibility: who.hidden ? 'dm' : 'public',
     });
   }
@@ -1449,7 +1546,14 @@ async function doAction(ctx: Ctx): Promise<Response> {
 }
 
 /** Everything an attack needs from the database and the engine, before any dice. */
-async function attackInput(ctx: Ctx, attacker: CombatantRecord, target: CombatantRecord, weaponId: string) {
+async function attackInput(
+  ctx: Ctx,
+  attacker: CombatantRecord,
+  target: CombatantRecord,
+  weaponId: string,
+  /** P5-9: an attack spell brings its own profile. */
+  spellProfile?: (attackerCtx: CharacterContext | null, distanceFt: number) => AttackProfile,
+) {
   const { combat, combatants, statBlocks } = ctx.loaded;
   const position = (c: CombatantRecord) => (c.x === null || c.y === null ? null : { x: c.x, y: c.y });
   const a = position(attacker);
@@ -1461,7 +1565,8 @@ async function attackInput(ctx: Ctx, attacker: CombatantRecord, target: Combatan
     attacker.kind === 'character' ? await characterContext(attacker, ctx.deps, combat.campaignId) : null;
   const block = statBlocks[attacker.id] ?? null;
   let profile: AttackProfile | null;
-  if (attackerCtx) profile = characterAttack(attackerCtx, weaponId, distanceFt);
+  if (spellProfile) profile = spellProfile(attackerCtx, distanceFt);
+  else if (attackerCtx) profile = characterAttack(attackerCtx, weaponId, distanceFt);
   else if (weaponId === 'unarmed') profile = unarmedStrike(abilityModifier(block?.abilityScores?.str ?? 10), 2);
   else profile = block ? monsterAttack(block, weaponId, distanceFt) : null;
   if (!profile) throw new HttpError(404, `${attacker.name} has no attack called ${weaponId}`);
@@ -2322,6 +2427,529 @@ async function createCombat(deps: CombatDeps, userId: string, body: Body, key: s
 
 // THE ENTRY POINT -----------------------------------------------------------------------------------------------
 
+// SPELLS (P5-9) -------------------------------------------------------------------------------------------------------
+
+interface SpellPlan {
+  spell: CombatSpell;
+  caster: CombatantRecord;
+  cc: CharacterContext;
+  stats: { saveDc: number; attackBonus: number; abilityModifier: number };
+  slotLevel: number | null;
+  dice: { damage: string | null; healing: string | null };
+  area: { template: AreaTemplate; origin: { x: number; y: number }; direction: number; cells: Set<string> } | null;
+  /** The template the spell describes, placed or not. */
+  template: AreaTemplate | null;
+  targets: CombatantRecord[];
+}
+
+const turnKey = (combat: CombatRecord) => `${combat.round}:${combat.turnIndex}`;
+const ftBetween = (ctx: Ctx, a: CombatantRecord, b: CombatantRecord) =>
+  a.x === null || a.y === null || b.x === null || b.y === null
+    ? 0
+    : distanceBetween(
+        { x: a.x, y: a.y },
+        a.size,
+        { x: b.x, y: b.y },
+        b.size,
+        ctx.loaded.combat.settings.diagonalRule,
+        ctx.loaded.combat.grid.squareFt,
+      );
+
+/** The space a combatant fills, in squares: [x0, y0, x1, y1]. */
+function spaceBox(c: CombatantRecord): [number, number, number, number] {
+  const side = { tiny: 1, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 }[c.size];
+  return [c.x ?? 0, c.y ?? 0, (c.x ?? 0) + side, (c.y ?? 0) + side];
+}
+
+/** Feet from the edge of a combatant's space to a point (0 when the point is on or inside it). */
+function ftToPoint(ctx: Ctx, c: CombatantRecord, p: { x: number; y: number }): number {
+  const [x0, y0, x1, y1] = spaceBox(c);
+  const dx = Math.max(x0 - p.x, 0, p.x - x1);
+  const dy = Math.max(y0 - p.y, 0, p.y - y1);
+  return Math.hypot(dx, dy) * ctx.loaded.combat.grid.squareFt;
+}
+
+/** Works out a spell from the request: who casts it, at what level, where, and whom it reaches. Throws 4xx. */
+async function planSpell(ctx: Ctx): Promise<SpellPlan> {
+  const cur = currentId(ctx.loaded.combat);
+  const caster = combatantOf(ctx, id(ctx.body, 'casterId', false) ?? cur ?? '');
+  if (!controls(ctx, caster)) throw new HttpError(403, `You do not control ${caster.name}`);
+  if (caster.kind !== 'character') {
+    throw new HttpError(409, `Run ${caster.name}’s spells with the DM controls: a saving-throw action, or log it`);
+  }
+  const name = text(ctx.body, 'spell', 80)!;
+  const spell = await ctx.deps.loadSpell(name);
+  if (!spell) throw new HttpError(404, `There is no spell called ${name}`);
+  const cc = await characterContext(caster, ctx.deps, ctx.loaded.combat.campaignId);
+  const sheet = sheetOf(cc.record) as { spells?: { cantrips?: string[]; prepared?: string[] } };
+  const known = spell.level === 0 ? (sheet.spells?.cantrips ?? []) : (sheet.spells?.prepared ?? []);
+  if (!known.includes(spell.name)) {
+    throw new HttpError(
+      409,
+      `${spell.name} is not one of ${caster.name}’s ${spell.level === 0 ? 'cantrips' : 'prepared spells'}`,
+    );
+  }
+  const sc = cc.computed.spellcasting;
+  if (!sc) throw new HttpError(409, `${caster.name} cannot cast spells`);
+  let slotLevel: number | null = null;
+  if (spell.level > 0)
+    slotLevel = ctx.body.slotLevel === undefined ? spell.level : int(ctx.body, 'slotLevel', spell.level, 9);
+  const stats = {
+    saveDc: sc.saveDc,
+    attackBonus: sc.attackBonus,
+    abilityModifier: cc.computed.abilities[sc.ability].modifier,
+  };
+  const dice = spellDice(spell, slotLevel, cc.computed.level);
+  const range = spellRange(spell.range);
+  const limit = rangeLimitFt(range);
+  const { grid } = ctx.loaded.combat;
+  const template = hasMechanics(spell) ? spellArea(spell.text) : null;
+  const everyone = ctx.loaded.combatants.filter(c => !c.removed && (ctx.isDm || !c.hidden));
+
+  let area: SpellPlan['area'] = null;
+  let targets: CombatantRecord[] = [];
+  const a = ctx.body.area as Body | undefined;
+  if (template && a) {
+    if (caster.x === null || caster.y === null) throw new HttpError(409, `${caster.name} is not on the map`);
+    const o = (a.origin ?? {}) as Body;
+    const ox = o.x;
+    const oy = o.y;
+    if (typeof ox !== 'number' || typeof oy !== 'number' || !Number.isFinite(ox) || !Number.isFinite(oy)) {
+      throw new HttpError(400, 'area.origin needs x and y');
+    }
+    if (Math.abs(ox) > 1000 || Math.abs(oy) > 1000) throw new HttpError(400, 'area.origin is off the map');
+    const direction = typeof a.direction === 'number' && Number.isFinite(a.direction) ? a.direction % 360 : 0;
+    let origin = { x: ox, y: oy };
+    if (template.shape === 'emanation') {
+      const [x0, y0, x1, y1] = spaceBox(caster);
+      origin = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    } else {
+      // a point within range; a shape that starts from the caster (range Self) starts on the edge of its space
+      const reach = POINT_SHAPES.includes(template.shape) || range.kind !== 'self' ? limit : 0;
+      const away = ftToPoint(ctx, caster, origin);
+      if (away > reach + 1e-6) {
+        throw new HttpError(
+          409,
+          reach === 0
+            ? `${spell.name} starts from ${caster.name}: put its point on the edge of ${caster.name}’s space`
+            : `That point is ${Math.round(away)} ft away; ${spell.name} reaches ${reach} ft`,
+        );
+      }
+    }
+    const cells = cellsInTemplate(template, origin, direction, grid, {
+      from: { position: { x: caster.x, y: caster.y }, size: caster.size },
+    });
+    area = { template, origin, direction, cells };
+    targets = creaturesInArea(
+      cells,
+      everyone.map(c => ({ ...c, position: c.x === null || c.y === null ? null : { x: c.x, y: c.y } })),
+    ).map(c => everyone.find(e => e.id === c.id)!);
+  }
+  const listed = ids(ctx.body, 'targetIds');
+  if (listed && (!area || ctx.isDm)) {
+    // the DM may add or remove targets from an area; without an area the caster names the targets
+    if (listed.length > 40) throw new HttpError(400, 'targetIds must list at most 40 combatants');
+    targets = [...new Set(listed)].map(t => combatantOf(ctx, t));
+    if (!area) {
+      const max = ctx.isDm ? 40 : 1;
+      if (targets.length > max) throw new HttpError(400, `${spell.name} has one target here`);
+      for (const t of targets) {
+        if (range.kind === 'self' && t.id !== caster.id)
+          throw new HttpError(409, `${spell.name} affects only ${caster.name}`);
+        const ft = ftBetween(ctx, caster, t);
+        const reach = range.kind === 'self' ? 0 : limit;
+        if (t.id !== caster.id && ft > reach) {
+          throw new HttpError(
+            409,
+            `${t.hidden ? 'That target' : t.name} is ${ft} ft away; ${spell.name} reaches ${reach} ft`,
+          );
+        }
+      }
+    }
+  }
+  return { spell, caster, cc, stats, slotLevel, dice, area, template, targets };
+}
+
+const pixelsOf = (ctx: Ctx, p: { x: number; y: number }) => ({
+  x: p.x * ctx.loaded.combat.grid.pxPerSquare,
+  y: p.y * ctx.loaded.combat.grid.pxPerSquare,
+});
+
+/** The cover a target has from an area's point of origin (the obstacles on the map). */
+function areaCover(ctx: Ctx, origin: { x: number; y: number }, t: CombatantRecord): CoverLevel {
+  if (t.x === null || t.y === null) return 'none';
+  const [x0, y0, x1, y1] = spaceBox(t);
+  const obstacles = (ctx.loaded.features ?? [])
+    .filter(f => f.kind === 'obstacle' && f.cover)
+    .map(f => ({ points: f.points, cover: f.cover! }));
+  return coverBetween(pixelsOf(ctx, origin), pixelsOf(ctx, { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }), obstacles);
+}
+
+/** What casting the planned spell costs the caster now: its casting time, and the turn's one spell slot. */
+function spellCost(ctx: Ctx, plan: SpellPlan) {
+  return castingCost(fullResources(plan.caster.resources), {
+    castingTime: plan.spell.castingTime,
+    usesSlot: plan.slotLevel !== null,
+    slotSpentThisTurn: plan.caster.resources.slotSpentTurn === turnKey(ctx.loaded.combat),
+  });
+}
+
+async function previewSpell(ctx: Ctx): Promise<Response> {
+  let plan: SpellPlan;
+  try {
+    plan = await planSpell(ctx);
+  } catch (e) {
+    // a target or point out of range is an answer, not a failure: the screen shows why
+    if (e instanceof HttpError && e.status === 409) return json(200, { allowed: false, refusal: e.message });
+    throw e;
+  }
+  const { spell, caster, area, targets, template } = plan;
+  // the casting time and the one slot of the turn, as the cast would check them (on the caster's own turn)
+  if (ctx.loaded.combat.turnOrder[ctx.loaded.combat.turnIndex] === caster.id) {
+    const cost = spellCost(ctx, plan);
+    if (!cost.ok) return json(200, { allowed: false, refusal: cost.error });
+  }
+  let attack: Record<string, unknown> | null = null;
+  if (spell.mechanics?.attack && targets[0]) {
+    const t = targets[0];
+    const { input, distanceFt } = await attackInput(ctx, caster, t, spell.name, () =>
+      spellAttackProfile(spell, { ...plan.stats, damageDice: plan.dice.damage }),
+    );
+    const p = attackPreview(input);
+    const masked = !ctx.isDm && t.kind !== 'character' && !ctx.loaded.combat.settings.showMonsterOdds;
+    attack = {
+      bonus: p.bonus,
+      allowed: p.allowed,
+      refusal: p.refusal,
+      mode: p.mode,
+      band: p.band,
+      cover: p.cover,
+      distanceFt,
+      notes: p.notes,
+      ...(masked ? { chance: null, critChance: null } : { chance: p.chance, critChance: p.critChance }),
+    };
+  }
+  return json(200, {
+    allowed: true,
+    spell: spell.name,
+    level: spell.level,
+    slotLevel: plan.slotLevel,
+    castingTime: castingKind(spell.castingTime),
+    range: spell.range,
+    concentration: spell.concentration,
+    components: componentsText(spell.components),
+    manual: !hasMechanics(spell),
+    attack,
+    save: spell.mechanics?.save ? { ability: spell.mechanics.save.ability, dc: plan.stats.saveDc } : null,
+    damageDice: plan.dice.damage,
+    healingDice: plan.dice.healing,
+    template,
+    cells: area ? [...area.cells] : [],
+    // names only: never a monster's numbers
+    targets: targets.map(t => ({ id: t.id, name: publicName(t), side: t.side })),
+  });
+}
+
+/** Rolls a dice expression with several parts ("8d6 + 2d8"). */
+const rollAll = (expr: string, randomInt: (sides: number) => number) =>
+  expr.split(' + ').reduce((n, part) => n + rollDice(part, randomInt), 0);
+
+/** The timer of a condition a spell gives (see spellCondition): its rounds, the caster's next turn, or a save. */
+function spellMark(ctx: Ctx, plan: SpellPlan, target: CombatantRecord, condition: Condition): Mark {
+  const sc = spellCondition(plan.spell)!;
+  const base = {
+    id: ctx.deps.newId(),
+    kind: 'condition' as const,
+    sourceId: plan.caster.id,
+    targetId: target.id,
+    condition,
+    spell: { casterId: plan.caster.id, name: plan.spell.name },
+    ...(sc.repeatSave ? { save: { ability: plan.spell.mechanics!.save!.ability, dc: plan.stats.saveDc } } : {}),
+  };
+  if (sc.untilCasterNextTurnEnd) return { ...base, at: 'end_of_turn', combatantId: plan.caster.id, turnsFromNow: 1 };
+  if (sc.rounds !== null && sc.rounds <= 100) {
+    return { ...base, at: 'start_of_turn', combatantId: plan.caster.id, turnsFromNow: sc.rounds - 1 };
+  }
+  // no timer the fight can count: it lasts until a save, the end of Concentration, or the DM
+  return { ...base, at: 'end_of_turn', combatantId: target.id, turnsFromNow: 0, endless: true };
+}
+
+async function castSpellAction(ctx: Ctx): Promise<Response> {
+  requireActive(ctx);
+  const plan = await planSpell(ctx);
+  const { spell, caster, area } = plan;
+  const kind = castingKind(spell.castingTime);
+  const cur = currentId(ctx.loaded.combat);
+  if (kind !== 'reaction' && caster.id !== cur) throw new HttpError(409, `It is not ${caster.name}'s turn`);
+  if (caster.defeated || caster.removed) throw new HttpError(409, `${caster.name} is out of the fight`);
+  const mechanics = hasMechanics(spell);
+  if (mechanics && plan.template && !area && !(ctx.isDm && ids(ctx.body, 'targetIds'))) {
+    throw new HttpError(400, `Place ${spell.name}’s area on the grid first`);
+  }
+  if (mechanics && !plan.template && plan.targets.length === 0)
+    throw new HttpError(400, `Choose a target for ${spell.name}`);
+
+  // the casting time and the one slot of the turn
+  const key = turnKey(ctx.loaded.combat);
+  const cost = spellCost(ctx, plan);
+  if (!cost.ok) throw new HttpError(409, cost.error!);
+  const failed = await ctx.deps.spendSpell(ctx.token, {
+    characterId: caster.characterId!,
+    spell: spell.name,
+    slotLevel: plan.slotLevel,
+  });
+  if (failed) throw new HttpError(ROLL_ERRORS[failed.code ?? ''] ?? 409, failed.message);
+
+  const changed = new Map<string, CombatantRecord>();
+  const get = (c: CombatantRecord) => changed.get(c.id) ?? c;
+  const set = (c: CombatantRecord) => changed.set(c.id, c);
+  let casterAfter: CombatantRecord = {
+    ...caster,
+    resources: {
+      ...keepExtras(caster.resources, cost.resources),
+      slotSpentTurn: plan.slotLevel !== null ? key : (caster.resources.slotSpentTurn ?? null),
+    },
+  };
+  const log: LogEntry[] = [];
+  const secret = ctx.isDm && ctx.body.hidden === true;
+  const vis = (...who: CombatantRecord[]) =>
+    (secret || who.some(w => w.hidden) ? 'dm' : 'public') as LogEntry['visibility'];
+  if (spell.concentration) {
+    casterAfter = { ...casterAfter, concentration: { spellId: spell.name, pendingDc: null } };
+    log.push({
+      kind: 'concentration_started',
+      payload: {
+        combatantId: caster.id,
+        name: publicName(caster),
+        spell: spell.name,
+        ended: caster.concentration?.spellId ?? null,
+      },
+      visibility: vis(caster),
+    });
+  }
+  set(casterAfter);
+  log.push({
+    kind: 'spell_cast',
+    payload: {
+      casterId: caster.hidden ? null : caster.id,
+      caster: publicName(caster),
+      spell: spell.name,
+      slotLevel: plan.slotLevel,
+      components: componentsText(spell.components),
+      manual: !mechanics,
+      targets: plan.targets.filter(t => !t.hidden).map(t => t.name),
+    },
+    visibility: vis(caster),
+  });
+
+  const outcomes: Record<string, unknown>[] = [];
+  const detail: Record<string, unknown> = { dc: plan.stats.saveDc, slotLevel: plan.slotLevel };
+  let marks = [...ctx.loaded.combat.marks];
+  const healthOut = (t: CombatantRecord, after: CombatantRecord) =>
+    t.kind === 'character' ? { hp: after.hpCurrent } : { healthBand: healthBand(after.hpCurrent, after.hpMax) };
+
+  if (mechanics && spell.mechanics?.attack) {
+    // an attack spell: one attack roll against its target, as a weapon attack is made
+    const t = plan.targets[0];
+    const { input, profile } = await attackInput(ctx, get(caster), get(t), spell.name, () =>
+      spellAttackProfile(spell, { ...plan.stats, damageDice: plan.dice.damage }),
+    );
+    const setup = attackSetup(input);
+    if (!setup.allowed) throw new HttpError(409, setup.refusal ?? 'That attack cannot be made');
+    const r = await roll(ctx, {
+      who: caster,
+      kind: 'attack',
+      label: `${caster.name}: ${spell.name}`,
+      bonus: setup.bonus,
+      target: null,
+      mode: setup.mode.mode,
+    });
+    const d20 = setup.mode.mode === 'normal' ? [r.dice[0]] : r.dice.slice(0, 2);
+    const first = resolveAttack(input, { d20, damage: profile.damage.map(() => 0) });
+    const rolls = first.hit
+      ? damageDice(profile, first.critical).map(expr => rollDice(expr, ctx.deps.randomInt))
+      : undefined;
+    const result = resolveAttack(input, { d20, damage: rolls });
+    let after = get(t);
+    let dealt = 0;
+    if (result.damageParts.length) {
+      const d = damage(after, ctx.loaded.statBlocks[t.id] ?? null, [...result.damageParts], result.critical);
+      after = d.record;
+      dealt = d.result.total;
+    }
+    set(after);
+    if (t.id !== caster.id) set({ ...get(caster), resources: { ...get(caster).resources, hiding: null } });
+    const out = { combatantId: t.id, name: publicName(t), hit: result.hit, critical: result.critical, damage: dealt };
+    outcomes.push({ ...out, ...(ctx.isDm || t.kind === 'character' ? { total: result.total } : {}) });
+    log.push({
+      kind: 'spell_result',
+      payload: {
+        ...out,
+        combatantId: t.hidden ? null : t.id,
+        spell: spell.name,
+        down: after.hpCurrent === 0,
+        ...healthOut(t, after),
+      },
+      visibility: vis(caster, t),
+      roll_id: r.id,
+    });
+    detail.attack = { natural: result.natural, total: result.total, needed: result.needed, parts: result.damageParts };
+  } else if (mechanics) {
+    // damage and healing rolled once for every target; each target saves on its own
+    const rolled = {
+      ...(plan.dice.damage ? { damage: rollAll(plan.dice.damage, ctx.deps.randomInt) } : {}),
+      ...(plan.dice.healing ? { healing: rollAll(plan.dice.healing, ctx.deps.randomInt) } : {}),
+    };
+    detail.rolled = rolled;
+    const save = spell.mechanics?.save;
+    const saves: { id: string; total: number | null; autoFail?: boolean; rollId?: string | null; cover: CoverLevel }[] =
+      [];
+    for (const t of plan.targets) {
+      const cover = area ? areaCover(ctx, area.origin, t) : t.id === caster.id ? 'none' : mapCover(ctx, caster, t);
+      if (!save) {
+        saves.push({ id: t.id, total: null, cover });
+        continue;
+      }
+      if (cover === 'total') {
+        saves.push({ id: t.id, total: null, cover });
+        continue;
+      }
+      const s = await targetSave(
+        ctx,
+        get(t),
+        save.ability,
+        plan.stats.saveDc,
+        `${spell.name}: ${t.name}`,
+        save.ability === 'dex' ? COVER_BONUS[cover] : 0,
+      );
+      // targetSave already treats an automatic failure as a failure: pass the verdict through the total
+      saves.push({
+        id: t.id,
+        total: s.total,
+        autoFail: !s.saved && s.total >= plan.stats.saveDc,
+        rollId: s.rollId,
+        cover,
+      });
+    }
+    const results = resolveSpell({
+      spell,
+      saveDc: plan.stats.saveDc,
+      abilityModifier: plan.stats.abilityModifier,
+      targets: saves,
+      rolled,
+    });
+    const type = damageType(spell.mechanics?.damage?.type ?? 'force');
+    for (const o of results) {
+      const t = plan.targets.find(x => x.id === o.id)!;
+      let after = get(t);
+      let dealt = 0;
+      let healed = 0;
+      if (o.damage > 0) {
+        const d = damage(after, ctx.loaded.statBlocks[t.id] ?? null, [{ amount: o.damage, type }], false);
+        after = d.record;
+        dealt = d.result.total;
+      }
+      if (o.healing > 0) {
+        const h = heal(healthOf(after, ctx.loaded.statBlocks[t.id] ?? null), o.healing, deathOf(after));
+        const healedRecord = afterHealth(after, h.health, h.death, h.events, null);
+        after =
+          after.defeated && h.death.status !== 'dead' && h.healed > 0
+            ? { ...healedRecord, defeated: false }
+            : healedRecord;
+        healed = h.healed;
+      }
+      if (o.condition && !after.conditions.includes(o.condition)) {
+        after = { ...after, conditions: [...after.conditions, o.condition] };
+        marks.push(spellMark(ctx, plan, t, o.condition));
+      }
+      set(after);
+      const s = saves.find(x => x.id === o.id)!;
+      const out = {
+        combatantId: t.id,
+        name: publicName(t),
+        saved: o.saved,
+        damage: dealt,
+        healing: healed,
+        condition: o.condition,
+        unreached: o.unreached,
+      };
+      // a player sees a character's save total, never a monster's
+      outcomes.push({ ...out, ...(ctx.isDm || t.kind === 'character' ? { total: s.total } : {}) });
+      log.push({
+        kind: 'spell_result',
+        payload: {
+          ...out,
+          combatantId: t.hidden ? null : t.id,
+          spell: spell.name,
+          down: after.hpCurrent === 0,
+          ...healthOut(t, after),
+        },
+        visibility: vis(caster, t),
+        ...(s.rollId ? { roll_id: s.rollId } : {}),
+      });
+    }
+    detail.saves = saves.map(s => ({ id: s.id, total: s.total, cover: s.cover }));
+  }
+  log.push({
+    kind: 'spell_detail',
+    payload: {
+      casterId: caster.id,
+      spell: spell.name,
+      ...detail,
+      outcomes,
+      area: area ? { ...area, cells: [...area.cells] } : null,
+    },
+    visibility: 'dm',
+  });
+  // the caster's own spell may have hit it: keep the latest record
+  if (marks.length === ctx.loaded.combat.marks.length) marks = ctx.loaded.combat.marks;
+  return await commit(ctx, {
+    patch: { marks },
+    combatants: [...changed.values()],
+    log,
+    result: {
+      spell: spell.name,
+      slotLevel: plan.slotLevel,
+      manual: !mechanics,
+      concentration: spell.concentration,
+      ...(spell.mechanics?.save ? { save: { ability: spell.mechanics.save.ability, dc: plan.stats.saveDc } } : {}),
+      outcomes,
+    },
+  });
+}
+
+/** Concentration can end at any time, no action needed (SRD 5.2.1, Concentration). */
+async function endConcentration(ctx: Ctx): Promise<Response> {
+  requireActive(ctx);
+  const c = combatantOf(ctx, id(ctx.body, 'combatantId')!);
+  if (!controls(ctx, c)) throw new HttpError(403, `You do not control ${c.name}`);
+  if (!c.concentration?.spellId) throw new HttpError(409, `${c.name} is not concentrating on a spell`);
+  return await commit(ctx, {
+    combatants: [{ ...c, concentration: null }],
+    log: [],
+    result: { ended: c.concentration.spellId },
+  });
+}
+
+/** The DC and the odds of a pending Concentration save, for whoever rolls it. */
+async function previewSave(ctx: Ctx): Promise<Response> {
+  const who = combatantOf(ctx, id(ctx.body, 'combatantId')!);
+  if (!controls(ctx, who)) throw new HttpError(403, `You do not control ${who.name}`);
+  const dc = who.concentration?.pendingDc;
+  if (!who.concentration?.spellId || !dc) throw new HttpError(409, `${who.name} has no Concentration save to make`);
+  const cc = who.kind === 'character' ? await characterContext(who, ctx.deps, ctx.loaded.combat.campaignId) : null;
+  const bonus = saveBonus('con', cc, ctx.loaded.statBlocks[who.id] ?? null);
+  const effects = conditionEffects(
+    { conditions: who.conditions, exhaustion: cc?.record.exhaustion ?? 0 },
+    { role: 'self', kind: 'save', ability: 'con' },
+  );
+  const mode = resolveRollMode({ advantage: effects.advantage, disadvantage: effects.disadvantage }).mode;
+  const chance = effects.autoFail
+    ? 0
+    : successChance({ kind: 'save', bonus: bonus + effects.d20Penalty, target: dc, mode }).final;
+  return json(200, { spell: who.concentration.spellId, dc, bonus: bonus + effects.d20Penalty, mode, chance });
+}
+
 const HANDLERS: Record<Exclude<CombatAction, 'create_combat'>, (ctx: Ctx) => Promise<Response>> = {
   add_combatants: addCombatants,
   remove_combatant: removeCombatant,
@@ -2349,6 +2977,10 @@ const HANDLERS: Record<Exclude<CombatAction, 'create_combat'>, (ctx: Ctx) => Pro
   save_action: saveAction,
   log_action: logAction,
   set_notes: setNotes,
+  preview_spell: previewSpell,
+  cast_spell: castSpellAction,
+  end_concentration: endConcentration,
+  preview_save: previewSave,
 };
 
 export async function handle(req: Request, deps: CombatDeps): Promise<Response> {
@@ -2396,7 +3028,7 @@ export async function handle(req: Request, deps: CombatDeps): Promise<Response> 
         throw new HttpError(409, 'The combat changed: refresh and try again', { version: loaded.combat.version });
       }
     }
-    return await HANDLERS[action]({ deps, userId, role, isDm, body, action, key, loaded });
+    return await HANDLERS[action]({ deps, token, userId, role, isDm, body, action, key, loaded });
   } catch (e) {
     if (e instanceof HttpError) return json(e.status, { error: e.message, ...e.extra });
     console.error(e);

@@ -6,12 +6,15 @@
 // the DM's controls beside the action panel.
 // P5-8: the map's terrain and obstacles are drawn and listed for everyone; the DM draws them here. Movement previews
 // and the path a move sends come from the engine's search, the same one the function prices moves with.
+// P5-9: a caster casts from the Cast a spell panel; an area spell is placed on the board. A combatant holding a spell
+// with Concentration shows it, with the save damage brings and its odds.
 import { ArrowLeft, List, Map as MapIcon, ZoomIn, ZoomOut } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { ICON_PROPS, IconLink, Paper } from '../../components/ui';
-import { fullTurnResources, type CombatDmView, type CombatView } from '../../data/combat';
+import { fullTurnResources, type CombatDmView, type CombatView, type SpellOutcome } from '../../data/combat';
 import {
   useAttackPreview,
   useCharacterWeapons,
@@ -22,6 +25,8 @@ import {
 } from '../../hooks/useCombat';
 import { useMyRole } from '../../hooks/useMembers';
 import { useBattleFeatureActions, useBattleFeatures } from '../../hooks/useBattleFeatures';
+import { useCasterSpells, useSavePreview, useSpellPreview } from '../../hooks/useCombatSpells';
+import { queryKeys } from '../../hooks/queryKeys';
 import { useMap, useMapImageUrl } from '../../hooks/useMapView';
 import { emitCombatCue } from '../../state/combatCues';
 import { ActionPanel, type PendingMove } from './ActionPanel';
@@ -31,7 +36,9 @@ import { CombatantList } from './CombatantList';
 import { CombatLog } from './CombatLog';
 import { DmControls } from './dm/DmControls';
 import { boardSize, cellKey, clampZoom, DEFAULT_ZOOM, moveOptions, ZOOM_STEPS, type Cell } from './combatGrid';
+import { CastPanel, ConcentrationBanner, type SpellChoice } from './CastPanel';
 import { FeatureList } from './FeatureList';
+import { aimAt, aimCells, aimTargets, defaultAim, turnAim } from './spellAim';
 import { FeatureTools, type FeatureDraft } from './FeatureTools';
 import { InitiativeStrip } from './InitiativeStrip';
 import styles from './Combat.module.css';
@@ -58,6 +65,8 @@ function resultText(request: CombatActionRequest, result: Record<string, unknown
     return result.saved ? 'Saved.' : 'Failed the save.';
   }
   if (request.action === 'apply_damage') return `${String(result.dealt ?? 0)} damage dealt.`;
+  if (request.action === 'cast_spell') return `${String(result.spell ?? 'The spell')} is cast.`;
+  if (request.action === 'end_concentration') return 'Concentration ended.';
   const hide = result.hide as { success: boolean } | undefined;
   if (hide) return hide.success ? 'You are hidden.' : 'You were seen.';
   return 'Done.';
@@ -99,6 +108,10 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
   const features = useBattleFeatures(combat.mapId);
   const featureList = features.data ?? [];
   const [draft, setDraft] = useState<FeatureDraft | null>(null);
+  const client = useQueryClient();
+  // P5-9: the spell being cast, and what the last one did
+  const [choice, setChoice] = useState<SpellChoice | null>(null);
+  const [spellResults, setSpellResults] = useState<{ spell: string; outcomes: SpellOutcome[] } | null>(null);
 
   const weapons = useCharacterWeapons(campaignId, canAct && current?.kind === 'character' ? current.characterId : null);
   const charWeapons = canAct && current?.kind === 'character' ? weapons : [];
@@ -112,6 +125,8 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
     setSeenTurn(turnKey);
     setPendingTo(null);
     setMessage(null);
+    setChoice(null);
+    setSpellResults(null);
   }
 
   const preview = useAttackPreview(
@@ -162,6 +177,53 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
       return null;
     }
   };
+  // P5-9: spells. The caster is the current combatant when it is a character the viewer controls.
+  const caster = canAct && current?.kind === 'character' && current.x !== null ? current : null;
+  const casterSpells = useCasterSpells(caster?.characterId ?? null);
+  const spellOption = casterSpells.spells.find(s => s.name === choice?.name) ?? null;
+  const aim = spellOption && caster ? (choice?.aim ?? defaultAim(spellOption, caster)) : null;
+  const cells = spellOption && caster ? aimCells(spellOption, caster, aim, combat.grid.squareFt) : new Set<string>();
+  const areaTargets = aimTargets(cells, combatants);
+  const castArgs =
+    caster && choice && spellOption
+      ? {
+          casterId: caster.id,
+          spell: choice.name,
+          ...(choice.slotLevel !== null ? { slotLevel: choice.slotLevel } : {}),
+          ...(spellOption.template && aim ? { area: aim } : {}),
+          ...(spellOption.template
+            ? isDm && choice.targetIds
+              ? { targetIds: choice.targetIds }
+              : {}
+            : choice.targetId
+              ? { targetIds: [choice.targetId] }
+              : {}),
+        }
+      : null;
+  const spellPreview = useSpellPreview(
+    castArgs ? { campaignId, combatId: combat.id, ...castArgs } : null,
+    combat.version,
+  );
+  const affected = new Set((spellPreview.data?.targets ?? areaTargets).map(t => t.id));
+  const castSpell = async () => {
+    if (!castArgs || !caster) return;
+    const result = await runAsync({ action: 'cast_spell', args: castArgs });
+    if (!result) return;
+    setSpellResults({
+      spell: String(result.spell ?? castArgs.spell),
+      outcomes: (result.outcomes ?? []) as SpellOutcome[],
+    });
+    setChoice(null);
+    if (caster.characterId) void client.invalidateQueries({ queryKey: queryKeys.spellState(caster.characterId) });
+  };
+  // Concentration: the viewer's own concentrating characters, and for the DM the combatant whose turn it is
+  const concentrating = combatants.filter(c => c.concentration?.spellId && (isDm ? c.id === current?.id : c.mine));
+  const saveDue = concentrating.find(c => c.concentration?.pendingDc);
+  const saveOdds = useSavePreview(
+    saveDue ? { campaignId, combatId: combat.id, combatantId: saveDue.id } : null,
+    combat.version,
+  );
+
   const confirmMove = () => {
     if (origin && pendingOption) run({ action: 'move', args: { path: pendingOption.path } });
   };
@@ -239,6 +301,13 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
                 ? p => setDraft(d => (d && !(d.line && d.points.length >= 2) ? { ...d, points: [...d.points, p] } : d))
                 : undefined
             }
+            onAimPoint={
+              spellOption?.template && caster && choice
+                ? p => setChoice(ch => (ch ? { ...ch, aim: aimAt(spellOption, caster, p, ch.aim ?? aim) } : ch))
+                : undefined
+            }
+            aimCells={cells}
+            affectedIds={affected}
           />
         )}
         {movable && (
@@ -272,6 +341,41 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
             message={message}
             error={errorText}
           />
+          {concentrating.map(c => (
+            <ConcentrationBanner
+              key={c.id}
+              combatant={c}
+              odds={c.id === saveDue?.id && saveOdds.data ? saveOdds.data : null}
+              busy={action.isPending}
+              onEnd={() => run({ action: 'end_concentration', args: { combatantId: c.id } })}
+              onRoll={() => run({ action: 'concentration_save', args: { combatantId: c.id } })}
+            />
+          ))}
+          {caster && (
+            <CastPanel
+              caster={caster}
+              combatants={combatants}
+              isDm={isDm}
+              spells={casterSpells}
+              choice={choice}
+              onChoice={c => {
+                setChoice(c);
+                if (c) setSpellResults(null);
+              }}
+              areaTargets={areaTargets}
+              preview={spellPreview}
+              onCast={() => void castSpell()}
+              busy={action.isPending}
+              results={spellResults}
+              onTurn={by =>
+                setChoice(ch =>
+                  ch && spellOption && caster && (ch.aim ?? aim)
+                    ? { ...ch, aim: turnAim(spellOption, caster, (ch.aim ?? aim)!, by) }
+                    : ch,
+                )
+              }
+            />
+          )}
           {canAct && target && (
             <AttackTooltip
               id={TOOLTIP_ID}

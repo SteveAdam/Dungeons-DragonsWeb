@@ -2,6 +2,8 @@
 //
 // It reads with the service role (the caller's token is checked first, and handler.ts decides what they may do),
 // and writes only through public.combat_commit and public.roll_d20, which only the service role may execute.
+// P5-9: spell slots are spent with the caller's own token (public.cast_spell checks they own the character, or are
+// its DM), so the sheet's rules for slots and prepared spells apply as they do outside a fight.
 import { createClient } from '@supabase/supabase-js';
 import {
   handle,
@@ -11,7 +13,7 @@ import {
   type MonsterBlock,
   type Snapshot,
 } from './handler.ts';
-import type { BattleFeature } from '../_shared/rules-engine/index.ts';
+import type { BattleFeature, CombatSpell } from '../_shared/rules-engine/index.ts';
 import type { MemberRole } from '../roll/handler.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -24,6 +26,13 @@ function orThrow<T>({ data, error }: { data: T; error: { message: string } | nul
 }
 
 type Row = Record<string, unknown>;
+
+/** A client that acts as the caller: row-level security and the database's own checks apply. */
+const asCaller = (token: string) =>
+  createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
 
 const combatOf = (r: Row): CombatRecord => ({
   id: r.id as string,
@@ -279,6 +288,22 @@ const deps: CombatDeps = {
   async rollD20(args) {
     const { data, error } = await admin.rpc('roll_d20', args);
     return { data, error: error ? { code: error.code, message: error.message } : null };
+  },
+  async loadSpell(name) {
+    const row = orThrow(await admin.from('srd_spells').select('data').eq('name', name).maybeSingle());
+    return row ? (row.data as CombatSpell) : null;
+  },
+  async spendSpell(token, args) {
+    const { error } = await asCaller(token).rpc('cast_spell', {
+      p_character: args.characterId,
+      p_spell: args.spell,
+      p_slot_level: args.slotLevel,
+    });
+    return error ? { code: error.code, message: error.message } : null;
+  },
+  async breakConcentration(token, characterId) {
+    const { error } = await asCaller(token).rpc('break_concentration', { p_character: characterId });
+    if (error) throw new Error(error.message);
   },
   randomInt,
   newId: () => crypto.randomUUID(),

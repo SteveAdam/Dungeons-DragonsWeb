@@ -18,6 +18,18 @@ vi.mock('../../data/combat', async importOriginal => ({
   getCombatDm: vi.fn(),
   combatAction: vi.fn(),
   previewAttack: vi.fn(),
+  previewSpell: vi.fn(),
+  previewSave: vi.fn(),
+}));
+// P5-9: Aldric's spells (made up), instead of his sheet, the SRD and the spell state
+let casterSpells: import('../../hooks/useCombatSpells').CasterSpells = {
+  ready: true,
+  spells: [],
+  slotsLeft: Array(9).fill(0),
+};
+vi.mock('../../hooks/useCombatSpells', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../hooks/useCombatSpells')>()),
+  useCasterSpells: () => casterSpells,
 }));
 let role = 'player';
 vi.mock('../../data/battleFeatures', async importOriginal => ({
@@ -133,6 +145,7 @@ const cues: unknown[] = [];
 let stop = () => {};
 beforeEach(() => {
   role = 'player';
+  casterSpells = { ready: true, spells: [], slotsLeft: Array(9).fill(0) };
   cues.length = 0;
   stop = onCombatCue(c => cues.push(c));
   vi.mocked(combatApi.getCombatView).mockReset().mockResolvedValue(view());
@@ -429,6 +442,103 @@ describe('CombatPage: terrain and obstacles (P5-8)', () => {
           { x: 210, y: 70 },
           { x: 210, y: 210 },
         ],
+      }),
+    );
+  });
+});
+
+describe('CombatPage: spells (P5-9)', () => {
+  const BURST = {
+    name: 'Emberburst',
+    level: 3,
+    castingKind: 'action' as const,
+    concentration: false,
+    range: { kind: 'feet' as const, feet: 120 },
+    rangeText: '120 feet',
+    template: { shape: 'sphere' as const, sizeFt: 10 },
+    attack: false,
+    healing: false,
+    manual: false,
+  };
+
+  it('places an area spell on the board, shows whom it reaches, and casts it', async () => {
+    casterSpells = { ready: true, spells: [BURST], slotsLeft: [0, 0, 2, 0, 0, 0, 0, 0, 0] };
+    vi.mocked(combatApi.previewSpell).mockResolvedValue({
+      allowed: true,
+      save: { ability: 'dex', dc: 13 },
+      damageDice: '6d6',
+      targets: [{ id: 'w', name: 'Wolf 1', side: 'enemy' }],
+    });
+    vi.mocked(combatApi.combatAction).mockResolvedValue({
+      spell: 'Emberburst',
+      outcomes: [{ combatantId: 'w', name: 'Wolf 1', saved: false, damage: 21 }],
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Spell' }), 'Emberburst');
+    // a click on the map, near the corner at (5, 3) (64 pixels a square)
+    const surface = screen.getByTestId('combat-surface');
+    surface.getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      width: 1280,
+      height: 768,
+      right: 1280,
+      bottom: 768,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    fireEvent.pointerDown(surface, { button: 0, clientX: 5 * 64 + 10, clientY: 3 * 64 - 8, pointerType: 'mouse' });
+    fireEvent.pointerUp(surface, { button: 0, clientX: 5 * 64 + 10, clientY: 3 * 64 - 8, pointerType: 'mouse' });
+    expect(await screen.findByText('Centred on the corner at column 6, row 4.', { exact: false })).toBeInTheDocument();
+    expect(screen.getAllByTestId('aim').length).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(combatApi.previewSpell).toHaveBeenLastCalledWith({
+        campaignId: 'c1',
+        combatId: 'k1',
+        casterId: 'a',
+        spell: 'Emberburst',
+        slotLevel: 3,
+        area: { origin: { x: 5, y: 3 }, direction: 0 },
+      }),
+    );
+    expect(await screen.findByText('In the area: Wolf 1.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Wolf 1, enemy, .*In the spell’s area$/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cast Emberburst' }));
+    await waitFor(() =>
+      expect(combatApi.combatAction).toHaveBeenLastCalledWith(expect.anything(), 'c1', 'cast_spell', {
+        casterId: 'a',
+        spell: 'Emberburst',
+        slotLevel: 3,
+        area: { origin: { x: 5, y: 3 }, direction: 0 },
+      }),
+    );
+    expect(await screen.findByRole('list', { name: 'Results of Emberburst' })).toHaveTextContent(
+      'Wolf 1 failed the save, took 21 damage.',
+    );
+  });
+
+  it('a concentrating character shows the save due with its odds; the player rolls it', async () => {
+    vi.mocked(combatApi.getCombatView).mockResolvedValue({
+      ...view({ currentCombatantId: 'w' }),
+      combatants: [{ ...ALDRIC, concentration: { spellId: 'Stilling Gaze', pendingDc: 12 } }, WOLF, BRIN],
+    });
+    vi.mocked(combatApi.previewSave).mockResolvedValue({
+      spell: 'Stilling Gaze',
+      dc: 12,
+      bonus: 2,
+      mode: 'normal',
+      chance: 0.55,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const banner = await screen.findByRole('region', { name: 'Aldric’s Concentration' });
+    await waitFor(() => expect(banner).toHaveTextContent('(55% chance to succeed)'));
+    await user.click(within(banner).getByRole('button', { name: 'Roll Aldric’s Concentration save' }));
+    await waitFor(() =>
+      expect(combatApi.combatAction).toHaveBeenLastCalledWith(expect.anything(), 'c1', 'concentration_save', {
+        combatantId: 'a',
       }),
     );
   });

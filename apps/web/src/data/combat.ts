@@ -128,6 +128,8 @@ export interface ViewCombatant {
   ac?: number;
   speed?: number;
   resources?: Partial<TurnResources> & Record<string, unknown>;
+  /** P5-9: the spell held with Concentration, and the save due; for the DM and the character's own player. */
+  concentration?: { spellId: string | null; pendingDc?: number | null } | null;
   /** P5-7: only in the DM's view: players never receive a hidden combatant at all. */
   hidden?: boolean;
 }
@@ -247,7 +249,10 @@ export type CombatActionName =
   | 'roll_initiative'
   | 'save_action'
   | 'log_action'
-  | 'undo_last';
+  | 'undo_last'
+  // P5-9: spells
+  | 'cast_spell'
+  | 'end_concentration';
 
 /**
  * One action of the current turn. It carries the version the screen last saw, so an action made against an old
@@ -303,6 +308,85 @@ export async function previewAttack(args: {
   const { data, error } = await supabase.functions.invoke('combat', { body: { action: 'preview_attack', ...args } });
   if (error) throw await functionError(error);
   return data as AttackPreview;
+}
+
+// P5-9: SPELLS ----------------------------------------------------------------------------------------------------
+
+export interface SpellAreaTemplate {
+  shape: 'sphere' | 'cube' | 'cone' | 'line' | 'cylinder' | 'emanation';
+  sizeFt: number;
+  widthFt?: number;
+  heightFt?: number;
+}
+
+/** Where an area spell goes: a point in squares (corners are whole numbers) and a direction in degrees. */
+export interface SpellAim {
+  origin: { x: number; y: number };
+  direction: number;
+}
+
+/** What a spell would do, from the function: whom it reaches (names only), its save or attack odds, or why not. */
+export interface SpellPreview {
+  allowed: boolean;
+  refusal?: string;
+  spell?: string;
+  level?: number;
+  slotLevel?: number | null;
+  castingTime?: 'action' | 'bonus' | 'reaction' | 'long';
+  range?: string;
+  concentration?: boolean;
+  components?: string;
+  manual?: boolean;
+  attack?: Omit<AttackPreview, 'weapon'> | null;
+  save?: { ability: string; dc: number } | null;
+  damageDice?: string | null;
+  healingDice?: string | null;
+  template?: SpellAreaTemplate | null;
+  cells?: string[];
+  targets?: { id: string; name: string; side: CombatSide }[];
+}
+
+export interface SpellCastRequest {
+  casterId: string;
+  spell: string;
+  slotLevel?: number | null;
+  targetIds?: string[];
+  area?: SpellAim;
+}
+
+export async function previewSpell(args: SpellCastRequest & { campaignId: string; combatId: string }) {
+  const { data, error } = await supabase.functions.invoke('combat', { body: { action: 'preview_spell', ...args } });
+  if (error) throw await functionError(error);
+  return data as SpellPreview;
+}
+
+/** One target's part in a cast, as the function answered it. Totals only for characters (or for the DM). */
+export interface SpellOutcome {
+  combatantId: string;
+  name: string;
+  saved?: boolean | null;
+  hit?: boolean;
+  critical?: boolean;
+  damage: number;
+  healing?: number;
+  condition?: string | null;
+  unreached?: boolean;
+  total?: number | null;
+}
+
+/** The DC and the odds of a pending Concentration save. */
+export interface SavePreview {
+  spell: string;
+  dc: number;
+  bonus: number;
+  mode: 'normal' | 'advantage' | 'disadvantage';
+  chance: number;
+}
+
+export async function previewSave(args: { campaignId: string; combatId: string; combatantId: string }) {
+  const { data, error } = await supabase.functions.invoke('combat', { body: { action: 'preview_save', ...args } });
+  if (error) throw await functionError(error);
+  return data as SavePreview;
 }
 
 // P5-7: THE DM'S VIEW ---------------------------------------------------------------------------------------------

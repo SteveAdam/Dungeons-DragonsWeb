@@ -829,3 +829,40 @@
   display: grid;
   gap: 0.4rem;
 }
+
+/* P5-9: placing an area spell */
+.aimCell {
+  position: absolute;
+  background: color-mix(in srgb, var(--wax-red) 26%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--wax-red) 70%, transparent);
+  outline-offset: -1px;
+  pointer-events: none;
+}
+
+/* while a spell is placed, a click on a token places the spell there */
+.surface[data-aiming] .boardToken {
+  pointer-events: none;
+}
+
+.boardToken[data-affected] {
+  box-shadow:
+    0 0 0 3px var(--paper),
+    0 0 0 6px var(--wax-red);
+}
+
+.concentration {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--gold) 14%, var(--paper));
+  color: var(--ink);
+}
+
+.spellResults {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.2rem;
+}
