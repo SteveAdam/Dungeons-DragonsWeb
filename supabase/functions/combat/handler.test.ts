@@ -772,6 +772,9 @@ Deno.test('attack: the server rolls the d20 and damage; a client bonus, mode and
   assert.equal(roll.p_bonus, 7); // Strength +3, Proficiency +3, +1 weapon
   assert.equal(roll.p_target, null); // the Raider's armour class stays out of the roll feed
   assert.equal(res.body.result.hit, true);
+  // P5-11: the d20 the server threw comes back for the 3D dice
+  assert.deepEqual(res.body.result.dice, [9]);
+  assert.equal(res.body.result.natural, 9);
   // 1d8 showed 6, +3 Strength +1 magic = 10 of the Raider's 11
   assert.equal(byName(w, 'Raider').hpCurrent, 1);
   assert.equal(res.body.result.healthBand, 'near_death');

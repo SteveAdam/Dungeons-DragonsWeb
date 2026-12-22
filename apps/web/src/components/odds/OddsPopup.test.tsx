@@ -7,6 +7,13 @@ import type { RollRow } from '../../data/rolls';
 import { axeViolations } from '../../test/axe';
 import { OddsPopup, type OddsCheck, type OddsPopupProps } from './OddsPopup';
 
+// P5-11: 3D dice are off unless a test turns them on
+const dice3d = vi.hoisted(() => ({
+  on: false,
+  play: vi.fn<(values: readonly number[]) => Promise<string>>(async () => 'landed'),
+}));
+vi.mock('../../hooks/useDice3d', () => ({ useDice3d: () => dice3d }));
+
 const perception: OddsCheck = {
   label: 'Search the undergrowth',
   kind: 'check',
@@ -233,5 +240,60 @@ describe('keyboard and accessibility (acceptance 4)', () => {
   it('renders nothing while closed', () => {
     render(<OddsPopup open={false} check={perception} onClose={vi.fn()} onRoll={vi.fn()} />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('3D dice (P5-11)', () => {
+  it.each([
+    [[1], 1, 4],
+    [[20], 20, 23],
+    [[9, 16], 16, 19],
+    [[16, 9], 9, 12],
+  ])(
+    'the dice are thrown to land on the server’s %j, and the faces and total are the server’s',
+    async (d, kept, total) => {
+      dice3d.on = true;
+      let land: () => void = () => {};
+      dice3d.play.mockImplementationOnce(() => new Promise(resolve => (land = () => resolve('landed'))));
+      const mode = d.length === 2 ? (kept === 16 ? 'advantage' : 'disadvantage') : 'normal';
+      const onRoll = vi.fn(async () => rollRow({ mode, dice: d, kept, total, crit: kept === 20, fumble: kept === 1 }));
+      const check = mode === 'normal' ? perception : { ...perception, [mode]: ['a reason'] };
+      const { dialog } = show(check, onRoll);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Roll' }));
+      await waitFor(() => expect(dice3d.play).toHaveBeenCalledWith(d));
+      // while the dice tumble, the 2D faces and the result wait
+      const faces = () => [...dialog.querySelectorAll('[aria-hidden="true"] span')].map(e => e.textContent);
+      expect(faces()).toEqual(d.map(() => '?'));
+      expect(within(dialog).getByRole('status')).not.toHaveTextContent('Total');
+      land();
+      await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent(`Total ${total} (${kept} + 3)`));
+      expect(faces()).toEqual(d.map(String));
+      dice3d.on = false;
+    },
+  );
+
+  it('a skipped or failed throw still shows the server’s result', async () => {
+    dice3d.on = true;
+    dice3d.play.mockResolvedValueOnce('unavailable');
+    const { dialog } = show(
+      perception,
+      vi.fn(async () => rollRow({})),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Roll' }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent('Total 15 (12 + 3) against DC 14'),
+    );
+    dice3d.on = false;
+  });
+
+  it('with 3D dice off nothing is thrown and the roll shows as before', async () => {
+    dice3d.play.mockClear();
+    const { dialog } = show(
+      perception,
+      vi.fn(async () => rollRow({})),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Roll' }));
+    await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('Total 15'));
+    expect(dice3d.play).not.toHaveBeenCalled();
   });
 });

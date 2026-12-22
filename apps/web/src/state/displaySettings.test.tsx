@@ -8,7 +8,7 @@ const html = document.documentElement;
 
 beforeEach(() => {
   localStorage.clear();
-  useDisplaySettings.setState({ reduceTexture: false, plainFont: false });
+  useDisplaySettings.setState({ reduceTexture: false, plainFont: false, dice3d: false });
 });
 
 describe('display settings', () => {
@@ -23,7 +23,7 @@ describe('display settings', () => {
     expect(html.dataset.plainFont).toBe('true');
 
     const saved = JSON.parse(localStorage.getItem(DISPLAY_SETTINGS_KEY) ?? '{}');
-    expect(saved.state).toEqual({ reduceTexture: true, plainFont: true });
+    expect(saved.state).toEqual({ reduceTexture: true, plainFont: true, dice3d: false });
   });
 
   it('come back after a reload', async () => {
@@ -36,5 +36,15 @@ describe('display settings', () => {
     expect(html.dataset.reduceTexture).toBe('true');
     render(<DisplaySettingsControls />);
     expect(screen.getByRole('switch', { name: /Reduce texture/ })).toBeChecked();
+  });
+
+  it('3D dice are off until turned on, and the choice is saved (P5-11)', async () => {
+    const user = userEvent.setup();
+    render(<DisplaySettingsControls />);
+    const toggle = screen.getByRole('switch', { name: /3D dice/ });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(useDisplaySettings.getState().dice3d).toBe(true);
+    expect(JSON.parse(localStorage.getItem(DISPLAY_SETTINGS_KEY) ?? '{}').state.dice3d).toBe(true);
   });
 });

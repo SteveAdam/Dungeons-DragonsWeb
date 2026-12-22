@@ -24,6 +24,7 @@ import {
   useCombatView,
   type CombatActionRequest,
 } from '../../hooks/useCombat';
+import { useDice3d } from '../../hooks/useDice3d';
 import { useMyRole } from '../../hooks/useMembers';
 import { useBattleFeatureActions, useBattleFeatures } from '../../hooks/useBattleFeatures';
 import { useCasterSpells, useSavePreview, useSpellPreview } from '../../hooks/useCombatSpells';
@@ -120,6 +121,7 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
   const map = useMap(combat.mapId ?? undefined, false);
   const imageUrl = useMapImageUrl(map.data?.imagePath);
   const action = useCombatAction(campaignId, view);
+  const dice3d = useDice3d();
   const features = useBattleFeatures(combat.mapId);
   const featureList = features.data ?? [];
   const [draft, setDraft] = useState<FeatureDraft | null>(null);
@@ -176,8 +178,11 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
     setMessage(null);
     action.mutate(request, {
       onSuccess: result => {
-        setMessage(resultText(request, result));
         if (request.action === 'move') setPendingTo(null);
+        // P5-11: an attack's d20 are thrown as 3D dice first (when on); the words are the server's either way
+        const dice = request.action === 'attack' && Array.isArray(result.dice) ? (result.dice as number[]) : null;
+        if (dice && dice3d.on) void dice3d.play(dice).then(() => setMessage(resultText(request, result)));
+        else setMessage(resultText(request, result));
       },
     });
   };

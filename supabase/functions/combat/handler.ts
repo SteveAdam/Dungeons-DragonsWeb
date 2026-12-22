@@ -1795,6 +1795,8 @@ async function attack(ctx: Ctx): Promise<Response> {
   const full = {
     ...publicPayload,
     natural: result.natural,
+    // P5-11: every d20 thrown (two with advantage or disadvantage), so 3D dice can land on them
+    dice: d20,
     total: result.total,
     needed: result.needed,
     mode: result.mode,
@@ -1818,7 +1820,7 @@ async function attack(ctx: Ctx): Promise<Response> {
     result:
       dmView || target.kind === 'character'
         ? full
-        : { ...publicPayload, natural: result.natural, total: result.total, mastery: result.mastery },
+        : { ...publicPayload, natural: result.natural, dice: d20, total: result.total, mastery: result.mastery },
   });
 }
 

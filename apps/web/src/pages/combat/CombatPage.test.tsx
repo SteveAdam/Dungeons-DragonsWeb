@@ -38,6 +38,12 @@ vi.mock('../../data/battleFeatures', async importOriginal => ({
   createBattleFeature: vi.fn(async () => ({})),
 }));
 vi.mock('../../hooks/useMembers', () => ({ useMyRole: () => ({ data: role }) }));
+// P5-11: 3D dice are off unless a test turns them on
+const dice3d = vi.hoisted(() => ({
+  on: false,
+  play: vi.fn<(values: readonly number[]) => Promise<string>>(async () => 'landed'),
+}));
+vi.mock('../../hooks/useDice3d', () => ({ useDice3d: () => dice3d }));
 vi.mock('../../hooks/useMapView', () => ({
   useMap: (id?: string) => ({ data: id ? { width: 1400, height: 840, imagePath: null } : undefined }),
   useMapImageUrl: () => ({ data: undefined }),
@@ -242,6 +248,23 @@ describe('CombatPage: the player’s turn', () => {
       ),
     );
     expect(await screen.findByText('A hit for 9 damage.')).toBeInTheDocument();
+  });
+
+  it('with 3D dice on, the attack’s d20 are thrown first; the words are the server’s (P5-11)', async () => {
+    const user = userEvent.setup();
+    dice3d.on = true;
+    let land: () => void = () => {};
+    dice3d.play.mockImplementationOnce(() => new Promise(resolve => (land = () => resolve('landed'))));
+    renderPage();
+    await myToken();
+    await user.click(screen.getByRole('button', { name: 'Wolf 1, enemy, at column 5, row 3' }));
+    vi.mocked(combatApi.combatAction).mockResolvedValueOnce({ hit: false, natural: 4, dice: [4, 15] });
+    await user.click(await screen.findByRole('button', { name: /^Attack Wolf 1 with / }));
+    await waitFor(() => expect(dice3d.play).toHaveBeenCalledWith([4, 15]));
+    expect(screen.queryByText('A miss.')).not.toBeInTheDocument();
+    land();
+    expect(await screen.findByText('A miss.')).toBeInTheDocument();
+    dice3d.on = false;
   });
 
   it('a stale picture of the table: says the table moved on and refetches', async () => {

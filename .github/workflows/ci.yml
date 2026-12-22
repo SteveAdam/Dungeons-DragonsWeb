@@ -27,6 +27,8 @@ jobs:
       - run: pnpm functions:check
       - run: pnpm test:functions
       - run: pnpm build
+      # P5-11: the main bundle stays within its budget, and the 3D dice library stays out of it
+      - run: pnpm check:bundle
 
   db-tests:
     runs-on: ubuntu-latest

@@ -2,6 +2,8 @@
 // critChance, formatPercent and friends); this file only lays them out. The dice are rolled by the server
 // through onRoll. For a character's roll the server's preview (P2-2) is passed in as check.server, and the popup
 // shows exactly that mode and chance: what the player sees is what the server rolls with.
+// P5-11: with 3D dice on, the server's dice are thrown as 3D dice first; the faces and the total below still come
+// from the server's roll, and only appear once the dice have landed (or the throw was skipped).
 import {
   critChance,
   formatPercent,
@@ -17,6 +19,7 @@ import { X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { friendlyMessage } from '../../data/errors';
+import { useDice3d } from '../../hooks/useDice3d';
 import type { RollRow } from '../../data/rolls';
 import { soundOut } from '../../state/audioPlayer';
 import { Button, ICON_PROPS, Paper } from '../ui';
@@ -98,6 +101,8 @@ function OddsDialog({ onClose, check, onRoll, anchor, waiting, problem, hideOdds
   const [rolling, setRolling] = useState(false);
   const [roll, setRoll] = useState<RollRow | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const dice3d = useDice3d();
+  const [throwing, setThrowing] = useState(false);
 
   // focus moves to the Roll button, and back to where it was when the popup closes
   useEffect(() => {
@@ -144,11 +149,20 @@ function OddsDialog({ onClose, check, onRoll, anchor, waiting, problem, hideOdds
     setError(null);
     try {
       const rolled = await onRoll(mode);
-      setRoll(rolled);
-      soundOut({ type: 'roll', crit: rolled.crit });
+      if (dice3d.on) {
+        setThrowing(true);
+        setRoll(rolled);
+        soundOut({ type: 'roll', crit: rolled.crit });
+        await dice3d.play(rolled.dice);
+        setThrowing(false);
+      } else {
+        setRoll(rolled);
+        soundOut({ type: 'roll', crit: rolled.crit });
+      }
     } catch (e) {
       setError(friendlyMessage(e));
     } finally {
+      setThrowing(false);
       setRolling(false);
     }
   }
@@ -213,7 +227,7 @@ function OddsDialog({ onClose, check, onRoll, anchor, waiting, problem, hideOdds
                     roll && !rolling && kept && value === 20 ? styles.natural20 : '',
                   ].join(' ')}
                 >
-                  {value ?? '?'}
+                  {throwing ? '?' : (value ?? '?')}
                 </span>
               );
             })}
@@ -305,7 +319,7 @@ function OddsDialog({ onClose, check, onRoll, anchor, waiting, problem, hideOdds
 
         <div role="status" aria-live="polite" className={styles.result}>
           {waiting && !roll && <p className={styles.line}>{waiting}</p>}
-          {roll && <RollResult roll={roll} check={check} targetLabel={targetLabel} />}
+          {roll && !throwing && <RollResult roll={roll} check={check} targetLabel={targetLabel} />}
         </div>
         {(error ?? problem) && (
           <p role="alert" className={styles.error}>
