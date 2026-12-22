@@ -51,6 +51,12 @@
 //   end_combat          also takes awardXp: timed conditions and Concentration end, the characters' final numbers go
 //                       to their sheets, and the XP goes to the Party through public.award_xp (source 'encounter')
 // Damage is counted on its target as it lands (resources.tally: the total, and from whom) for the summary.
+// P5-12, the Unarmed Strike's grapple and shove (SRD 5.2.1):
+//   unarmed             the current combatant's controller   { attackerId?, targetId, option: 'grapple' | 'shove',
+//                       shove?: 'push' | 'prone' }: one attack of the Attack action. The target, within 5 feet and at
+//                       most one size larger, makes a Strength or Dexterity save (the better of the two) against 8 +
+//                       the attacker's Strength modifier + Proficiency Bonus. A failed save: Grappled, or pushed 5
+//                       feet away or knocked Prone.
 //
 // Everything that touches the database, the token or randomness is in CombatDeps, so the tests run without a server.
 import {
@@ -114,6 +120,11 @@ import {
   takeAction,
   takeReaction,
   unarmedStrike,
+  unarmedSaveDc,
+  canGrapple,
+  canShove,
+  resolveGrapple,
+  resolveShove,
   withoutRequirements,
   abilityModifier,
   type Ability,
@@ -449,6 +460,7 @@ const MUTATING = [
   'cast_spell',
   'end_concentration',
   'stabilise',
+  'unarmed',
 ] as const;
 export type MutatingAction = (typeof MUTATING)[number];
 export type CombatAction =
@@ -1866,6 +1878,126 @@ async function masteryFollowUp(
   return { target, marks: [], rolls: [] };
 }
 
+/**
+ * P5-12: the Unarmed Strike's grapple or shove. It spends one attack of the Attack action like any attack; the target
+ * saves with the better of Strength and Dexterity, and fails automatically when its condition says so (Paralyzed,
+ * Stunned, Unconscious, Petrified).
+ */
+async function unarmedAction(ctx: Ctx): Promise<Response> {
+  requireActive(ctx);
+  const cur = currentId(ctx.loaded.combat);
+  const attacker = combatantOf(ctx, id(ctx.body, 'attackerId', false) ?? cur ?? '');
+  if (!controls(ctx, attacker)) throw new HttpError(403, `You do not control ${attacker.name}`);
+  if (attacker.id !== cur) throw new HttpError(409, `It is not ${attacker.name}'s turn`);
+  if (attacker.defeated || attacker.removed) throw new HttpError(409, `${attacker.name} is out of the fight`);
+  const target = combatantOf(ctx, id(ctx.body, 'targetId')!);
+  if (target.id === attacker.id) throw new HttpError(400, 'Choose another target');
+  if (target.defeated || target.removed) throw new HttpError(409, `${target.name} is out of the fight`);
+  const option = ctx.body.option;
+  if (option !== 'grapple' && option !== 'shove') throw new HttpError(400, "option must be 'grapple' or 'shove'");
+  const shove = ctx.body.shove === 'push' ? 'push' : 'prone';
+
+  const { combat } = ctx.loaded;
+  const distanceFt =
+    attacker.x !== null && attacker.y !== null && target.x !== null && target.y !== null
+      ? distanceBetween(
+          { x: attacker.x, y: attacker.y },
+          attacker.size,
+          { x: target.x, y: target.y },
+          target.size,
+          combat.settings.diagonalRule,
+          combat.grid.squareFt,
+        )
+      : 5;
+  const allowed = (option === 'grapple' ? canGrapple : canShove)({
+    attackerSize: attacker.size,
+    targetSize: target.size,
+    distanceFt,
+  });
+  if (!allowed.ok) throw new HttpError(409, allowed.reason ?? 'That cannot be done');
+
+  let res = fullResources(attacker.resources);
+  if (res.attacksRemaining < 1) {
+    const taken = takeAction(res, { name: 'Attack' });
+    if (!taken.ok) throw new HttpError(409, taken.error!);
+    res = taken.resources;
+  }
+  const spent = spendAttack(res);
+  if (!spent.ok) throw new HttpError(409, spent.error!);
+  res = spent.resources;
+
+  const aCtx = attacker.kind === 'character' ? await characterContext(attacker, ctx.deps, combat.campaignId) : null;
+  const block = ctx.loaded.statBlocks[attacker.id] ?? null;
+  const strMod = aCtx ? aCtx.computed.abilities.str.modifier : abilityModifier(block?.abilityScores?.str ?? 10);
+  const dc = unarmedSaveDc(strMod, aCtx ? aCtx.computed.proficiencyBonus : 2);
+  // the target picks: the better of its Strength and Dexterity saves
+  const tCtx = target.kind === 'character' ? await characterContext(target, ctx.deps, combat.campaignId) : null;
+  const tBlock = ctx.loaded.statBlocks[target.id] ?? null;
+  const ability: Ability = saveBonus('dex', tCtx, tBlock) > saveBonus('str', tCtx, tBlock) ? 'dex' : 'str';
+  const words = option === 'grapple' ? 'Grapple' : 'Shove';
+  const save = await targetSave(ctx, target, ability, dc, `${words}: ${target.name}`);
+
+  let after = target;
+  let outcome: string;
+  if (option === 'grapple') {
+    const g = resolveGrapple(dc, save.saved ? dc : dc - 1);
+    outcome = g.grappled ? 'grappled' : 'escaped';
+    if (g.grappled && !target.conditions.includes('grappled'))
+      after = { ...target, conditions: [...target.conditions, 'grappled'] };
+  } else {
+    const sh = resolveShove(dc, save.saved ? dc : dc - 1, shove);
+    outcome = !sh.succeeded ? 'resisted' : shove === 'prone' ? 'prone' : 'pushed';
+    if (sh.condition && !target.conditions.includes('prone'))
+      after = { ...target, conditions: [...target.conditions, 'prone'] };
+    if (sh.pushFt && attacker.x !== null && attacker.y !== null && target.x !== null && target.y !== null) {
+      const to = { x: target.x + Math.sign(target.x - attacker.x), y: target.y + Math.sign(target.y - attacker.y) };
+      const taken = ctx.loaded.combatants.some(
+        c => c.id !== target.id && !c.removed && !c.defeated && c.x === to.x && c.y === to.y,
+      );
+      if (taken) outcome = 'blocked';
+      else after = { ...after, x: to.x, y: to.y };
+    }
+  }
+
+  const changed: CombatantRecord[] = [
+    { ...attacker, resources: { ...keepExtras(attacker.resources, res), hiding: null } },
+  ];
+  if (after !== target) changed.push(after);
+  const payload = {
+    attackerId: attacker.hidden ? null : attacker.id,
+    attacker: publicName(attacker),
+    targetId: target.hidden ? null : target.id,
+    target: publicName(target),
+    option,
+    ...(option === 'shove' ? { shove } : {}),
+    outcome,
+  };
+  return await commit(ctx, {
+    combatants: changed,
+    log: [
+      {
+        kind: 'unarmed',
+        payload,
+        visibility: attacker.hidden && target.hidden ? 'dm' : 'public',
+        roll_id: save.rollId,
+      },
+      {
+        kind: 'unarmed_detail',
+        payload: { ...payload, dc, ability, total: save.total, saved: save.saved },
+        visibility: 'dm',
+        roll_id: save.rollId,
+      },
+    ],
+    result: {
+      ...payload,
+      dc,
+      ability,
+      saved: save.saved,
+      ...(ctx.isDm || target.kind === 'character' ? { total: save.total } : {}),
+    },
+  });
+}
+
 async function dmHealth(ctx: Ctx): Promise<Response> {
   const c = combatantOf(ctx, id(ctx.body, 'combatantId')!);
   const block = ctx.loaded.statBlocks[c.id] ?? null;
@@ -3175,6 +3307,7 @@ const HANDLERS: Record<Exclude<CombatAction, 'create_combat'>, (ctx: Ctx) => Pro
   end_combat: endCombat,
   end_summary: endSummary,
   stabilise: stabiliseAction,
+  unarmed: unarmedAction,
   preview_damage: previewDamage,
   set_hp: setHp,
   condition_save: conditionSave,

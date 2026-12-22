@@ -98,6 +98,20 @@ export function logText(entry: LogEntry): string {
       return p.ok
         ? `${str(p.by)} gave first aid: ${str(p.name)} is stable.`
         : `${str(p.by)} tried first aid on ${str(p.name)}, without success.`;
+    case 'unarmed': {
+      // P5-12: a grapple or a shove
+      const who = str(p.attacker);
+      const whom = str(p.target);
+      const outcomes: Record<string, string> = {
+        grappled: `${who} grappled ${whom}.`,
+        escaped: `${whom} slipped ${who}’s grapple.`,
+        prone: `${who} shoved ${whom} Prone.`,
+        pushed: `${who} shoved ${whom} 5 feet away.`,
+        blocked: `${who} shoved ${whom}, but there was no room to push it.`,
+        resisted: `${whom} resisted ${who}’s shove.`,
+      };
+      return outcomes[str(p.outcome, '')] ?? `${who} tried an Unarmed Strike on ${whom}.`;
+    }
     case 'revealed':
       return `${str(p.name)} was revealed.`;
     case 'combat_ended': {
@@ -158,6 +172,9 @@ export function logText(entry: LogEntry): string {
       // the DM's own record of what an action did (only the DM reads these)
       if (entry.kind === 'set_hp_detail') return `Hit points ${String(p.from)} → ${String(p.to)}.`;
       if (entry.kind === 'save_action_detail') return `DC ${String(p.dc)} ${str(p.ability, '').toUpperCase()} save.`;
+      if (entry.kind === 'unarmed_detail') {
+        return `DC ${String(p.dc)} ${str(p.ability, '').toUpperCase()} save: ${String(p.total)}.`;
+      }
       if (entry.kind === 'death_save_detail') {
         const st = (p.state ?? {}) as { successes?: number; failures?: number };
         return `${str(p.name)}’s death save: ${String(p.total ?? '?')} (${st.successes ?? 0} successes, ${st.failures ?? 0} failures).`;

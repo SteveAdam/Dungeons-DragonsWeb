@@ -2076,3 +2076,72 @@ Deno.test('P5-10: without the award, or when award_xp fails, the combat still en
   assert.equal((await act(empty, 'token-dm', 'end_combat', { awardXp: true })).status, 409);
   assert.equal(empty.store.combats[COMBAT].status, 'active');
 });
+
+// P5-12: GRAPPLE AND SHOVE ------------------------------------------------------------------------------------------
+
+Deno.test('unarmed: a Paralyzed Raider fails the save whatever it rolls, and is Grappled', async () => {
+  // a monster's save forced by a player's action is rolled by the server itself (the fake's dice queue)
+  const w = await running({ dice: [20] });
+  const raider = byName(w, 'Raider');
+  const dm = await act(w, 'token-dm', 'apply_condition', { combatantId: raider.id, condition: 'paralyzed' });
+  assert.equal(dm.status, 200, JSON.stringify(dm.body));
+  const res = await act(w, 'token-player', 'unarmed', { targetId: raider.id, option: 'grapple' });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  // the better of its Strength and Dexterity saves (+1 each: Strength), against 8 + Strength +4 + Proficiency +2
+  assert.equal(res.body.result.ability, 'str');
+  assert.equal(res.body.result.dc, 14);
+  assert.equal(res.body.result.saved, false);
+  assert.equal(res.body.result.outcome, 'grappled');
+  assert.ok(byName(w, 'Raider').conditions.includes('grappled'));
+  // it was one attack of Brannoc's Attack action
+  assert.equal(byName(w, 'Brannoc').resources.actions, 0);
+  assert.equal(byName(w, 'Brannoc').resources.attacksRemaining, 0);
+  const pub = w.store.log.find(l => l.kind === 'unarmed')!;
+  assert.equal(pub.visibility, 'public');
+  assert.equal('total' in pub.payload, false);
+  assert.equal(w.store.log.find(l => l.kind === 'unarmed_detail')!.payload.total, 21);
+});
+
+Deno.test('unarmed: a shove knocks Prone on a failed save; a save that succeeds resists it', async () => {
+  const w = await running({ dice: [2] });
+  const raider = byName(w, 'Raider');
+  const res = await act(w, 'token-player', 'unarmed', { targetId: raider.id, option: 'shove', shove: 'prone' });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.result.outcome, 'prone');
+  assert.ok(byName(w, 'Raider').conditions.includes('prone'));
+
+  const w2 = await running({ dice: [19] });
+  const resisted = await act(w2, 'token-player', 'unarmed', {
+    targetId: byName(w2, 'Raider').id,
+    option: 'shove',
+    shove: 'push',
+  });
+  assert.equal(resisted.body.result.outcome, 'resisted');
+  assert.deepEqual([byName(w2, 'Raider').x, byName(w2, 'Raider').y], [1, 0]);
+});
+
+Deno.test('unarmed: a push moves the target 5 feet away from the attacker', async () => {
+  const w = await running({ dice: [2] });
+  const res = await act(w, 'token-player', 'unarmed', {
+    targetId: byName(w, 'Raider').id,
+    option: 'shove',
+    shove: 'push',
+  });
+  assert.equal(res.body.result.outcome, 'pushed');
+  assert.deepEqual([byName(w, 'Raider').x, byName(w, 'Raider').y], [2, 0]);
+});
+
+Deno.test('unarmed: refused out of reach, with a bad option, or for someone else’s character', async () => {
+  const w = await running();
+  const far = await act(w, 'token-player', 'unarmed', { targetId: byName(w, 'Raider 2').id, option: 'grapple' });
+  assert.equal(far.status, 409);
+  assert.match(far.body.error, /within 5 feet/);
+  const bad = await act(w, 'token-player', 'unarmed', { targetId: byName(w, 'Raider').id, option: 'trip' });
+  assert.equal(bad.status, 400);
+  const other = await act(w, 'token-player', 'unarmed', {
+    attackerId: byName(w, 'Sera').id,
+    targetId: byName(w, 'Raider').id,
+    option: 'grapple',
+  });
+  assert.equal(other.status, 403);
+});

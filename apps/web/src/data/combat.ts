@@ -258,7 +258,9 @@ export type CombatActionName =
   // P5-10: the downed flow and the end
   | 'death_save'
   | 'stabilise'
-  | 'end_combat';
+  | 'end_combat'
+  // P5-12: grapple and shove
+  | 'unarmed';
 
 /**
  * One action of the current turn. It carries the version the screen last saw, so an action made against an old

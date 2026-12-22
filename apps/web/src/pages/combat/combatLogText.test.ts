@@ -162,3 +162,15 @@ describe('logText: the downed flow and the end (P5-10)', () => {
     );
   });
 });
+
+describe('logText: grapple and shove (P5-12)', () => {
+  it('says how it went', () => {
+    const e = (outcome: string) => entry('unarmed', { attacker: 'Brin', target: 'Wolf', outcome });
+    expect(logText(e('grappled'))).toBe('Brin grappled Wolf.');
+    expect(logText(e('escaped'))).toBe('Wolf slipped Brin’s grapple.');
+    expect(logText(e('prone'))).toBe('Brin shoved Wolf Prone.');
+    expect(logText(e('pushed'))).toBe('Brin shoved Wolf 5 feet away.');
+    expect(logText(e('resisted'))).toBe('Wolf resisted Brin’s shove.');
+    expect(logText(entry('unarmed_detail', { dc: 14, ability: 'str', total: 9 }))).toBe('DC 14 STR save: 9.');
+  });
+});
