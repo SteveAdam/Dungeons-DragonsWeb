@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1257);
+select plan(1296);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2295,6 +2295,25 @@ select is((select count(*)::int from graph_positions), 0, 'T96: someone outside 
 reset role;
 
 -- T97: class features with limited uses (0035): spent by the owner or the DM, given back by the rests
+-- since 0043 the features come from srd_resources (as pnpm srd:import loads them)
+insert into srd_resources (id, name, class_name, source, data) values
+  ('barbarian-rage', 'Rage', 'Barbarian', 'srd-5.2', '{"id":"barbarian-rage","name":"Rage","classId":"barbarian","minLevel":1,"maxUses":{"kind":"column","column":"rages"},"recharge":"short-or-long","shortRestRegain":"one","pool":false,"unit":"use","order":1,"source":"srd-5.2"}'),
+  ('bard-bardic-inspiration', 'Bardic Inspiration', 'Bard', 'srd-5.2', '{"id":"bard-bardic-inspiration","name":"Bardic Inspiration","classId":"bard","minLevel":1,"maxUses":{"kind":"abilityMod","ability":"cha","min":1},"recharge":"long","pool":false,"unit":"use","spentBy":["Cutting Words"],"order":1,"source":"srd-5.2"}'),
+  ('cleric-channel-divinity', 'Channel Divinity', 'Cleric', 'srd-5.2', '{"id":"cleric-channel-divinity","name":"Channel Divinity","classId":"cleric","minLevel":2,"maxUses":{"kind":"column","column":"channelDivinity"},"recharge":"short-or-long","shortRestRegain":"one","pool":false,"unit":"use","spentBy":["Preserve Life"],"order":1,"source":"srd-5.2"}'),
+  ('druid-wild-shape', 'Wild Shape', 'Druid', 'srd-5.2', '{"id":"druid-wild-shape","name":"Wild Shape","classId":"druid","minLevel":2,"maxUses":{"kind":"column","column":"wildShape"},"recharge":"short-or-long","shortRestRegain":"one","pool":false,"unit":"use","spentBy":["Wild Companion","Land’s Aid"],"order":1,"source":"srd-5.2"}'),
+  ('fighter-second-wind', 'Second Wind', 'Fighter', 'srd-5.2', '{"id":"fighter-second-wind","name":"Second Wind","classId":"fighter","minLevel":1,"maxUses":{"kind":"column","column":"secondWind"},"recharge":"short-or-long","shortRestRegain":"one","pool":false,"unit":"use","effect":"second_wind","spentBy":["Tactical Mind"],"order":1,"source":"srd-5.2"}'),
+  ('fighter-action-surge', 'Action Surge', 'Fighter', 'srd-5.2', '{"id":"fighter-action-surge","name":"Action Surge","classId":"fighter","minLevel":2,"maxUses":{"kind":"fixed","value":1},"recharge":"short-or-long","shortRestRegain":"all","pool":false,"unit":"use","order":2,"source":"srd-5.2"}'),
+  ('monk-focus', 'Monk’s Focus', 'Monk', 'srd-5.2', '{"id":"monk-focus","name":"Monk’s Focus","classId":"monk","minLevel":2,"maxUses":{"kind":"column","column":"focusPoints"},"recharge":"short-or-long","shortRestRegain":"all","pool":true,"unit":"point","order":1,"source":"srd-5.2"}'),
+  ('monk-uncanny-metabolism', 'Uncanny Metabolism', 'Monk', 'srd-5.2', '{"id":"monk-uncanny-metabolism","name":"Uncanny Metabolism","classId":"monk","minLevel":2,"maxUses":{"kind":"fixed","value":1},"recharge":"long","pool":false,"unit":"use","effect":"uncanny_metabolism","order":2,"source":"srd-5.2"}'),
+  ('paladin-lay-on-hands', 'Lay On Hands', 'Paladin', 'srd-5.2', '{"id":"paladin-lay-on-hands","name":"Lay On Hands","classId":"paladin","minLevel":1,"maxUses":{"kind":"perLevel","multiplier":5},"recharge":"long","pool":true,"unit":"hit point","order":1,"source":"srd-5.2"}'),
+  ('paladin-smite', 'Paladin’s Smite', 'Paladin', 'srd-5.2', '{"id":"paladin-smite","name":"Paladin’s Smite","classId":"paladin","minLevel":2,"maxUses":{"kind":"fixed","value":1},"recharge":"long","pool":false,"unit":"use","order":2,"source":"srd-5.2"}'),
+  ('paladin-channel-divinity', 'Channel Divinity', 'Paladin', 'srd-5.2', '{"id":"paladin-channel-divinity","name":"Channel Divinity","classId":"paladin","minLevel":3,"maxUses":{"kind":"column","column":"channelDivinity"},"recharge":"short-or-long","shortRestRegain":"one","pool":false,"unit":"use","order":3,"source":"srd-5.2"}'),
+  ('ranger-favored-enemy', 'Favored Enemy', 'Ranger', 'srd-5.2', '{"id":"ranger-favored-enemy","name":"Favored Enemy","classId":"ranger","minLevel":1,"maxUses":{"kind":"column","column":"favoredEnemy"},"recharge":"long","pool":false,"unit":"use","order":1,"source":"srd-5.2"}'),
+  ('sorcerer-innate-sorcery', 'Innate Sorcery', 'Sorcerer', 'srd-5.2', '{"id":"sorcerer-innate-sorcery","name":"Innate Sorcery","classId":"sorcerer","minLevel":1,"maxUses":{"kind":"fixed","value":2},"recharge":"long","pool":false,"unit":"use","order":1,"source":"srd-5.2"}'),
+  ('sorcerer-font-of-magic', 'Font of Magic', 'Sorcerer', 'srd-5.2', '{"id":"sorcerer-font-of-magic","name":"Font of Magic","classId":"sorcerer","minLevel":2,"maxUses":{"kind":"column","column":"sorceryPoints"},"recharge":"long","pool":true,"unit":"point","order":2,"source":"srd-5.2"}'),
+  ('warlock-magical-cunning', 'Magical Cunning', 'Warlock', 'srd-5.2', '{"id":"warlock-magical-cunning","name":"Magical Cunning","classId":"warlock","minLevel":2,"maxUses":{"kind":"fixed","value":1},"recharge":"long","pool":false,"unit":"use","effect":"magical_cunning","order":1,"source":"srd-5.2"}'),
+  ('wizard-arcane-recovery', 'Arcane Recovery', 'Wizard', 'srd-5.2', '{"id":"wizard-arcane-recovery","name":"Arcane Recovery","classId":"wizard","minLevel":1,"maxUses":{"kind":"fixed","value":1},"recharge":"long","pool":false,"unit":"use","effect":"arcane_recovery","order":1,"source":"srd-5.2"}')
+on conflict do nothing;
 insert into srd_classes (id, name, source, data) values
   ('fighter', 'Fighter', 'srd-5.2', '{"id":"fighter","levels":[{"level":1,"columns":{"secondWind":2}},{"level":2,"columns":{"secondWind":2}},{"level":3,"columns":{"secondWind":2}}]}'),
   ('warlock', 'Warlock', 'srd-5.2', '{"id":"warlock","levels":[{"level":1,"columns":{"spellSlots":1,"slotLevel":1}},{"level":2,"columns":{"spellSlots":2,"slotLevel":1}},{"level":3,"columns":{"spellSlots":2,"slotLevel":2}}]}')
@@ -2350,6 +2369,108 @@ select is((select details -> 'featureUsesBefore' from rest_events where characte
 select lives_ok($$ select simple_long_rest(tests.u('char:tor')); select simple_long_rest(tests.u('char:vex')); select simple_long_rest(tests.u('char:ada')) $$, 'T97: then a long rest');
 select is(tests.used('char:tor') || tests.used('char:vex') || tests.used('char:ada'), '{}'::jsonb, 'T97: a long rest gives back every use');
 select is((select simple_short_rest_party(tests.u('campaign'))), (select count(*)::int from party_members where party_id = official_party(tests.u('campaign'))), 'T97: the party short rest rests every member');
+reset role;
+
+-- T106: class resources (P6-2, 0043). use_resource spends uses and runs Second Wind, Uncanny Metabolism, Magical
+-- Cunning and Arcane Recovery on the server; every use goes in an append-only log the owner and the DM read; only the
+-- DM adjusts. The rolls are random, so each check compares the state with the roll in the result.
+insert into srd_classes (id, name, source, data) values
+  ('monk', 'Monk', 'srd-5.2', '{"id":"monk","levels":[{"level":1,"columns":{"martialArts":"1d6"}},{"level":2,"columns":{"martialArts":"1d6","focusPoints":2}},{"level":3,"columns":{"martialArts":"1d6","focusPoints":3}}]}'),
+  ('wizard', 'Wizard', 'srd-5.2', '{"id":"wizard","levels":[{"level":1,"columns":{"slots1":2}},{"level":2,"columns":{"slots1":3}},{"level":3,"columns":{"slots1":4,"slots2":2}}]}')
+on conflict do nothing;
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into characters (id, campaign_id, owner_id, name, xp, level_applied, sheet) values
+  (tests.u('char:brin'), tests.u('campaign'), tests.u('user:player'), 'Brin', 900, 3, '{"className":"Fighter","hp":{"current":10,"max":30,"temp":0}}'),
+  (tests.u('char:wyn'), tests.u('campaign'), tests.u('user:player'), 'Wyn', 900, 3, '{"className":"Wizard"}'),
+  (tests.u('char:moss'), tests.u('campaign'), tests.u('user:player'), 'Moss', 300, 2, '{"className":"Monk","hp":{"current":5,"max":20,"temp":0}}');
+insert into character_spell_state (character_id, campaign_id, slots_used) values
+  (tests.u('char:wyn'), tests.u('campaign'), '{3,1,0,0,0,0,0,0,0}')
+on conflict (character_id) do update set slots_used = excluded.slots_used;
+update character_spell_state set slots_used = '{2,0,0,0,0,0,0,0,0}' where character_id = tests.u('char:vex');
+create function tests.hp(who text) returns int language sql stable security definer set search_path = public as $$
+  select (sheet -> 'hp' ->> 'current')::int from characters where id = tests.u(who)
+$$;
+create function tests.slots(who text) returns int[] language sql stable security definer set search_path = public as $$
+  select slots_used[1:3] from character_spell_state where character_id = tests.u(who)
+$$;
+grant execute on function tests.hp(text), tests.slots(text) to authenticated, service_role;
+create table tests.res_kept (k text primary key, v jsonb);
+grant select, insert on tests.res_kept to authenticated;
+
+select tests.act_as('player');
+-- Second Wind: 1d10 plus the Fighter level, on the sheet
+insert into tests.res_kept values ('brin sw', use_resource(tests.u('char:brin'), 'Second Wind'));
+select ok((select (v -> 'result' ->> 'roll')::int between 1 and 10 from tests.res_kept where k = 'brin sw'), 'T106: Second Wind rolls a d10 on the server');
+select is((select (v -> 'result' ->> 'healed')::int from tests.res_kept where k = 'brin sw'), (select (v -> 'result' ->> 'roll')::int + 3 from tests.res_kept where k = 'brin sw'), 'T106: and heals the roll plus the Fighter level');
+select is(tests.hp('char:brin'), (select least(30, 10 + (v -> 'result' ->> 'healed')::int) from tests.res_kept where k = 'brin sw'), 'T106: Brin''s sheet shows the healing, never above the maximum');
+select is((select v -> 'used' from tests.res_kept where k = 'brin sw'), '{"Second Wind": 1}'::jsonb, 'T106: one Second Wind is spent');
+select is((select (details ->> 'roll')::int from feature_use_log where character_id = tests.u('char:brin') and feature = 'Second Wind'), (select (v -> 'result' ->> 'roll')::int from tests.res_kept where k = 'brin sw'), 'T106: the owner reads the use in the log, with the same roll');
+select is((use_resource(tests.u('char:brin'), 'Action Surge') -> 'result' ->> 'note'), 'Logged: apply the effect by hand', 'T106: Action Surge is logged; its extra action is the player''s to take');
+select throws_ok($$ select use_resource(tests.u('char:brin'), 'Action Surge') $$, '22023', 'Not enough Action Surge left', 'T106: a second Action Surge is refused');
+select throws_ok($$ select use_resource(tests.u('char:brin'), 'Second Wind', 2) $$, '22023', 'Second Wind is used one at a time', 'T106: one use at a time');
+select throws_ok($$ insert into feature_use_log (campaign_id, character_id, feature, kind, amount, used_after) values (tests.u('campaign'), tests.u('char:brin'), 'Second Wind', 'adjust', -1, 0) $$, '42501', null, 'T106: a player cannot write the log');
+select throws_ok($$ select adjust_resource(tests.u('char:brin'), 'Second Wind', 0) $$, '42501', 'Only the DM can do that', 'T106: nor adjust a resource');
+select throws_ok($$ select use_feature(tests.u('char:brin'), 'Second Wind', -1) $$, '42501', 'Only the DM can give uses back', 'T106: nor give uses back');
+reset role;
+select tests.act_as('roller');
+select is((select count(*)::int from feature_use_log where character_id = tests.u('char:brin')), 0, 'T106: another player reads none of Brin''s log');
+select throws_ok($$ select use_resource(tests.u('char:brin'), 'Second Wind') $$, '42501', 'You can only do that for your own character', 'T106: nor spends his uses');
+reset role;
+select throws_ok($$ update feature_use_log set amount = 9 where character_id = tests.u('char:brin') $$, 'P0001', 'This log is append-only: entries cannot be changed or deleted', 'T106: the log cannot be changed');
+select throws_ok($$ delete from feature_use_log where character_id = tests.u('char:brin') $$, 'P0001', 'This log is append-only: entries cannot be changed or deleted', 'T106: or emptied');
+
+-- in a combat that has not ended, the roll is logged but the healing waits for the combat screen
+insert into combats (id, campaign_id, name, status) values (tests.u('combat:resources'), tests.u('campaign'), 'Resource test', 'active');
+insert into combatants (combat_id, kind, character_id, name, side, hp_current, hp_max, ac) values (tests.u('combat:resources'), 'character', tests.u('char:brin'), 'Brin', 'party', 10, 30, 16);
+insert into tests.res_kept values ('brin hp', to_jsonb(tests.hp('char:brin')));
+select tests.act_as('player');
+insert into tests.res_kept values ('brin sw2', use_resource(tests.u('char:brin'), 'Second Wind'));
+select is((select v -> 'result' ->> 'applied' from tests.res_kept where k = 'brin sw2'), 'false', 'T106: Second Wind in a combat is rolled and logged');
+select is(tests.hp('char:brin'), (select v::text::int from tests.res_kept where k = 'brin hp'), 'T106: but the sheet is not healed behind the combat''s back');
+reset role;
+update combats set status = 'ended' where id = tests.u('combat:resources');
+
+-- a short rest gives both back to a level 3 Fighter (one Second Wind and the Action Surge)
+select tests.act_as('dm');
+select lives_ok($$ select simple_short_rest(tests.u('char:brin')) $$, 'T106: the DM gives Brin a short rest');
+select is(tests.used('char:brin'), '{"Second Wind": 1}'::jsonb, 'T106: one Second Wind and the Action Surge come back');
+select is(adjust_resource(tests.u('char:brin'), 'Second Wind', 0, 'Misclick'), '{}'::jsonb, 'T106: the DM sets Second Wind to none spent');
+select is((select details from feature_use_log where character_id = tests.u('char:brin') and kind = 'adjust'), '{"before": 1, "note": "Misclick"}'::jsonb, 'T106: the adjustment is logged with the note');
+select throws_ok($$ select adjust_resource(tests.u('char:brin'), 'Second Wind', 3) $$, '22023', 'Second Wind has 2 uses: set 0 to 2 spent', 'T106: within the maximum');
+reset role;
+
+-- Arcane Recovery: after a short rest, slots of a combined level up to half the Wizard level (round up), once
+select tests.act_as('player');
+select throws_ok($$ select use_resource(tests.u('char:wyn'), 'Arcane Recovery', 1, '{"slots":[1]}') $$, '22023', 'Arcane Recovery is used when you finish a Short Rest', 'T106: Arcane Recovery needs a short rest first');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select simple_short_rest(tests.u('char:wyn')) $$, 'T106: the DM gives Wyn a short rest');
+reset role;
+select tests.act_as('player');
+select throws_ok($$ select use_resource(tests.u('char:wyn'), 'Arcane Recovery', 1, '{"slots":[2,1]}') $$, '22023', 'Arcane Recovery recovers slots with a combined level of at most 2 (chosen: 3)', 'T106: a level 3 Wizard recovers at most 2 levels of slots');
+select throws_ok($$ select use_resource(tests.u('char:wyn'), 'Arcane Recovery', 1, '{"slots":[6]}') $$, '22023', 'Arcane Recovery cannot recover a slot of level 6 or higher', 'T106: never a slot of level 6 or higher');
+select throws_ok($$ select use_resource(tests.u('char:wyn'), 'Arcane Recovery', 1, '{}') $$, '22023', 'Choose at least one expended spell slot to recover', 'T106: the slots are chosen');
+select is((use_resource(tests.u('char:wyn'), 'Arcane Recovery', 1, '{"slots":[1,1]}') -> 'result' -> 'slots'), '[1, 1]'::jsonb, 'T106: Wyn recovers two level 1 slots');
+select is(tests.slots('char:wyn'), '{1,1,0}'::int[], 'T106: two level 1 slots are back');
+select throws_ok($$ select use_resource(tests.u('char:wyn'), 'Arcane Recovery', 1, '{"slots":[2]}') $$, '22023', 'Not enough Arcane Recovery left', 'T106: once until a long rest');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select simple_short_rest(tests.u('char:wyn')) $$, 'T106: another short rest');
+select is(tests.used('char:wyn'), '{"Arcane Recovery": 1}'::jsonb, 'T106: does not give Arcane Recovery back');
+select lives_ok($$ select simple_long_rest(tests.u('char:wyn')) $$, 'T106: a long rest');
+select is(tests.used('char:wyn'), '{}'::jsonb, 'T106: does');
+reset role;
+
+-- Uncanny Metabolism: every Focus Point back, and the Martial Arts die plus the Monk level in hit points
+select tests.act_as('player');
+select is(use_resource(tests.u('char:moss'), 'Monk’s Focus', 2) -> 'used', '{"Monk’s Focus": 2}'::jsonb, 'T106: Moss spends both Focus Points');
+insert into tests.res_kept values ('moss um', use_resource(tests.u('char:moss'), 'Uncanny Metabolism'));
+select is((select v -> 'used' from tests.res_kept where k = 'moss um'), '{"Uncanny Metabolism": 1}'::jsonb, 'T106: Uncanny Metabolism gives every Focus Point back');
+select is(tests.hp('char:moss'), (select 5 + (v -> 'result' ->> 'roll')::int + 2 from tests.res_kept where k = 'moss um'), 'T106: and heals the d6 roll plus the Monk level');
+
+-- Magical Cunning: Pact Magic slots back, at most half the maximum (round up)
+select is((use_resource(tests.u('char:vex'), 'Magical Cunning') -> 'result' ->> 'regained')::int, 1, 'T106: a level 2 Warlock with both slots spent gets one back');
+select is(tests.slots('char:vex'), '{1,0,0}'::int[], 'T106: one Pact Magic slot is spent now');
 reset role;
 
 -- T102: combat (P5-4). Players reach combats only through get_combat_view, which masks monsters, hidden combatants,

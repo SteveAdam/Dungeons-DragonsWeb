@@ -1,5 +1,5 @@
 // P2-3 to P3-4: loads the SRD data into the database (srd_weapons, srd_armor, srd_species, srd_classes,
-// srd_backgrounds, srd_spells, srd_monsters). Run from the repo root:
+// srd_backgrounds, srd_spells, srd_monsters, srd_resources). Run from the repo root:
 //
 //   pnpm srd:import
 //
@@ -13,6 +13,7 @@ import {
   backgroundSchema,
   classSchema,
   monsterSchema,
+  resourceSchema,
   speciesSchema,
   spellSchema,
   weaponSchema,
@@ -26,6 +27,7 @@ const classes = classSchema.array().parse(read('classes.json'));
 const backgrounds = backgroundSchema.array().parse(read('backgrounds.json'));
 const spells = spellSchema.array().parse(read('spells.json'));
 const monsters = monsterSchema.array().parse(read('monsters.json'));
+const resources = resourceSchema.array().parse(read('resources.json'));
 
 const isJwt = (key: string) => key.split('.').length === 3;
 
@@ -120,6 +122,17 @@ await upsert(
     challenge_value: m.challengeValue,
     creature_type: m.creatureType,
     data: m,
+  })),
+);
+// P6-2: after the classes, which the resources name
+await upsert(
+  'srd_resources',
+  resources.map(r => ({
+    id: r.id,
+    name: r.name,
+    source: r.source,
+    class_name: classes.find(c => c.id === r.classId)!.name,
+    data: r,
   })),
 );
 console.log(`Loaded into ${new URL(url).host}.`);

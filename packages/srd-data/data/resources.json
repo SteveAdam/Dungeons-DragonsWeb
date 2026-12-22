@@ -1,0 +1,283 @@
+[
+  {
+    "id": "barbarian-rage",
+    "name": "Rage",
+    "classId": "barbarian",
+    "minLevel": 1,
+    "maxUses": {
+      "kind": "column",
+      "column": "rages"
+    },
+    "recharge": "short-or-long",
+    "shortRestRegain": "one",
+    "pool": false,
+    "unit": "use",
+    "order": 1,
+    "source": "srd-5.2",
+    "description": "You can imbue yourself with a primal power called Rage, a force that grants you extraordinary might and resilience. You can enter it as a Bonus Action if you aren’t wearing Heavy armor.\n\nYou can enter your Rage the number of times shown for your Barbarian level in the Rages column of the Barbarian Features table. You regain one expended use when you finish a Short Rest, and you regain all expended uses when you finish a Long Rest.\n\nWhile active, your Rage follows the rules below. Damage Resistance. You have Resistance to Bludgeoning, Piercing, and Slashing damage. Rage Damage. When you make an attack using Strength—with either a weapon or an Unarmed Strike—and deal damage to the target, you gain a bonus to the damage that increases as you gain levels as a Barbarian, as shown in the Rage Damage column of the Barbarian Features table. Strength Advantage. You have Advantage on Strength checks and Strength saving throws. No Concentration or Spells. You can’t maintain Concentration, and you can’t cast spells. Duration. The Rage lasts until the end of your next turn, and it ends early if you don Heavy armor or have the Incapacitated condition. If your Rage is still active on your next turn, you can extend the Rage for another round by doing one of the following:\n\n• Make an attack roll against an enemy.\n• Force an enemy to make a saving throw.\n• Take a Bonus Action to extend your Rage.\n\nEach time the Rage is extended, it lasts until the end of your next turn. You can maintain a Rage for up to 10 minutes."
+  },
+  {
+    "id": "bard-bardic-inspiration",
+    "name": "Bardic Inspiration",
+    "classId": "bard",
+    "minLevel": 1,
+    "maxUses": {
+      "kind": "abilityMod",
+      "ability": "cha",
+      "min": 1
+    },
+    "recharge": "long",
+    "pool": false,
+    "unit": "use",
+    "spentBy": [
+      "Cutting Words"
+    ],
+    "order": 1,
+    "source": "srd-5.2",
+    "description": "You can supernaturally inspire others through words, music, or dance. This inspiration is represented by your Bardic Inspiration die, which is a d6.\n\nUsing Bardic Inspiration. As a Bonus Action, you can inspire another creature within 60 feet of yourself who can see or hear you. That creature gains one of your Bardic Inspiration dice. A creature can have only one Bardic Inspiration die at a time.\n\nOnce within the next hour when the creature fails a D20 Test, the creature can roll the Bardic Inspiration die and add the number rolled to the d20, potentially turning the failure into a success. A Bardic Inspiration die is expended when it’s rolled.\n\nNumber of Uses. You can confer a Bardic Inspiration die a number of times equal to your Charisma modifier (minimum of once), and you regain all expended uses when you finish a Long Rest.\n\nAt Higher Levels. Your Bardic Inspiration die changes when you reach certain Bard levels, as shown in the Bardic Die column of the Bard Features table. The die becomes a d8 at level 5, a d10 at level 10, and a d12 at level 15."
+  },
+  {
+    "id": "cleric-channel-divinity",
+    "name": "Channel Divinity",
+    "classId": "cleric",
+    "minLevel": 2,
+    "maxUses": {
+      "kind": "column",
+      "column": "channelDivinity"
+    },
+    "recharge": "short-or-long",
+    "shortRestRegain": "one",
+    "pool": false,
+    "unit": "use",
+    "spentBy": [
+      "Preserve Life"
+    ],
+    "order": 1,
+    "source": "srd-5.2",
+    "description": "You can channel divine energy directly from the Outer Planes to fuel magical effects. You start with two such effects: Divine Spark and Turn Undead, each of which is described below. Each time you use this class’s Channel Divinity, choose which Channel Divinity effect from this class to create. You gain additional effect options at higher Cleric levels.\n\nYou can use this class’s Channel Divinity twice. You regain one of its expended uses when you finish a Short Rest, and you regain all expended uses when you finish a Long Rest. You gain additional uses when you reach certain Cleric levels, as shown in the Channel Divinity column of the Cleric Features table.\n\nIf a Channel Divinity effect requires a saving throw, the DC equals the spell save DC from this class’s Spellcasting feature.\n\nDivine Spark. As a Magic action, you point your Holy Symbol at another creature you can see within 30 feet of yourself and focus divine energy at it. Roll 1d8 and add your Wisdom modifier. You either restore Hit Points to the creature equal to that total or force the creature to make a Constitution saving throw. On a failed save, the creature takes Necrotic or Radiant damage (your choice) equal to that total. On a successful save, the creature takes half as much damage (round down).\n\nYou roll an additional d8 when you reach Cleric levels 7 (2d8), 13 (3d8), and 18 (4d8).\n\nTurn Undead. As a Magic action, you present your Holy Symbol and censure Undead creatures. Each Undead of your choice within 30 feet of you must make a Wisdom saving throw. If the creature fails its save, it has the Frightened and Incapacitated conditions for 1 minute. For that duration, it tries to move as far from you as it can on its turns. This effect ends early on the creature if it takes any damage, if you have the Incapacitated condition, or if you die."
+  },
+  {
+    "id": "druid-wild-shape",
+    "name": "Wild Shape",
+    "classId": "druid",
+    "minLevel": 2,
+    "maxUses": {
+      "kind": "column",
+      "column": "wildShape"
+    },
+    "recharge": "short-or-long",
+    "shortRestRegain": "one",
+    "pool": false,
+    "unit": "use",
+    "spentBy": [
+      "Wild Companion",
+      "Land’s Aid"
+    ],
+    "order": 1,
+    "source": "srd-5.2",
+    "description": "The power of nature allows you to assume the form of an animal. As a Bonus Action, you shape-shift into a Beast form that you have learned for this feature (see “Known Forms” below). You stay in that form for a number of hours equal to half your Druid level or until you use Wild Shape again, have the Incapacitated condition, or die. You can also leave the form early as a Bonus Action.\n\nNumber of Uses. You can use Wild Shape twice. You regain one expended use when you finish a Short Rest, and you regain all expended uses when you finish a Long Rest.\n\nYou gain additional uses when you reach certain Druid levels, as shown in the Wild Shape column of the Druid Features table.\n\nKnown Forms. You know four Beast forms for this feature, chosen from among Beast stat blocks that have a maximum Challenge Rating of 1/4 and that lack a Fly Speed (see “Animals” in “Monsters” for stat block options). The Rat, Riding Horse, Spider, and Wolf are recommended. Whenever you finish a Long Rest, you can replace one of your known forms with another eligible form.\n\nWhen you reach certain Druid levels, your number of known forms and the maximum Challenge Rating for those forms increases, as shown in the Beast Shapes table. In addition, starting at level 8, you can adopt a form that has a Fly Speed.\n\nWhen choosing known forms, you may look in other sources for eligible Beasts if the Game Master permits you to do so.\n\nRules While Shape-Shifted. While in a form, you retain your personality, memories, and ability to speak, and the following rules apply:\n\nTemporary Hit Points. When you assume a Wild Shape form, you gain a number of Temporary Hit Points equal to your Druid level.\n\nGame Statistics. Your game statistics are replaced by the Beast’s stat block, but you retain your creature type; Hit Points; Hit Point Dice; Intelligence, Wisdom, and Charisma scores; class features; languages; and feats. You also retain your skill and saving throw proficiencies and use your Proficiency Bonus for them, in addition to gaining the proficiencies of the creature. If a skill or saving throw modifier in the Beast’s stat block is higher than yours, use the one in the stat block.\n\nNo Spellcasting. You can’t cast spells, but shapeshifting doesn’t break your Concentration or otherwise interfere with a spell you’ve already cast.\n\nObjects. Your ability to handle objects is determined by the form’s limbs rather than your own. In addition, you choose whether your equipment falls in your space, merges into your new form, or is worn by it. Worn equipment functions as normal, but the GM decides whether it’s practical for the new form to wear a piece of equipment based on the creature’s size and shape. Your equipment doesn’t change size or shape to match the new form, and any equipment that the new form can’t wear must either fall to the ground or merge with the form. Equipment that merges with the form has no effect while you’re in that form."
+  },
+  {
+    "id": "fighter-second-wind",
+    "name": "Second Wind",
+    "classId": "fighter",
+    "minLevel": 1,
+    "maxUses": {
+      "kind": "column",
+      "column": "secondWind"
+    },
+    "recharge": "short-or-long",
+    "shortRestRegain": "one",
+    "pool": false,
+    "unit": "use",
+    "effect": "second_wind",
+    "spentBy": [
+      "Tactical Mind"
+    ],
+    "order": 1,
+    "source": "srd-5.2",
+    "description": "You have a limited well of physical and mental stamina that you can draw on. As a Bonus Action, you can use it to regain Hit Points equal to 1d10 plus your Fighter level.\n\nYou can use this feature twice. You regain one expended use when you finish a Short Rest, and you regain all expended uses when you finish a Long Rest.\n\nWhen you reach certain Fighter levels, you gain more uses of this feature, as shown in the Second Wind column of the Fighter Features table."
+  },
+  {
+    "id": "fighter-action-surge",
+    "name": "Action Surge",
+    "classId": "fighter",
+    "minLevel": 2,
+    "maxUses": {
+      "kind": "fixed",
+      "value": 1
+    },
+    "recharge": "short-or-long",
+    "shortRestRegain": "all",
+    "pool": false,
+    "unit": "use",
+    "order": 2,
+    "source": "srd-5.2",
+    "description": "You can push yourself beyond your normal limits for a moment. On your turn, you can take one additional action, except the Magic action.\n\nOnce you use this feature, you can’t do so again until you finish a Short or Long Rest. Starting at level 17, you can use it twice before a rest but only once on a turn."
+  },
+  {
+    "id": "monk-focus",
+    "name": "Monk’s Focus",
+    "classId": "monk",
+    "minLevel": 2,
+    "maxUses": {
+      "kind": "column",
+      "column": "focusPoints"
+    },
+    "recharge": "short-or-long",
+    "shortRestRegain": "all",
+    "pool": true,
+    "unit": "point",
+    "order": 1,
+    "source": "srd-5.2",
+    "description": "Your focus and martial training allow you to harness a well of extraordinary energy within yourself. This energy is represented by Focus Points. Your Monk level determines the number of points you have, as shown in the Focus Points column of the Monk Features table.\n\nYou can expend these points to enhance or fuel certain Monk features. You start knowing three such features: Flurry of Blows, Patient Defense, and Step of the Wind, each of which is detailed below.\n\nWhen you expend a Focus Point, it is unavailable until you finish a Short or Long Rest, at the end of which you regain all your expended points.\n\nSome features that use Focus Points require your target to make a saving throw. The save DC equals 8 plus your Wisdom modifier and Proficiency Bonus.\n\nFlurry of Blows. You can expend 1 Focus Point to make two Unarmed Strikes as a Bonus Action.\n\nPatient Defense. You can take the Disengage action as a Bonus Action. Alternatively, you can expend 1 Focus Point to take both the Disengage and the Dodge actions as a Bonus Action.\n\nStep of the Wind. You can take the Dash action as a Bonus Action. Alternatively, you can expend 1 Focus Point to take both the Disengage and Dash actions as a Bonus Action, and your jump distance is doubled for the turn."
+  },
+  {
+    "id": "monk-uncanny-metabolism",
+    "name": "Uncanny Metabolism",
+    "classId": "monk",
+    "minLevel": 2,
+    "maxUses": {
+      "kind": "fixed",
+      "value": 1
+    },
+    "recharge": "long",
+    "pool": false,
+    "unit": "use",
+    "effect": "uncanny_metabolism",
+    "order": 2,
+    "source": "srd-5.2",
+    "description": "When you roll Initiative, you can regain all expended Focus Points. When you do so, roll your Martial Arts die, and regain a number of Hit Points equal to your Monk level plus the number rolled.\n\nOnce you use this feature, you can’t use it again until you finish a Long Rest."
+  },
+  {
+    "id": "paladin-lay-on-hands",
+    "name": "Lay On Hands",
+    "classId": "paladin",
+    "minLevel": 1,
+    "maxUses": {
+      "kind": "perLevel",
+      "multiplier": 5
+    },
+    "recharge": "long",
+    "pool": true,
+    "unit": "hit point",
+    "order": 1,
+    "source": "srd-5.2",
+    "description": "Your blessed touch can heal wounds. You have a pool of healing power that replenishes when you finish a Long Rest. With that pool, you can restore a total number of Hit Points equal to five times your Paladin level.\n\nAs a Bonus Action, you can touch a creature (which could be yourself) and draw power from the pool of healing to restore a number of Hit Points to that creature, up to the maximum amount remaining in the pool.\n\nYou can also expend 5 Hit Points from the pool of healing power to remove the Poisoned condition from the creature; those points don’t also restore Hit Points to the creature."
+  },
+  {
+    "id": "paladin-smite",
+    "name": "Paladin’s Smite",
+    "classId": "paladin",
+    "minLevel": 2,
+    "maxUses": {
+      "kind": "fixed",
+      "value": 1
+    },
+    "recharge": "long",
+    "pool": false,
+    "unit": "use",
+    "order": 2,
+    "source": "srd-5.2",
+    "description": "You always have the Divine Smite spell prepared. In addition, you can cast it without expending a spell slot, but you must finish a Long Rest before you can cast it in this way again."
+  },
+  {
+    "id": "paladin-channel-divinity",
+    "name": "Channel Divinity",
+    "classId": "paladin",
+    "minLevel": 3,
+    "maxUses": {
+      "kind": "column",
+      "column": "channelDivinity"
+    },
+    "recharge": "short-or-long",
+    "shortRestRegain": "one",
+    "pool": false,
+    "unit": "use",
+    "order": 3,
+    "source": "srd-5.2",
+    "description": "You can channel divine energy directly from the Outer Planes, using it to fuel magical effects. You start with one such effect: Divine Sense, which is described below. Other Paladin features give additional Channel Divinity effect options. Each time you use this class’s Channel Divinity, you choose which effect from this class to create.\n\nYou can use this class’s Channel Divinity twice. You regain one of its expended uses when you finish a Short Rest, and you regain all expended uses when you finish a Long Rest. You gain an additional use when you reach Paladin level 11.\n\nIf a Channel Divinity effect requires a saving throw, the DC equals the spell save DC from this class’s Spellcasting feature.\n\nDivine Sense. As a Bonus Action, you can open your awareness to detect Celestials, Fiends, and Undead. For the next 10 minutes or until you have the Incapacitated condition, you know the location of any creature of those types within 60 feet of yourself, and you know its creature type. Within the same radius, you also detect the presence of any place or object that has been consecrated or desecrated, as with the Hallow spell."
+  },
+  {
+    "id": "ranger-favored-enemy",
+    "name": "Favored Enemy",
+    "classId": "ranger",
+    "minLevel": 1,
+    "maxUses": {
+      "kind": "column",
+      "column": "favoredEnemy"
+    },
+    "recharge": "long",
+    "pool": false,
+    "unit": "use",
+    "order": 1,
+    "source": "srd-5.2",
+    "description": "You always have the Hunter’s Mark spell prepared. You can cast it twice without expending a spell slot, and you regain all expended uses of this ability when you finish a Long Rest.\n\nThe number of times you can cast the spell without a spell slot increases when you reach certain Ranger levels, as shown in the Favored Enemy column of the Ranger Features table."
+  },
+  {
+    "id": "sorcerer-innate-sorcery",
+    "name": "Innate Sorcery",
+    "classId": "sorcerer",
+    "minLevel": 1,
+    "maxUses": {
+      "kind": "fixed",
+      "value": 2
+    },
+    "recharge": "long",
+    "pool": false,
+    "unit": "use",
+    "order": 1,
+    "source": "srd-5.2",
+    "description": "An event in your past left an indelible mark on you, infusing you with simmering magic. As a Bonus Action, you can unleash that magic for 1 minute, during which you gain the following benefits:\n\n• The spell save DC of your Sorcerer spells increases by 1.\n• You have Advantage on the attack rolls of Sorcerer spells you cast.\n\nYou can use this feature twice, and you regain all expended uses of it when you finish a Long Rest."
+  },
+  {
+    "id": "sorcerer-font-of-magic",
+    "name": "Font of Magic",
+    "classId": "sorcerer",
+    "minLevel": 2,
+    "maxUses": {
+      "kind": "column",
+      "column": "sorceryPoints"
+    },
+    "recharge": "long",
+    "pool": true,
+    "unit": "point",
+    "order": 2,
+    "source": "srd-5.2",
+    "description": "You can tap into the wellspring of magic within yourself. This wellspring is represented by Sorcery Points, which allow you to create a variety of magical effects.\n\nYou have 2 Sorcery Points, and you gain more as you reach higher levels, as shown in the Sorcery Points column of the Sorcerer Features table. You can’t have more Sorcery Points than the number shown in the table for your level. You regain all expended Sorcery Points when you finish a Long Rest.\n\nYou can use your Sorcery Points to fuel the options below, along with other features, such as Metamagic, that use those points.\n\nConverting Spell Slots to Sorcery Points. You can expend a spell slot to gain a number of Sorcery Points equal to the slot’s level (no action required).\n\nCreating Spell Slots. As a Bonus Action, you can transform unexpended Sorcery Points into one spell slot. The Creating Spell Slots table shows the cost of creating a spell slot of a given level, and it lists the minimum Sorcerer level you must be to create a slot. You can create a spell slot no higher than level 5.\n\nAny spell slot you create with this feature vanishes when you finish a Long Rest."
+  },
+  {
+    "id": "warlock-magical-cunning",
+    "name": "Magical Cunning",
+    "classId": "warlock",
+    "minLevel": 2,
+    "maxUses": {
+      "kind": "fixed",
+      "value": 1
+    },
+    "recharge": "long",
+    "pool": false,
+    "unit": "use",
+    "effect": "magical_cunning",
+    "order": 1,
+    "source": "srd-5.2",
+    "description": "You can perform an esoteric rite for 1 minute. At the end of it, you regain expended Pact Magic spell slots but no more than a number equal to half your maximum (round up). Once you use this feature, you can’t do so again until you finish a Long Rest."
+  },
+  {
+    "id": "wizard-arcane-recovery",
+    "name": "Arcane Recovery",
+    "classId": "wizard",
+    "minLevel": 1,
+    "maxUses": {
+      "kind": "fixed",
+      "value": 1
+    },
+    "recharge": "long",
+    "pool": false,
+    "unit": "use",
+    "effect": "arcane_recovery",
+    "order": 1,
+    "source": "srd-5.2",
+    "description": "You can regain some of your magical energy by studying your spellbook. When you finish a Short Rest, you can choose expended spell slots to recover. The spell slots can have a combined level equal to no more than half your Wizard level (round up), and none of the slots can be level 6 or higher. For example, if you’re a level 4 Wizard, you can recover up to two levels’ worth of spell slots, regaining either one level 2 spell slot or two level 1 spell slots.\n\nOnce you use this feature, you can’t do so again until you finish a Long Rest."
+  }
+]

@@ -15,6 +15,7 @@ import { convertMonsters } from '../src/convertMonsters.ts';
 import { convertSpells } from '../src/convertSpells.ts';
 import { crBenchmarks } from '../src/crBenchmarks.ts';
 import { featuresPending } from '../src/featuresPending.ts';
+import { convertResources, RESOURCE_SOURCES } from '../src/resourceSources.ts';
 import { SPECIES_SOURCES } from '../src/speciesSources.ts';
 import { SPELL_BATCH } from '../src/spellSources.ts';
 import {
@@ -23,6 +24,7 @@ import {
   classSchema,
   currencySchema,
   monsterSchema,
+  resourceSchema,
   speciesSchema,
   spellSchema,
   weaponSchema,
@@ -99,9 +101,23 @@ if (!failed) {
   const classes = classSchema.array().parse(sets.find(s => s.file === 'data/classes.json')!.records);
   const species = speciesSchema.array().parse(sets.find(s => s.file === 'data/species.json')!.records);
   const backgrounds = backgroundSchema.array().parse(sets.find(s => s.file === 'data/backgrounds.json')!.records);
+  const resources = convertResources(RESOURCE_SOURCES, classes);
+  const parsed = resourceSchema.array().safeParse(resources);
+  if (!parsed.success) {
+    failed = true;
+    console.error(
+      `data/resources.json: ${parsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ')}`,
+    );
+  } else {
+    outputs.push({
+      file: 'data/resources.json',
+      text: `${JSON.stringify(resources, null, 2)}\n`,
+      count: `${resources.length} records`,
+    });
+  }
   outputs.push({
     file: '../../docs/features-pending.md',
-    text: featuresPending(classes, species, backgrounds),
+    text: featuresPending(classes, species, backgrounds, resources),
     count: 'generated',
   });
 }

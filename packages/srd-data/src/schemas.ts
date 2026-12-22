@@ -419,3 +419,55 @@ export const monsterSchema = z
   .strict();
 
 export type SrdMonster = z.infer<typeof monsterSchema>;
+
+// P6-2: class resources (features with limited uses). Written by hand from each feature's SRD 5.2.1 text in
+// src/resourceSources.ts; the description is the feature's own SRD text, copied from data/classes.json.
+const maxUses = z.discriminatedUnion('kind', [
+  /** A column of the class table, e.g. Rages or Second Wind. */
+  z.object({ kind: z.literal('column'), column: z.string().min(1) }).strict(),
+  /** The same number at every level the class has the feature. */
+  z.object({ kind: z.literal('fixed'), value: z.number().int().positive() }).strict(),
+  /** An ability modifier, with a minimum ("a number of times equal to your Charisma modifier (minimum of once)"). */
+  z.object({ kind: z.literal('abilityMod'), ability, min: z.number().int().min(0) }).strict(),
+  /** The class level times a number ("equal to five times your Paladin level"). */
+  z.object({ kind: z.literal('perLevel'), multiplier: z.number().int().positive() }).strict(),
+]);
+
+export const resourceSchema = z
+  .object({
+    id,
+    /** The feature's SRD name; also its key in the stored uses. */
+    name: z.string().min(1),
+    classId: id,
+    /** The class level that gives the feature. */
+    minLevel: z.number().int().min(1).max(20),
+    maxUses,
+    /**
+     * What gives uses back. 'short-or-long': a Short Rest gives back `shortRestRegain` and a Long Rest everything;
+     * 'long': only a Long Rest; 'short': only a Short Rest; 'dawn' and 'turn' are for later features.
+     */
+    recharge: z.enum(['short', 'long', 'short-or-long', 'dawn', 'turn']),
+    /** For 'short' and 'short-or-long': "regain one expended use" or all of them. */
+    shortRestRegain: z.enum(['one', 'all']).optional(),
+    /** A pool of points spent several at a time (Focus Points, Sorcery Points, Lay On Hands). */
+    pool: z.boolean(),
+    unit: z.enum(['use', 'point', 'hit point']),
+    /**
+     * Mechanics the server runs when the feature is used; without one the use is logged and its effect applied by
+     * hand.
+     */
+    effect: z.enum(['second_wind', 'arcane_recovery', 'magical_cunning', 'uncanny_metabolism']).optional(),
+    /** Other features that spend this one's uses (Tactical Mind spends Second Wind). */
+    spentBy: z.array(z.string().min(1)).optional(),
+    /** The order on the sheet: the order the class gains its features. */
+    order: z.number().int().min(1),
+    source: z.literal(SOURCE),
+    description: z.string().min(1),
+  })
+  .strict()
+  .refine(
+    r => (r.recharge === 'short' || r.recharge === 'short-or-long') === (r.shortRestRegain !== undefined),
+    'shortRestRegain is set exactly when a Short Rest gives uses back',
+  );
+
+export type SrdResource = z.infer<typeof resourceSchema>;

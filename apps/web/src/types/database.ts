@@ -1420,6 +1420,54 @@ export type Database = {
           },
         ];
       };
+      feature_use_log: {
+        Row: {
+          amount: number;
+          campaign_id: string;
+          character_id: string;
+          created_at: string;
+          created_by: string | null;
+          details: NonNullable<Json>;
+          feature: string;
+          id: string;
+          kind: string;
+          used_after: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          campaign_id: string;
+          character_id: string;
+          created_at?: string;
+          created_by?: string | null;
+          details?: NonNullable<Json>;
+          feature: string;
+          id?: string;
+          kind: string;
+          used_after: number;
+        };
+        Update: {
+          amount?: number;
+          campaign_id?: string;
+          character_id?: string;
+          created_at?: string;
+          created_by?: string | null;
+          details?: NonNullable<Json>;
+          feature?: string;
+          id?: string;
+          kind?: string;
+          used_after?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'feature_use_log_campaign_id_fkey';
+            columns: ['campaign_id'];
+            isOneToOne: false;
+            referencedRelation: 'campaigns';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       fog_strokes: {
         Row: {
           created_at: string;
@@ -3277,6 +3325,31 @@ export type Database = {
         };
         Relationships: [];
       };
+      srd_resources: {
+        Row: {
+          class_name: string;
+          data: NonNullable<Json>;
+          id: string;
+          name: string;
+          source: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          class_name: string;
+          data: NonNullable<Json>;
+          id: string;
+          name: string;
+          source: string;
+        };
+        Update: {
+          class_name?: string;
+          data?: NonNullable<Json>;
+          id?: string;
+          name?: string;
+          source?: string;
+        };
+        Relationships: [];
+      };
       srd_species: {
         Row: {
           data: NonNullable<Json>;
@@ -3564,6 +3637,10 @@ export type Database = {
           isOneToOne: true;
           isSetofReturn: false;
         };
+      };
+      adjust_resource: {
+        Args: { p_character: string; p_feature: string; p_note?: string; p_used: number };
+        Returns: Json;
       };
       advance_clock: { Args: { p_campaign: string; p_reason?: string; p_seconds: number }; Returns: number };
       announce_access: { Args: { p_campaign: string; p_change: string; p_user: string }; Returns: undefined };
@@ -4660,6 +4737,10 @@ export type Database = {
         };
       };
       use_feature: { Args: { p_amount?: number; p_character: string; p_feature: string }; Returns: Json };
+      use_resource: {
+        Args: { p_amount?: number; p_character: string; p_feature: string; p_options?: Json };
+        Returns: Json;
+      };
       weather_zone_campaign: { Args: { z: string }; Returns: string };
       withdraw_from_party: { Args: { p_character: string; p_coins: Json; p_note?: string }; Returns: undefined };
     };

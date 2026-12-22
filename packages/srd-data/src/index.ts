@@ -7,9 +7,10 @@
 import backgroundsJson from '../data/backgrounds.json';
 import classesJson from '../data/classes.json';
 import monstersJson from '../data/monsters.json';
+import resourcesJson from '../data/resources.json';
 import speciesJson from '../data/species.json';
 import spellsJson from '../data/spells.json';
-import { backgroundSchema, classSchema, monsterSchema, speciesSchema, spellSchema } from './schemas';
+import { backgroundSchema, classSchema, monsterSchema, resourceSchema, speciesSchema, spellSchema } from './schemas';
 
 export * from './attribution';
 export * from './equipment';
@@ -25,3 +26,6 @@ export const SRD_SPELLS = spellSchema.array().parse(spellsJson);
 
 // P3-4: SRD monsters.
 export const SRD_MONSTERS = monsterSchema.array().parse(monstersJson);
+
+// P6-2: class features with limited uses (levels 1 to 3).
+export const SRD_RESOURCES = resourceSchema.array().parse(resourcesJson);

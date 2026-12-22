@@ -1393,6 +1393,26 @@ create policy "dms read the log" on combat_log for select to authenticated using
     sql: `grant execute on function combat_commit(uuid, uuid, uuid, text, text, int, jsonb, jsonb, jsonb, uuid[], jsonb, jsonb, jsonb, jsonb, text) to authenticated;`,
     fails: ['T102'],
   },
+  {
+    name: 'every player reads every feature use log (P6-2)',
+    why: 'players would see what other characters rolled and spent',
+    sql: `drop policy "read feature use log" on feature_use_log;
+create policy "mutation: anyone reads" on feature_use_log for select to authenticated using (true);`,
+    fails: ['T106'],
+  },
+  {
+    name: 'the feature use log loses its append-only trigger (P6-2)',
+    why: 'a use, a roll or a DM adjustment could be rewritten afterwards',
+    sql: `drop trigger feature_use_log_append_only_trg on feature_use_log;`,
+    fails: ['T106'],
+  },
+  {
+    name: 'players write the feature use log directly (P6-2)',
+    why: 'a player could log uses that never happened',
+    sql: `grant insert on feature_use_log to authenticated;
+create policy "mutation: anyone writes" on feature_use_log for insert to authenticated with check (true);`,
+    fails: ['T106'],
+  },
 ];
 
 const dbContainerRunning = () =>
