@@ -1,5 +1,6 @@
 // P5-7: the DM's side of the combat screen: Next turn and Undo, adding creatures and reordering initiative, the
-// prompts to deal with, the active monster's actions and the chosen combatant's controls. Every button is one request
+// prompts to deal with, the active monster's actions and the chosen combatant's controls. P5-10: End the combat, with
+// its summary, the XP award and loot. Every button is one request
 // to the combat function; what it says back is shown, and the screen refetches.
 import { useState } from 'react';
 import type { CombatDmView } from '../../../data/combat';
@@ -8,6 +9,7 @@ import type { DmAction } from './dmText';
 import { AddCombatantDialog } from './AddCombatantDialog';
 import { DmCombatantPanel } from './DmCombatantPanel';
 import { DmPrompts } from './DmPrompts';
+import { EndCombatDialog } from './EndCombatDialog';
 import { MonsterActions } from './MonsterActions';
 import { ReorderDialog } from './ReorderDialog';
 
@@ -27,7 +29,7 @@ export function DmControls({
   onAction: DmAction;
 }) {
   const { combat, combatants } = view;
-  const [open, setOpen] = useState<'add' | 'reorder' | null>(null);
+  const [open, setOpen] = useState<'add' | 'reorder' | 'end' | null>(null);
   const current = combatants.find(c => c.id === combat.currentCombatantId) ?? null;
   const target = combatants.find(c => c.id === targetId) ?? null;
   const [chosenId, setChosenId] = useState<string | null>(null);
@@ -64,6 +66,11 @@ export function DmControls({
         <button type="button" className={styles.action} disabled={busy} onClick={() => setOpen('reorder')}>
           Reorder initiative
         </button>
+        {combat.status !== 'ended' && (
+          <button type="button" className={styles.action} disabled={busy} onClick={() => setOpen('end')}>
+            End the combat
+          </button>
+        )}
       </div>
 
       <DmPrompts view={view} busy={busy} onAction={onAction} />
@@ -114,6 +121,17 @@ export function DmControls({
         <AddCombatantDialog
           campaignId={campaignId}
           version={combat.version}
+          error={error}
+          onAction={onAction}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open === 'end' && (
+        <EndCombatDialog
+          campaignId={campaignId}
+          combatId={combat.id}
+          version={combat.version}
+          busy={busy}
           error={error}
           onAction={onAction}
           onClose={() => setOpen(null)}

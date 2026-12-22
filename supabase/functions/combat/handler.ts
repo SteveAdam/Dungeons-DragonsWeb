@@ -42,6 +42,15 @@
 //   preview_save        read-only   { combatantId }: the DC and the odds of a pending Concentration save
 // When a combatant's Concentration ends (a failed save, a new Concentration spell, Incapacitated, by choice), the
 // conditions its spell gave end with it.
+// P5-10, the downed flow and the end of a combat:
+//   death_save          the public log says only that a save was made (or how it ended); the successes and failures
+//                       go to the DM's detail entry, and to the character's player through the view
+//   stabilise           { targetId, method?: 'medicine' | 'effect', combatantId? }: the current combatant's Help action
+//                       and a DC 10 Wisdom (Medicine) check within 5 feet; or the DM's effect, with no roll
+//   end_summary         read-only, DM: defeated monsters and their XP, the Party's split, damage dealt and taken
+//   end_combat          also takes awardXp: timed conditions and Concentration end, the characters' final numbers go
+//                       to their sheets, and the XP goes to the Party through public.award_xp (source 'encounter')
+// Damage is counted on its target as it lands (resources.tally: the total, and from whom) for the summary.
 //
 // Everything that touches the database, the token or randomness is in CombatDeps, so the tests run without a server.
 import {
@@ -89,6 +98,12 @@ import {
   provokesOpportunityAttacks,
   resolveAttack,
   resolveDeathSave,
+  addDamage,
+  combatSummary,
+  stabilise,
+  stabiliseWithMedicine,
+  STABILIZE_DC,
+  xpNote,
   resolveRollMode,
   saveActionEffects,
   sortInitiative,
@@ -116,6 +131,7 @@ import {
   type CoverLevel,
   type CreatureSize,
   type DamagePart,
+  type DamageTally,
   type DamageType,
   type DeathState,
   type DiagonalRule,
@@ -195,6 +211,8 @@ export type Resources = Partial<TurnResources> & {
   deathSaveDone?: boolean;
   /** P5-9: the turn ("round:turnIndex") on which a spell slot was last spent: one a turn. */
   slotSpentTurn?: string | null;
+  /** P5-10: the damage this combatant took in the fight, and from whom, for the end-of-combat summary. */
+  tally?: DamageTally | null;
 };
 
 export interface CombatantRecord {
@@ -247,6 +265,8 @@ export interface MonsterBlock {
   reactions?: { name: string; description: string }[];
   legendaryActions?: { name: string; description: string }[];
   traits?: { name: string; description: string }[];
+  /** P5-10: the XP the monster is worth (the SRD stat block's XP). */
+  xp?: number;
   attacks?: {
     name: string;
     attackBonus?: number;
@@ -368,6 +388,10 @@ export interface CombatDeps {
   ): Promise<{ code?: string; message: string } | null>;
   /** P5-9: public.break_concentration as the caller, when Concentration ends in the fight. */
   breakConcentration(token: string, characterId: string): Promise<void>;
+  /** P5-10: the campaign's official Party and how many characters are in it. */
+  party(campaignId: string): Promise<{ partyId: string | null; members: number }>;
+  /** P5-10: public.award_xp to the Party as the caller (the DM), source 'encounter'. */
+  awardXp(token: string, args: { partyId: string; amount: number; note: string }): Promise<{ message: string } | null>;
   now(): string;
 }
 
@@ -424,11 +448,19 @@ const MUTATING = [
   'set_notes',
   'cast_spell',
   'end_concentration',
+  'stabilise',
 ] as const;
 export type MutatingAction = (typeof MUTATING)[number];
-export type CombatAction = MutatingAction | 'preview_attack' | 'preview_damage' | 'preview_spell' | 'preview_save';
+export type CombatAction =
+  MutatingAction | 'preview_attack' | 'preview_damage' | 'preview_spell' | 'preview_save' | 'end_summary';
 /** Actions that change nothing: no key, no version. */
-const READ_ONLY: readonly CombatAction[] = ['preview_attack', 'preview_damage', 'preview_spell', 'preview_save'];
+const READ_ONLY: readonly CombatAction[] = [
+  'preview_attack',
+  'preview_damage',
+  'preview_spell',
+  'preview_save',
+  'end_summary',
+];
 
 const DM_ONLY: readonly CombatAction[] = [
   'create_combat',
@@ -450,6 +482,7 @@ const DM_ONLY: readonly CombatAction[] = [
   'save_action',
   'log_action',
   'set_notes',
+  'end_summary',
 ];
 
 type Body = Record<string, unknown>;
@@ -548,6 +581,7 @@ const keepExtras = (from: Resources, next: TurnResources): Resources => ({
   hiding: from.hiding ?? null,
   deathSaveDone: from.deathSaveDone ?? false,
   slotSpentTurn: from.slotSpentTurn ?? null,
+  tally: from.tally ?? null,
 });
 
 /** Attacks one Attack action gives: a monster's Multiattack names how many (P5-7); a character's sheet says. */
@@ -963,13 +997,24 @@ function afterHealth(
   };
 }
 
-function damage(c: CombatantRecord, block: MonsterBlock | null, parts: DamagePart[], critical: boolean) {
+/** Damage to a combatant; sourceId is who dealt it (null for the DM's), counted in the target's tally (P5-10). */
+function damage(
+  c: CombatantRecord,
+  block: MonsterBlock | null,
+  parts: DamagePart[],
+  critical: boolean,
+  sourceId: string | null = null,
+) {
   const r = applyDamage(healthOf(c, block), parts, {
     critical,
     usesDeathSaves: c.kind === 'character',
     death: deathOf(c),
   });
-  return { record: afterHealth(c, r.health, r.death, r.events, r.concentrationDc), result: r };
+  const record = afterHealth(c, r.health, r.death, r.events, r.concentrationDc);
+  return {
+    record: { ...record, resources: { ...record.resources, tally: addDamage(c.resources.tally, sourceId, r.total) } },
+    result: r,
+  };
 }
 
 // ACTIONS -------------------------------------------------------------------------------------------------------
@@ -1705,7 +1750,7 @@ async function attack(ctx: Ctx): Promise<Response> {
   let targetAfter = target;
   let dealt = 0;
   if (parts.length) {
-    const d = damage(target, targetBlock, parts, result.critical);
+    const d = damage(target, targetBlock, parts, result.critical, attacker.id);
     targetAfter = d.record;
     dealt = d.result.total;
   }
@@ -1938,17 +1983,25 @@ async function deathSave(ctx: Ctx): Promise<Response> {
     updated = { ...afterHealth(updated, h.health, h.death, h.events, null), resources: updated.resources };
   }
   if (saved.outcome === 'dead') updated = { ...updated, defeated: true };
+  // P5-10: other players see only that the character is still down, or how it ended; the successes and failures
+  // (the pips) are for the character's player (in the view) and the DM (the detail entry)
+  const final = ['stable', 'dead', 'regains_1_hp'].includes(saved.outcome);
   return await commit(ctx, {
     combatants: [updated],
     log: [
       {
         kind: 'death_save',
-        payload: { combatantId: who.id, name: who.name, outcome: saved.outcome, state: saved.state },
+        payload: { combatantId: who.id, name: who.name, outcome: final ? saved.outcome : 'made' },
         visibility: 'public',
+      },
+      {
+        kind: 'death_save_detail',
+        payload: { combatantId: who.id, name: who.name, outcome: saved.outcome, state: saved.state, total: r.total },
+        visibility: 'dm',
         roll_id: r.id,
       },
     ],
-    result: { outcome: saved.outcome, state: saved.state, natural: r.kept },
+    result: { outcome: saved.outcome, state: saved.state, natural: r.kept, total: r.total },
   });
 }
 
@@ -2040,13 +2093,160 @@ async function undoLast(ctx: Ctx): Promise<Response> {
   });
 }
 
+/** P5-10: the summary the DM confirms before ending: defeated monsters and their XP, the split, damage dealt and taken. */
+async function summaryOf(ctx: Ctx) {
+  const party = await ctx.deps.party(ctx.loaded.combat.campaignId);
+  const summary = combatSummary(
+    ctx.loaded.combatants.map(c => ({
+      id: c.id,
+      name: c.name,
+      kind: c.kind,
+      side: c.side,
+      defeated: c.defeated,
+      removed: c.removed,
+      xp: c.kind === 'character' ? null : (ctx.loaded.statBlocks[c.id]?.xp ?? 0),
+      tally: c.resources.tally ?? null,
+    })),
+    party.members,
+  );
+  return { ...summary, partyId: party.partyId, note: xpNote(ctx.loaded.combat.name, summary.monsters) };
+}
+
+async function endSummary(ctx: Ctx): Promise<Response> {
+  return json(200, await summaryOf(ctx));
+}
+
+/**
+ * P5-10: ends the combat. Timed conditions (the marks) come off, Concentration ends (its spells' conditions with it),
+ * and the final hit points, temporary hit points, conditions and death state go to the sheets (combat_commit mirrors
+ * the combatants of this commit). With awardXp, the defeated monsters' XP goes to the Party through public.award_xp
+ * (source 'encounter'), as the DM.
+ */
 async function endCombat(ctx: Ctx): Promise<Response> {
   if (ctx.loaded.combat.status === 'ended') throw new HttpError(409, 'The combat has already ended');
-  return await commit(ctx, {
-    patch: { status: 'ended', ended_at: ctx.deps.now() },
-    log: [{ kind: 'combat_ended', payload: { round: ctx.loaded.combat.round }, visibility: 'public' }],
-    result: { ended: true },
+  const award = ctx.body.awardXp === true;
+  const summary = await summaryOf(ctx);
+  if (award && summary.totalXp > 0 && (!summary.partyId || summary.members === 0)) {
+    throw new HttpError(409, 'The Party has no members to share the XP');
+  }
+  const marks = ctx.loaded.combat.marks;
+  const combatants: CombatantRecord[] = [];
+  const freed: LogEntry[] = [];
+  for (const c of ctx.loaded.combatants) {
+    if (c.removed) continue;
+    const timed = marks
+      .filter(m => m.kind === 'condition' && m.targetId === c.id && m.condition)
+      .map(m => m.condition!);
+    const conditions = c.conditions.filter(x => !timed.includes(x));
+    const resources: Resources = { ...c.resources, hiding: null, deathSaveDone: false, slotSpentTurn: null };
+    const changed = conditions.length !== c.conditions.length || !!c.concentration;
+    // characters always go into the commit, so the mirror writes their final numbers to the sheets
+    if (c.kind === 'character' || changed) combatants.push({ ...c, conditions, concentration: null, resources });
+    if (timed.length && !c.hidden && conditions.length !== c.conditions.length) {
+      freed.push({
+        kind: 'condition_ended',
+        payload: { combatantId: c.id, name: c.name, conditions: timed },
+        visibility: 'public',
+      });
+    }
+  }
+  const response = await commit(ctx, {
+    patch: { status: 'ended', ended_at: ctx.deps.now(), marks: [] },
+    combatants,
+    log: [
+      ...freed,
+      {
+        kind: 'combat_ended',
+        payload: {
+          round: ctx.loaded.combat.round,
+          defeated: summary.monsters.filter(m => !isHiddenId(ctx, m.id)).map(m => m.name),
+          xp: award ? summary.totalXp : 0,
+          each: award ? summary.each : 0,
+        },
+        visibility: 'public',
+      },
+    ],
+    result: { ended: true, summary, awarded: false },
     undoable: false,
+  });
+  if (response.status !== 200 || !award || summary.totalXp === 0) return response;
+  const body = (await response.json()) as { version: number; result: Record<string, unknown>; replayed?: boolean };
+  if (body.replayed) return json(200, body);
+  const failed = await ctx.deps.awardXp(ctx.token, {
+    partyId: summary.partyId!,
+    amount: summary.totalXp,
+    note: summary.note,
+  });
+  return json(200, {
+    ...body,
+    result: { ...body.result, awarded: !failed, ...(failed ? { awardError: failed.message } : {}) },
+  });
+}
+
+const isHiddenId = (ctx: Ctx, id: string) => !!ctx.loaded.combatants.find(c => c.id === id)?.hidden;
+
+/**
+ * P5-10: stabilising a dying creature. 'medicine': the current combatant takes the Help action and makes a DC 10
+ * Wisdom (Medicine) check, within 5 feet of the creature (SRD 5.2.1, Stabilizing a Character). 'effect': the DM
+ * makes it Stable (a spell or feature that stabilises), with no roll.
+ */
+async function stabiliseAction(ctx: Ctx): Promise<Response> {
+  requireActive(ctx);
+  const target = combatantOf(ctx, id(ctx.body, 'targetId')!);
+  if (!isDying(target)) throw new HttpError(409, `${target.name} is not dying`);
+  const method = ctx.body.method === 'effect' ? 'effect' : 'medicine';
+  if (method === 'effect') {
+    if (!ctx.isDm) throw new HttpError(403, 'Only the DM stabilises with an effect');
+    const state = stabilise(deathOf(target));
+    return await commit(ctx, {
+      combatants: [{ ...target, deathSaves: state }],
+      log: [
+        {
+          kind: 'stabilised',
+          payload: { combatantId: target.id, name: publicName(target), by: null, ok: true },
+          visibility: target.hidden ? 'dm' : 'public',
+        },
+      ],
+      result: { ok: true, state },
+    });
+  }
+  const helper = currentControlled(ctx, id(ctx.body, 'combatantId', false));
+  if (helper.id === target.id) throw new HttpError(409, `${helper.name} cannot stabilise themselves`);
+  if (ftBetween(ctx, helper, target) > 5)
+    throw new HttpError(409, `${helper.name} must be within 5 ft of ${target.name}`);
+  const spent = takeAction(fullResources(helper.resources), { name: 'feature', label: 'Help' });
+  if (!spent.ok) throw new HttpError(409, spent.error!);
+  let bonus: number;
+  if (helper.kind === 'character') {
+    const cc = await characterContext(helper, ctx.deps, ctx.loaded.combat.campaignId);
+    bonus = cc.computed.skills.find(s => s.key === 'medicine')?.bonus ?? 0;
+  } else {
+    const block = ctx.loaded.statBlocks[helper.id];
+    bonus =
+      block?.skills?.find(s => s.name.toLowerCase() === 'medicine')?.bonus ??
+      abilityModifier(block?.abilityScores?.wis ?? 10);
+  }
+  const r = await roll(ctx, {
+    who: helper,
+    kind: 'check',
+    label: `Medicine: ${helper.name} stabilises ${publicName(target)}`,
+    bonus,
+    target: STABILIZE_DC,
+    mode: 'normal',
+  });
+  const s = stabiliseWithMedicine(deathOf(target), r.total);
+  const helperAfter = { ...helper, resources: keepExtras(helper.resources, spent.resources) };
+  return await commit(ctx, {
+    combatants: s.ok ? [helperAfter, { ...target, deathSaves: s.state }] : [helperAfter],
+    log: [
+      {
+        kind: 'stabilised',
+        payload: { combatantId: target.id, name: publicName(target), by: publicName(helper), ok: s.ok },
+        visibility: helper.hidden && target.hidden ? 'dm' : 'public',
+        roll_id: helper.kind === 'character' ? r.id : null,
+      },
+    ],
+    result: { ok: s.ok, total: helper.kind === 'character' || ctx.isDm ? r.total : undefined, state: s.state },
   });
 }
 
@@ -2277,7 +2477,7 @@ async function saveAction(ctx: Ctx): Promise<Response> {
     let after = changed.find(c => c.id === t.id) ?? t;
     let dealt = 0;
     if (parts.length) {
-      const d = damage(after, ctx.loaded.statBlocks[t.id] ?? null, parts, false);
+      const d = damage(after, ctx.loaded.statBlocks[t.id] ?? null, parts, false, attacker.id);
       after = d.record;
       dealt = d.result.total;
     }
@@ -2773,7 +2973,7 @@ async function castSpellAction(ctx: Ctx): Promise<Response> {
     let after = get(t);
     let dealt = 0;
     if (result.damageParts.length) {
-      const d = damage(after, ctx.loaded.statBlocks[t.id] ?? null, [...result.damageParts], result.critical);
+      const d = damage(after, ctx.loaded.statBlocks[t.id] ?? null, [...result.damageParts], result.critical, caster.id);
       after = d.record;
       dealt = d.result.total;
     }
@@ -2845,7 +3045,7 @@ async function castSpellAction(ctx: Ctx): Promise<Response> {
       let dealt = 0;
       let healed = 0;
       if (o.damage > 0) {
-        const d = damage(after, ctx.loaded.statBlocks[t.id] ?? null, [{ amount: o.damage, type }], false);
+        const d = damage(after, ctx.loaded.statBlocks[t.id] ?? null, [{ amount: o.damage, type }], false, caster.id);
         after = d.record;
         dealt = d.result.total;
       }
@@ -2971,6 +3171,8 @@ const HANDLERS: Record<Exclude<CombatAction, 'create_combat'>, (ctx: Ctx) => Pro
   reorder_initiative: reorderInitiative,
   undo_last: undoLast,
   end_combat: endCombat,
+  end_summary: endSummary,
+  stabilise: stabiliseAction,
   preview_damage: previewDamage,
   set_hp: setHp,
   condition_save: conditionSave,

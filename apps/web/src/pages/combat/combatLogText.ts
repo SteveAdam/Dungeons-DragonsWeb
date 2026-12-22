@@ -82,11 +82,30 @@ export function logText(entry: LogEntry): string {
     case 'concentration':
       return `${str(p.name)} ${p.kept ? 'kept' : 'lost'} Concentration (DC ${String(p.dc ?? '?')}).`;
     case 'death_save':
-      return `${str(p.name)} made a death saving throw.`;
+      // P5-10: others see only that a save was made, or how the dying ended
+      switch (p.outcome) {
+        case 'stable':
+          return `${str(p.name)} is stable after three successful death saves.`;
+        case 'dead':
+          return `${str(p.name)} died.`;
+        case 'regains_1_hp':
+          return `${str(p.name)} rolled a 20 and is back up with 1 hit point.`;
+        default:
+          return `${str(p.name)} made a death saving throw.`;
+      }
+    case 'stabilised':
+      if (!p.by) return `${str(p.name)} was made stable.`;
+      return p.ok
+        ? `${str(p.by)} gave first aid: ${str(p.name)} is stable.`
+        : `${str(p.by)} tried first aid on ${str(p.name)}, without success.`;
     case 'revealed':
       return `${str(p.name)} was revealed.`;
-    case 'combat_ended':
-      return 'The combat ended.';
+    case 'combat_ended': {
+      const xp = Number(p.xp ?? 0);
+      return xp > 0
+        ? `The combat ended. The Party earned ${xp.toLocaleString('en-GB')} XP (${Number(p.each ?? 0).toLocaleString('en-GB')} each).`
+        : 'The combat ended.';
+    }
     // P5-7: the DM's controls
     case 'undo':
       return `The DM undid the last action (${str(p.action, 'an action').replace(/_/g, ' ')}).`;
@@ -139,6 +158,10 @@ export function logText(entry: LogEntry): string {
       // the DM's own record of what an action did (only the DM reads these)
       if (entry.kind === 'set_hp_detail') return `Hit points ${String(p.from)} → ${String(p.to)}.`;
       if (entry.kind === 'save_action_detail') return `DC ${String(p.dc)} ${str(p.ability, '').toUpperCase()} save.`;
+      if (entry.kind === 'death_save_detail') {
+        const st = (p.state ?? {}) as { successes?: number; failures?: number };
+        return `${str(p.name)}’s death save: ${String(p.total ?? '?')} (${st.successes ?? 0} successes, ${st.failures ?? 0} failures).`;
+      }
       if (entry.kind === 'spell_detail') {
         const rolled = (p.rolled ?? {}) as { damage?: number; healing?: number };
         const dice = [

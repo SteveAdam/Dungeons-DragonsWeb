@@ -130,6 +130,8 @@ export interface ViewCombatant {
   resources?: Partial<TurnResources> & Record<string, unknown>;
   /** P5-9: the spell held with Concentration, and the save due; for the DM and the character's own player. */
   concentration?: { spellId: string | null; pendingDc?: number | null } | null;
+  /** P5-10: the death saves (the pips): for the DM and the character's own player only. */
+  deathSaves?: DeathSaves | null;
   /** P5-7: only in the DM's view: players never receive a hidden combatant at all. */
   hidden?: boolean;
 }
@@ -252,7 +254,11 @@ export type CombatActionName =
   | 'undo_last'
   // P5-9: spells
   | 'cast_spell'
-  | 'end_concentration';
+  | 'end_concentration'
+  // P5-10: the downed flow and the end
+  | 'death_save'
+  | 'stabilise'
+  | 'end_combat';
 
 /**
  * One action of the current turn. It carries the version the screen last saw, so an action made against an old
@@ -411,6 +417,13 @@ export type CombatStatBlock = Record<string, unknown> & {
 };
 
 /** Everything about a combatant, for the DM only. */
+/** A character's death saves: dying with successes and failures, stable, dead, or up. */
+export interface DeathSaves {
+  status: 'up' | 'dying' | 'stable' | 'dead';
+  successes: number;
+  failures: number;
+}
+
 export interface DmCombatant extends ViewCombatant {
   hidden: boolean;
   hp: number;
@@ -471,6 +484,7 @@ interface DmRow {
   speed: number;
   resources: ViewCombatant['resources'];
   concentration: DmCombatant['concentration'];
+  death_saves: DeathSaves | null;
   statBlock: CombatStatBlock | null;
   notes: string | null;
 }
@@ -523,6 +537,7 @@ export async function getCombatDm(combatId: string): Promise<CombatDmView> {
       statBlock: r.statBlock,
       notes: r.notes ?? '',
       concentration: r.concentration,
+      deathSaves: r.death_saves,
     }));
   return {
     combat: {
@@ -575,4 +590,51 @@ export async function previewDamage(args: {
   const { data, error } = await supabase.functions.invoke('combat', { body: { action: 'preview_damage', ...args } });
   if (error) throw await functionError(error);
   return data as DamagePreview;
+}
+
+// P5-10: THE END OF A COMBAT ----------------------------------------------------------------------------------------
+
+/** What the DM confirms before ending: the defeated monsters and their XP, the Party's split, damage dealt and taken. */
+export interface EndSummary {
+  monsters: { id: string; name: string; xp: number }[];
+  totalXp: number;
+  members: number;
+  each: number;
+  remainder: number;
+  combatants: { id: string; name: string; side: string; dealt: number; taken: number }[];
+  unsourced: number;
+  partyId: string | null;
+  note: string;
+}
+
+/** The combat function's end summary (DM only). */
+export async function getEndSummary(args: { campaignId: string; combatId: string }): Promise<EndSummary> {
+  const { data, error } = await supabase.functions.invoke('combat', { body: { action: 'end_summary', ...args } });
+  if (error) throw await functionError(error);
+  return data as EndSummary;
+}
+
+export interface CombatHistoryRow {
+  id: string;
+  name: string;
+  status: 'setup' | 'active' | 'ended';
+  round: number;
+  startedAt: string | null;
+  endedAt: string | null;
+  createdAt: string;
+}
+
+/** list_combats: every combat for the DM; for a player, the combats their characters were in. Newest first. */
+export async function listCombats(campaignId: string): Promise<CombatHistoryRow[]> {
+  const { data, error } = await supabase.rpc('list_combats', { p_campaign: campaignId });
+  if (error) throw toDataError(error);
+  return (data ?? []).map(r => ({
+    id: r.id,
+    name: r.name,
+    status: r.status as CombatHistoryRow['status'],
+    round: r.round,
+    startedAt: r.started_at,
+    endedAt: r.ended_at,
+    createdAt: r.created_at,
+  }));
 }

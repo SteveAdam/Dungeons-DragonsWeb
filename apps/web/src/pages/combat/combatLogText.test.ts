@@ -132,3 +132,33 @@ describe('logText: spells (P5-9)', () => {
     );
   });
 });
+
+describe('logText: the downed flow and the end (P5-10)', () => {
+  it('tells others only that a save was made, or how it ended', () => {
+    expect(logText(entry('death_save', { name: 'Brin', outcome: 'made' }))).toBe('Brin made a death saving throw.');
+    expect(logText(entry('death_save', { name: 'Brin', outcome: 'stable' }))).toBe(
+      'Brin is stable after three successful death saves.',
+    );
+    expect(logText(entry('death_save', { name: 'Brin', outcome: 'dead' }))).toBe('Brin died.');
+    expect(logText(entry('death_save', { name: 'Brin', outcome: 'regains_1_hp' }))).toBe(
+      'Brin rolled a 20 and is back up with 1 hit point.',
+    );
+  });
+
+  it('says who stabilised whom, and the XP at the end', () => {
+    expect(logText(entry('stabilised', { name: 'Brin', by: 'Aldric', ok: true }))).toBe(
+      'Aldric gave first aid: Brin is stable.',
+    );
+    expect(logText(entry('stabilised', { name: 'Brin', by: 'Aldric', ok: false }))).toBe(
+      'Aldric tried first aid on Brin, without success.',
+    );
+    expect(logText(entry('stabilised', { name: 'Brin', by: null, ok: true }))).toBe('Brin was made stable.');
+    expect(logText(entry('combat_ended', { xp: 1800, each: 900 }))).toBe(
+      'The combat ended. The Party earned 1,800 XP (900 each).',
+    );
+    expect(logText(entry('combat_ended', { xp: 0 }))).toBe('The combat ended.');
+    expect(logText(entry('death_save_detail', { name: 'Brin', total: 7, state: { successes: 1, failures: 2 } }))).toBe(
+      'Brin’s death save: 7 (1 successes, 2 failures).',
+    );
+  });
+});

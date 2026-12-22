@@ -866,3 +866,22 @@
   display: grid;
   gap: 0.2rem;
 }
+
+/* P5-10: the end of a combat */
+.summaryTable {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9rem;
+}
+
+.summaryTable th,
+.summaryTable td {
+  padding: 0.2rem 0.4rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--gold-dark) 40%, transparent);
+  text-align: left;
+}
+
+.summaryTable td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

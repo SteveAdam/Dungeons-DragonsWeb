@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1244);
+select plan(1257);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2434,6 +2434,47 @@ select is((select version from combats where id = tests.u('combat')), 2, 'T102: 
 select is((select max(seq) from combat_log where combat_id = tests.u('combat')), 12, 'T102: the log entry is appended after the last');
 select is((select (sheet #>> '{hp,current}')::int from characters where id = tests.u('char:brannoc')), 12, 'T102: the character''s hit points follow while the combat runs');
 select is((select conditions from characters where id = tests.u('char:brannoc')), array['prone', 'poisoned'], 'T102: and its conditions');
+reset role;
+
+-- T105: the end of a combat (P5-10). Death save pips reach only the character's player; the commit that ends the
+-- combat writes the final numbers to the sheets (and later commits do not); a past combat is readable, and listed, by
+-- the DM and by players who had a character in it; players cannot end a combat (T102: no direct access) or award XP
+-- (T41).
+insert into auth.users (id, email) values (tests.u('user:bystander'), 'bystander@test.local');
+insert into members (campaign_id, user_id, role) values (tests.u('campaign'), tests.u('user:bystander'), 'player');
+update combatants set death_saves = '{"status": "dying", "successes": 1, "failures": 2}' where id in (tests.u('cb:brannoc'), tests.u('cb:sera'));
+select tests.act_as('player');
+select is((select v -> 'deathSaves' from jsonb_array_elements(tests.combat_view() -> 'combatants') v where v ->> 'name' = 'Brannoc'),
+  '{"status": "dying", "successes": 1, "failures": 2}'::jsonb, 'T105: a player sees their own character''s death saves');
+select ok((select not v ? 'deathSaves' from jsonb_array_elements(tests.combat_view() -> 'combatants') v where v ->> 'name' = 'Pell'),
+  'T105: but not another character''s');
+reset role;
+select tests.act_as_service();
+select is(combat_commit(tests.u('combat'), tests.u('campaign'), tests.u('user:dm'), 'end-key-0001', 'end_combat', 2,
+  null, '{"status": "ended", "ended_at": "2026-12-22T10:00:00Z"}',
+  (select jsonb_agg(to_jsonb(cb) || '{"hp_current": 9, "hp_temp": 3}') from combatants cb where cb.id = tests.u('cb:brannoc'))) ->> 'status',
+  'ok', 'T105: the DM''s end_combat commit goes through');
+select is((select (sheet #>> '{hp,current}')::int from characters where id = tests.u('char:brannoc')), 9, 'T105: the final hit points go to the sheet');
+select is((select (sheet #>> '{hp,temp}')::int from characters where id = tests.u('char:brannoc')), 3, 'T105: and the temporary hit points');
+select is(combat_commit(tests.u('combat'), tests.u('campaign'), tests.u('user:dm'), 'late-key-0001', 'set_notes', 3,
+  null, '{}',
+  (select jsonb_agg(to_jsonb(cb) || '{"hp_current": 2}') from combatants cb where cb.id = tests.u('cb:brannoc'))) ->> 'status',
+  'ok', 'T105: a later commit');
+select is((select (sheet #>> '{hp,current}')::int from characters where id = tests.u('char:brannoc')), 9, 'T105: does not touch the sheet after the end');
+reset role;
+select tests.act_as('player');
+select is(tests.combat_view() #>> '{combat,status}', 'ended', 'T105: a player who fought reads the past combat');
+select is((select count(*)::int from list_combats(tests.u('campaign')) where id = tests.u('combat')), 1, 'T105: and finds it in the history');
+reset role;
+select tests.act_as('bystander');
+select throws_ok($$ select get_combat_view(tests.u('combat')) $$, '42501', null, 'T105: a player who was not in it cannot read it');
+select is((select count(*)::int from list_combats(tests.u('campaign'))), 0, 'T105: nor sees it listed');
+reset role;
+select tests.act_as('dm');
+select is((select count(*)::int from list_combats(tests.u('campaign')) where id = tests.u('combat')), 1, 'T105: the DM lists every combat');
+reset role;
+select tests.act_as('outsider');
+select throws_ok($$ select * from list_combats(tests.u('campaign')) $$, '42501', null, 'T105: a stranger lists nothing');
 reset role;
 
 -- T98: spectators (P4-10): they read what players read and write nowhere. The player of the fixture, who owns

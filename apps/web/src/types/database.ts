@@ -3988,6 +3988,18 @@ export type Database = {
           subtype: string;
         }[];
       };
+      list_combats: {
+        Args: { p_campaign: string };
+        Returns: {
+          created_at: string;
+          ended_at: string;
+          id: string;
+          name: string;
+          round: number;
+          started_at: string;
+          status: string;
+        }[];
+      };
       map_ancestors: {
         Args: { as_player?: boolean; p_map: string };
         Returns: {

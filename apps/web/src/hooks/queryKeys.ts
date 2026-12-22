@@ -39,6 +39,7 @@ export const queryKeys = {
     ['campaigns', campaignId, 'registry', 'links', { includeHidden }] as const,
   party: (campaignId: string) => ['campaigns', campaignId, 'party'] as const,
   combat: (combatId: string) => ['combats', combatId] as const,
+  combatHistory: (campaignId: string) => ['campaigns', campaignId, 'combats'] as const,
   battleFeatures: (mapId: string) => ['maps', mapId, 'battle-features'] as const,
   wallets: (campaignId: string) => ['campaigns', campaignId, 'party', 'wallets'] as const,
   ledger: (campaignId: string) => ['campaigns', campaignId, 'party', 'ledger'] as const,

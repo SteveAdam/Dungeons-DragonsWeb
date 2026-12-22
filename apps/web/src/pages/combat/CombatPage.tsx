@@ -8,6 +8,7 @@
 // and the path a move sends come from the engine's search, the same one the function prices moves with.
 // P5-9: a caster casts from the Cast a spell panel; an area spell is placed on the board. A combatant holding a spell
 // with Concentration shows it, with the save damage brings and its odds.
+// P5-10: a dying character's death saves (pips and odds for its player and the DM), first aid, and the DM's End.
 import { ArrowLeft, List, Map as MapIcon, ZoomIn, ZoomOut } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -37,6 +38,7 @@ import { CombatLog } from './CombatLog';
 import { DmControls } from './dm/DmControls';
 import { boardSize, cellKey, clampZoom, DEFAULT_ZOOM, moveOptions, ZOOM_STEPS, type Cell } from './combatGrid';
 import { CastPanel, ConcentrationBanner, type SpellChoice } from './CastPanel';
+import { DeathSavePanel } from './DeathSavePanel';
 import { FeatureList } from './FeatureList';
 import { aimAt, aimCells, aimTargets, defaultAim, turnAim } from './spellAim';
 import { FeatureTools, type FeatureDraft } from './FeatureTools';
@@ -67,6 +69,19 @@ function resultText(request: CombatActionRequest, result: Record<string, unknown
   if (request.action === 'apply_damage') return `${String(result.dealt ?? 0)} damage dealt.`;
   if (request.action === 'cast_spell') return `${String(result.spell ?? 'The spell')} is cast.`;
   if (request.action === 'end_concentration') return 'Concentration ended.';
+  if (request.action === 'death_save') {
+    const words: Record<string, string> = {
+      success: 'A success.',
+      failure: 'A failure.',
+      two_failures: 'A 1: two failures.',
+      stable: 'Three successes: stable.',
+      dead: 'Three failures: dead.',
+      regains_1_hp: 'A 20: back up with 1 hit point.',
+    };
+    return `Death save ${String(result.total ?? '')}. ${words[String(result.outcome)] ?? ''}`.trim();
+  }
+  if (request.action === 'stabilise') return result.ok ? 'Stable.' : 'The first aid did not work.';
+  if (request.action === 'end_combat') return 'The combat ended.';
   const hide = result.hide as { success: boolean } | undefined;
   if (hide) return hide.success ? 'You are hidden.' : 'You were seen.';
   return 'Done.';
@@ -340,6 +355,14 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
             busy={action.isPending}
             message={message}
             error={errorText}
+          />
+          <DeathSavePanel
+            combatants={dm ? dm.combatants : combatants}
+            current={(dm ? dm.combatants : combatants).find(c => c.id === current?.id) ?? null}
+            canAct={canAct}
+            isDm={isDm}
+            busy={action.isPending}
+            onRun={run}
           />
           {concentrating.map(c => (
             <ConcentrationBanner

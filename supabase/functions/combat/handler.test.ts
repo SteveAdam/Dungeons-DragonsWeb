@@ -40,6 +40,7 @@ const RAIDER: MonsterBlock = {
   size: ['Medium'],
   armourClass: 12,
   hitPoints: 11,
+  xp: 25,
   initiative: { bonus: 1 },
   speeds: { walk: 30 },
   abilityScores: { str: 12, dex: 12, con: 12, int: 10, wis: 10, cha: 10 },
@@ -133,6 +134,9 @@ function world(
     dice?: number[];
     role?: Record<string, 'player' | 'spectator'>;
     spendError?: { code?: string; message: string };
+    /** P5-10: how many characters the Party has (3 by default), and an error from award_xp. */
+    members?: number;
+    awardError?: string;
   } = {},
 ) {
   const d20 = [...(over.d20 ?? [])];
@@ -141,6 +145,7 @@ function world(
   const commits: CommitArgs[] = [];
   const spent: { token: string; characterId: string; spell: string; slotLevel: number | null }[] = [];
   const broken: string[] = [];
+  const awards: { token: string; partyId: string; amount: number; note: string }[] = [];
   let ids = 0;
   const store: Store = { combats: {}, combatants: {}, secrets: {}, log: [], actions: [], features: [] };
   const characters: Record<string, CharacterRecord> = {
@@ -310,10 +315,15 @@ function world(
       broken.push(characterId);
       return Promise.resolve();
     },
+    party: () => Promise.resolve({ partyId: 'party-1', members: over.members ?? 3 }),
+    awardXp: (token, args) => {
+      awards.push({ token, ...args });
+      return Promise.resolve(over.awardError ? { message: over.awardError } : null);
+    },
     newId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
     now: () => '2026-12-21T12:00:00.000Z',
   };
-  return { deps, store, rolls, commits, d20, dice, characters, spent, broken };
+  return { deps, store, rolls, commits, d20, dice, characters, spent, broken, awards };
 }
 
 function structured<T>(v: T): T {
@@ -1865,4 +1875,201 @@ Deno.test('P5-9: the DM may change an area’s targets', async () => {
   );
   // the DM sees the monster's total
   assert.equal(typeof r.body.result.outcomes[0].total, 'number');
+});
+
+// P5-10: THE DOWNED FLOW AND THE END OF A COMBAT -------------------------------------------------------------------
+
+Deno.test(
+  'P5-10: death saves: other players see only that one was made; a 1 is two failures; three is death',
+  async () => {
+    const w = await running();
+    const brannoc = byName(w, 'Brannoc');
+    await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: brannoc.hpCurrent, type: 'fire' });
+    assert.equal(byName(w, 'Brannoc').deathSaves?.status, 'dying');
+    assert.ok(byName(w, 'Brannoc').conditions.includes('unconscious'));
+    w.d20.push(5);
+    const first = await act(w, 'token-player', 'death_save');
+    assert.equal(first.body.result.outcome, 'failure');
+    const pub = w.store.log.filter(l => l.kind === 'death_save').at(-1)!;
+    assert.equal(pub.visibility, 'public');
+    assert.deepEqual(pub.payload, { combatantId: brannoc.id, name: 'Brannoc', outcome: 'made' });
+    const detail = w.store.log.filter(l => l.kind === 'death_save_detail').at(-1)!;
+    assert.equal(detail.visibility, 'dm');
+    assert.deepEqual(detail.payload.state, { status: 'dying', successes: 0, failures: 1 });
+    // damage at 0 hit points is a failure; a natural 1 is two more: dead, and out of the fight
+    await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: 3, type: 'fire' });
+    assert.equal(byName(w, 'Brannoc').deathSaves?.failures, 2);
+    for (let i = 0; i < 4; i++) await act(w, i === 0 ? 'token-player' : 'token-dm', 'next_turn');
+    w.d20.push(1);
+    assert.equal((await act(w, 'token-player', 'death_save')).body.result.outcome, 'dead');
+    assert.equal(byName(w, 'Brannoc').deathSaves?.status, 'dead');
+    assert.equal(byName(w, 'Brannoc').defeated, true);
+    assert.equal(w.store.log.filter(l => l.kind === 'death_save').at(-1)!.payload.outcome, 'dead');
+  },
+);
+
+Deno.test('P5-10: a 20 regains 1 hit point; healing resets the saves; massive damage kills outright', async () => {
+  const w = await running();
+  const brannoc = byName(w, 'Brannoc');
+  await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: brannoc.hpCurrent, type: 'fire' });
+  w.d20.push(20);
+  assert.equal((await act(w, 'token-player', 'death_save')).body.result.outcome, 'regains_1_hp');
+  assert.equal(byName(w, 'Brannoc').hpCurrent, 1);
+  assert.equal(byName(w, 'Brannoc').conditions.includes('unconscious'), false);
+  // down again with a failure, then healed: the saves reset and Unconscious ends
+  await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: 1, type: 'fire' });
+  await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: 1, type: 'fire' });
+  assert.equal(byName(w, 'Brannoc').deathSaves?.failures, 1);
+  await act(w, 'token-dm', 'heal', { combatantId: brannoc.id, amount: 6 });
+  assert.equal(byName(w, 'Brannoc').hpCurrent, 6);
+  assert.deepEqual(byName(w, 'Brannoc').deathSaves, { status: 'up', successes: 0, failures: 0 });
+  assert.equal(byName(w, 'Brannoc').conditions.includes('unconscious'), false);
+  // damage that leaves at least the hit point maximum over: dead at once
+  await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: 6 + brannoc.hpMax, type: 'fire' });
+  assert.equal(byName(w, 'Brannoc').deathSaves?.status, 'dead');
+});
+
+Deno.test('P5-10: stabilising: a Medicine check within 5 feet, or the DM’s effect', async () => {
+  const w = await running();
+  const brannoc = byName(w, 'Brannoc');
+  await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: brannoc.hpCurrent, type: 'fire' });
+  // to Sera's turn (Brannoc, Raider, Sera)
+  for (let i = 0; i < 2; i++) await act(w, 'token-dm', 'next_turn');
+  assert.equal(current(w), byName(w, 'Sera').id);
+  assert.equal(
+    (await act(w, 'token-sera', 'stabilise', { targetId: brannoc.id, method: 'effect' })).status,
+    403,
+    'only the DM stabilises with an effect',
+  );
+  // a failed check spends the Help action and changes nothing else
+  w.d20.push(2);
+  const failed = await act(w, 'token-sera', 'stabilise', { targetId: brannoc.id });
+  assert.equal(failed.status, 200, JSON.stringify(failed.body));
+  assert.equal(failed.body.result.ok, false);
+  assert.equal(byName(w, 'Brannoc').deathSaves?.status, 'dying');
+  assert.equal(byName(w, 'Sera').resources.actions, 0);
+  assert.equal(w.rolls.at(-1)!.p_target, 10);
+  assert.equal((await act(w, 'token-sera', 'stabilise', { targetId: brannoc.id })).status, 409);
+  // the DM's effect needs no roll
+  const done = await act(w, 'token-dm', 'stabilise', { targetId: brannoc.id, method: 'effect' });
+  assert.equal(done.status, 200);
+  assert.deepEqual(byName(w, 'Brannoc').deathSaves, { status: 'stable', successes: 0, failures: 0 });
+  assert.equal(w.store.log.at(-1)!.kind, 'stabilised');
+  assert.equal((await act(w, 'token-dm', 'stabilise', { targetId: brannoc.id, method: 'effect' })).status, 409);
+});
+
+Deno.test('P5-10: a Medicine check of 10 or more stabilises; too far away is refused', async () => {
+  const w = await running();
+  const brannoc = byName(w, 'Brannoc');
+  await act(w, 'token-dm', 'apply_damage', { combatantId: brannoc.id, amount: brannoc.hpCurrent, type: 'fire' });
+  for (let i = 0; i < 2; i++) await act(w, 'token-dm', 'next_turn');
+  w.d20.push(19);
+  const ok = await act(w, 'token-sera', 'stabilise', { targetId: brannoc.id });
+  assert.equal(ok.body.result.ok, true);
+  assert.equal(byName(w, 'Brannoc').deathSaves?.status, 'stable');
+  // on Raider 2's turn, at (6,6), Brannoc at (0,0) is too far away
+  const far = await running();
+  const b = byName(far, 'Brannoc');
+  await act(far, 'token-dm', 'apply_damage', { combatantId: b.id, amount: b.hpCurrent, type: 'fire' });
+  for (let i = 0; i < 3; i++) await act(far, 'token-dm', 'next_turn');
+  assert.equal(current(far), byName(far, 'Raider 2').id);
+  const refused = await act(far, 'token-dm', 'stabilise', { targetId: b.id });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error, 'Raider 2 must be within 5 ft of Brannoc');
+});
+
+Deno.test(
+  'P5-10: the end summary is the DM’s: defeated monsters, XP split with the remainder, damage tallies',
+  async () => {
+    const w = await running({ dice: [6] });
+    const raider = byName(w, 'Raider');
+    const raider2 = byName(w, 'Raider 2');
+    // Brannoc hits the Raider (6 + his bonus), then the DM finishes both Raiders
+    w.d20.push(15);
+    const hit = await act(w, 'token-player', 'attack', { targetId: raider.id, weaponId: 'longsword' });
+    assert.equal(hit.status, 200, JSON.stringify(hit.body));
+    const dealt = 11 - byName(w, 'Raider').hpCurrent;
+    await act(w, 'token-dm', 'apply_damage', { combatantId: raider.id, amount: 20, type: 'fire' });
+    await act(w, 'token-dm', 'apply_damage', { combatantId: raider2.id, amount: 20, type: 'fire' });
+    assert.equal((await act(w, 'token-player', 'end_summary')).status, 403);
+    const s = await act(w, 'token-dm', 'end_summary');
+    assert.equal(s.status, 200, JSON.stringify(s.body));
+    assert.deepEqual(
+      s.body.monsters.map((m: { name: string; xp: number }) => [m.name, m.xp]),
+      [
+        ['Raider', 25],
+        ['Raider 2', 25],
+      ],
+    );
+    // 50 XP among 3 members: 16 each, 2 left over
+    assert.equal(s.body.totalXp, 50);
+    assert.equal(s.body.each, 16);
+    assert.equal(s.body.remainder, 2);
+    assert.equal(s.body.partyId, 'party-1');
+    assert.equal(s.body.note, 'Ambush at the ford: Raider ×2');
+    const row = (name: string) => s.body.combatants.find((c: { name: string }) => c.name === name);
+    assert.equal(row('Brannoc').dealt, dealt);
+    // the whole damage counts, not only the hit points it took away
+    assert.equal(row('Raider').taken, dealt + 20);
+    assert.ok(s.body.unsourced > 0);
+  },
+);
+
+Deno.test(
+  'P5-10: ending awards the XP to the Party, clears timed conditions and Concentration, syncs sheets',
+  async () => {
+    const w = await running();
+    const raider = byName(w, 'Raider');
+    const sera = byName(w, 'Sera');
+    await act(w, 'token-dm', 'apply_damage', { combatantId: raider.id, amount: 20, type: 'fire' });
+    await act(w, 'token-dm', 'apply_damage', { combatantId: sera.id, amount: 4, type: 'fire' });
+    await act(w, 'token-dm', 'apply_condition', {
+      combatantId: byName(w, 'Brannoc').id,
+      condition: 'frightened',
+      duration: { rounds: 3 },
+    });
+    assert.ok(byName(w, 'Brannoc').conditions.includes('frightened'));
+    w.store.combatants[sera.id] = {
+      ...byName(w, 'Sera'),
+      concentration: { spellId: 'Stilling Gaze', pendingDc: null },
+    };
+    assert.equal((await act(w, 'token-player', 'end_combat', { awardXp: true })).status, 403);
+    const ended = await act(w, 'token-dm', 'end_combat', { awardXp: true });
+    assert.equal(ended.status, 200, JSON.stringify(ended.body));
+    assert.equal(ended.body.result.awarded, true);
+    assert.deepEqual(w.awards, [
+      { token: 'token-dm', partyId: 'party-1', amount: 25, note: 'Ambush at the ford: Raider' },
+    ]);
+    assert.equal(w.store.combats[COMBAT].status, 'ended');
+    assert.deepEqual(w.store.combats[COMBAT].marks, []);
+    assert.equal(byName(w, 'Brannoc').conditions.includes('frightened'), false);
+    assert.equal(byName(w, 'Sera').concentration, null);
+    assert.deepEqual(w.broken, [SERA_ID]);
+    // every character is in the last commit, so combat_commit writes its final hit points to the sheet
+    const last = w.commits.at(-1)!;
+    const seraRow = last.combatants.find(c => c.id === sera.id)!;
+    assert.equal(seraRow.hpCurrent, sera.hpCurrent - 4);
+    assert.ok(last.combatants.some(c => c.characterId === BRANNOC_ID));
+    const log = w.store.log.filter(l => l.kind === 'combat_ended').at(-1)!;
+    assert.deepEqual(log.payload, { round: 1, defeated: ['Raider'], xp: 25, each: 8 });
+    assert.equal((await act(w, 'token-dm', 'end_combat')).status, 409);
+  },
+);
+
+Deno.test('P5-10: without the award, or when award_xp fails, the combat still ends', async () => {
+  const w = await running({ awardError: 'boom' });
+  await act(w, 'token-dm', 'apply_damage', { combatantId: byName(w, 'Raider').id, amount: 20, type: 'fire' });
+  const ended = await act(w, 'token-dm', 'end_combat', { awardXp: true });
+  assert.equal(ended.status, 200);
+  assert.equal(ended.body.result.awarded, false);
+  assert.equal(ended.body.result.awardError, 'boom');
+  const quiet = await running();
+  const plain = await act(quiet, 'token-dm', 'end_combat');
+  assert.equal(plain.body.result.awarded, false);
+  assert.deepEqual(quiet.awards, []);
+  // no members to share among: refused before anything changes
+  const empty = await running({ members: 0 });
+  await act(empty, 'token-dm', 'apply_damage', { combatantId: byName(empty, 'Raider').id, amount: 20, type: 'fire' });
+  assert.equal((await act(empty, 'token-dm', 'end_combat', { awardXp: true })).status, 409);
+  assert.equal(empty.store.combats[COMBAT].status, 'active');
 });

@@ -1,5 +1,6 @@
 // P5-4: the combat Edge Function. The logic is in handler.ts; this file connects it to the database.
 //
+// P5-10: the end of a combat reads the official Party and awards XP through public.award_xp as the DM.
 // It reads with the service role (the caller's token is checked first, and handler.ts decides what they may do),
 // and writes only through public.combat_commit and public.roll_d20, which only the service role may execute.
 // P5-9: spell slots are spent with the caller's own token (public.cast_spell checks they own the character, or are
@@ -304,6 +305,32 @@ const deps: CombatDeps = {
   async breakConcentration(token, characterId) {
     const { error } = await asCaller(token).rpc('break_concentration', { p_character: characterId });
     if (error) throw new Error(error.message);
+  },
+  async party(campaignId) {
+    const { data: party, error } = await admin
+      .from('parties')
+      .select('entity_id')
+      .eq('campaign_id', campaignId)
+      .eq('is_official', true)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!party) return { partyId: null, members: 0 };
+    const { count, error: e2 } = await admin
+      .from('party_members')
+      .select('character_id', { count: 'exact', head: true })
+      .eq('party_id', party.entity_id);
+    if (e2) throw new Error(e2.message);
+    return { partyId: party.entity_id as string, members: count ?? 0 };
+  },
+  async awardXp(token, args) {
+    const { error } = await asCaller(token).rpc('award_xp', {
+      p_target_type: 'party',
+      p_target_id: args.partyId,
+      p_amount: args.amount,
+      p_source: 'encounter',
+      p_note: args.note,
+    });
+    return error ? { message: error.message } : null;
   },
   randomInt,
   newId: () => crypto.randomUUID(),

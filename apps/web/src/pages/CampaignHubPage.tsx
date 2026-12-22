@@ -229,7 +229,14 @@ export function CampaignHubPage() {
           <Paper as="section" texture="flat" role="tabpanel" aria-label={tabLabel} className={styles.panel}>
             {activeTab === 'maps' && <MapsTab campaignId={campaignId} includeHidden={dmMode} />}
             {activeTab === 'characters' && <CharactersTab campaignId={campaignId} />}
-            {activeTab === 'party' && <PartyTab campaignId={campaignId} dmMode={dmMode} />}
+            {activeTab === 'party' && (
+              <>
+                <PartyTab campaignId={campaignId} dmMode={dmMode} />
+                <IconLink to={`/campaigns/${campaignId}/combats`} icon={Swords}>
+                  Past combats
+                </IconLink>
+              </>
+            )}
             {activeTab === 'entities' && <CodexTab campaignId={campaignId} dmMode={dmMode} />}
             {activeTab === 'people' && <PeopleTab campaignId={campaignId} canManage={dmMode} />}
             {activeTab === 'notes' && <NotesTab campaignId={campaignId} dmMode={dmMode} />}

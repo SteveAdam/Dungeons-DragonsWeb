@@ -30,6 +30,7 @@ const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
 const GraphPage = lazy(() => import('./pages/graph/GraphPage'));
 const EncounterBuilderPage = lazy(() => import('./pages/combat/EncounterBuilderPage'));
 const CombatPage = lazy(() => import('./pages/combat/CombatPage'));
+const CombatHistoryPage = lazy(() => import('./pages/combat/CombatHistoryPage'));
 
 export function App() {
   return (
@@ -82,6 +83,16 @@ export function App() {
             <ProtectedRoute>
               <Suspense fallback={<LoadingRunes>Setting out the battlefield…</LoadingRunes>}>
                 <EncounterBuilderPage />
+              </Suspense>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/campaigns/:campaignId/combats"
+          element={
+            <ProtectedRoute>
+              <Suspense fallback={<LoadingRunes>Opening the chronicle of battles…</LoadingRunes>}>
+                <CombatHistoryPage />
               </Suspense>
             </ProtectedRoute>
           }
