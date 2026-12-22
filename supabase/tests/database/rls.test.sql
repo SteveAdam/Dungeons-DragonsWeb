@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1296);
+select plan(1354);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2472,6 +2472,149 @@ select is(tests.hp('char:moss'), (select 5 + (v -> 'result' ->> 'roll')::int + 2
 select is((use_resource(tests.u('char:vex'), 'Magical Cunning') -> 'result' ->> 'regained')::int, 1, 'T106: a level 2 Warlock with both slots spent gets one back');
 select is(tests.slots('char:vex'), '{1,0,0}'::int[], 'T106: one Pact Magic slot is spent now');
 reset role;
+
+-- T107: the rest flow (P6-3, 0044). Requests and the rest log are read by the DM and by the players whose characters
+-- rest; nobody writes them directly. rest_finish (service role only) moves the clock, writes what the engine worked out
+-- and gives back slots, feature uses and effects as the rest allows, in one step.
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into characters (id, campaign_id, owner_id, name, xp, level_applied, sheet, exhaustion) values
+  (tests.u('char:rest:ann'), tests.u('campaign'), tests.u('user:player'), 'Annet', 900, 3, '{"className":"Fighter","abilityScores":{"con":14},"hp":{"current":8,"max":30,"temp":5},"hitDice":{"die":"d10","total":3,"spent":1}}', 2),
+  (tests.u('char:rest:cai'), tests.u('campaign'), tests.u('user:player'), 'Cai', 0, 1, '{"className":"Fighter","hp":{"current":0,"max":12,"temp":0},"hitDice":{"die":"d10","total":1,"spent":0}}', 0),
+  (tests.u('char:rest:lone'), tests.u('campaign'), tests.u('user:roller'), 'Lone', 0, 1, '{"className":"Fighter","hp":{"current":4,"max":12,"temp":0},"hitDice":{"die":"d10","total":1,"spent":1}}', 0);
+insert into party_groups (id, campaign_id, name) values (tests.u('group:rest'), tests.u('campaign'), 'The Lanterns');
+insert into party_group_members (group_id, character_id, campaign_id) values
+  (tests.u('group:rest'), tests.u('char:rest:ann'), tests.u('campaign')),
+  (tests.u('group:rest'), tests.u('char:rest:cai'), tests.u('campaign'));
+insert into character_spell_state (character_id, campaign_id, slots_used, concentration, prepare_open) values
+  (tests.u('char:rest:ann'), tests.u('campaign'), '{2,1,0,0,0,0,0,0,0}', '{"spell":"Bless","slotLevel":1}', false);
+insert into character_feature_uses (character_id, campaign_id, used) values
+  (tests.u('char:rest:ann'), tests.u('campaign'), '{"Second Wind": 2, "Action Surge": 1}');
+insert into effects (character_id, name, stat, mode, value, duration) values
+  (tests.u('char:rest:ann'), 'Until a short rest', 'str', 'add', 1, '{"kind":"rest","rest":"short"}'),
+  (tests.u('char:rest:ann'), 'Until a long rest', 'dex', 'add', 1, '{"kind":"rest","rest":"long"}');
+create table tests.rest_kept (k text primary key, v bigint);
+grant select on tests.rest_kept to authenticated, service_role;
+insert into tests.rest_kept select 'clock', game_seconds from campaigns where id = tests.u('campaign');
+create function tests.rest_clock() returns bigint language sql stable security definer set search_path = public as $$
+  select game_seconds - (select v from tests.rest_kept where k = 'clock') from campaigns where id = tests.u('campaign')
+$$;
+grant execute on function tests.rest_clock() to authenticated, service_role;
+insert into rest_requests (id, campaign_id, group_id, kind, requested_by, status, members, started_at_seconds) values
+  (tests.u('rest:short'), tests.u('campaign'), tests.u('group:rest'), 'short', tests.u('user:player'), 'awaiting_choices',
+   array[tests.u('char:rest:ann'), tests.u('char:rest:cai')], (select v from tests.rest_kept where k = 'clock'));
+insert into rest_requests (id, campaign_id, character_id, kind, requested_by, members) values
+  (tests.u('rest:lone'), tests.u('campaign'), tests.u('char:rest:lone'), 'long', tests.u('user:roller'), array[tests.u('char:rest:lone')]);
+
+-- the setting
+select tests.act_as('dm');
+select lives_ok($$ select set_campaign_setting(tests.u('campaign'), 'playersMayShortRestFreely', 'true') $$, 'T107: the DM lets players take short rests freely');
+select throws_ok($$ select set_campaign_setting(tests.u('campaign'), 'playersMayShortRestFreely', '"yes"') $$, '22023', 'That is not a valid value for the setting playersMayShortRestFreely', 'T107: the setting is on or off');
+select is((select count(*)::int from rest_requests where id in (tests.u('rest:short'), tests.u('rest:lone'))), 2, 'T107: the DM reads every request');
+select throws_ok($$ select rest_finish(tests.u('rest:short'), tests.u('user:dm'), false, 3600, '{}') $$, '42501', null, 'T107: not even the DM ends a rest directly (the Edge Function does)');
+select throws_ok($$ select move_clock(tests.u('campaign'), 60, 'sneaky') $$, '42501', null, 'T107: move_clock is not callable');
+select is(advance_clock(tests.u('campaign'), 60, 'Waiting') - (select v from tests.rest_kept where k = 'clock'), 60::bigint, 'T107: advance_clock still moves the clock for the DM');
+reset role;
+update tests.rest_kept set v = v + 60 where k = 'clock';
+update rest_requests set started_at_seconds = started_at_seconds + 60 where id = tests.u('rest:short');
+
+select tests.act_as('player');
+select is((select count(*)::int from rest_requests where id = tests.u('rest:short')), 1, 'T107: a player reads their group''s request');
+select is((select count(*)::int from rest_requests where id = tests.u('rest:lone')), 0, 'T107: but not another player''s');
+select throws_ok($$ insert into rest_requests (campaign_id, group_id, kind, requested_by) values (tests.u('campaign'), tests.u('group:rest'), 'long', tests.u('user:player')) $$, '42501', null, 'T107: players cannot write requests');
+select throws_ok($$ update rest_requests set status = 'completed' where id = tests.u('rest:short') $$, '42501', null, 'T107: nor change them');
+select throws_ok($$ select rest_finish(tests.u('rest:short'), tests.u('user:player'), false, 3600, '{}') $$, '42501', null, 'T107: nor end a rest');
+select throws_ok($$ select advance_clock(tests.u('campaign'), 3600, 'Nap') $$, '42501', 'Only the DM can do that', 'T107: nor move the clock');
+reset role;
+select tests.act_as('roller');
+select is((select count(*)::int from rest_requests where id = tests.u('rest:lone')), 1, 'T107: a lone character''s owner reads their request');
+select is((select count(*)::int from rest_requests where id = tests.u('rest:short')), 0, 'T107: and not the group''s');
+reset role;
+select tests.act_as('outsider');
+select is((select count(*)::int from rest_requests), 0, 'T107: an outsider reads no requests');
+select is(realtime_can_read('rests:' || tests.u('campaign')), false, 'T107: nor listens for them');
+reset role;
+select tests.act_as('roller');
+select is(realtime_can_read('rests:' || tests.u('campaign')), true, 'T107: a member listens on rests:<campaign>');
+reset role;
+
+-- a short rest: the engine's hit points and dice; feature uses and short-rest effects back; the clock moves an hour
+select tests.act_as_service();
+select is((rest_finish(tests.u('rest:short'), tests.u('user:dm'), false, 3600, jsonb_build_object(
+  tests.u('char:rest:ann')::text, '{"name":"Annet","benefit":"short","hp":16,"temp":5,"hitDiceSpent":2,"exhaustion":2,"healed":8}'::jsonb,
+  tests.u('char:rest:cai')::text, '{"name":"Cai","benefit":"none","reason":"To start a Short Rest, you must have at least 1 Hit Point."}'::jsonb))).clock_advanced_seconds, 3600::bigint, 'T107: the service role ends the short rest; the clock moves 1 hour');
+reset role;
+select is(tests.rest_clock(), 3600::bigint, 'T107: the campaign clock is an hour later');
+select is((select reason from game_clock_events where campaign_id = tests.u('campaign') and to_seconds = (select game_seconds from campaigns where id = tests.u('campaign'))), 'Short rest', 'T107: the clock event says why');
+select is((select sheet -> 'hp' from characters where id = tests.u('char:rest:ann')), '{"current":16,"max":30,"temp":5}'::jsonb, 'T107: Annet''s hit points are as the engine worked out');
+select is((select (sheet -> 'hitDice' ->> 'spent')::int from characters where id = tests.u('char:rest:ann')), 2, 'T107: and one more Hit Point Die is spent');
+select is((select exhaustion from characters where id = tests.u('char:rest:ann')), 2, 'T107: a short rest leaves Exhaustion');
+select is((select used from character_feature_uses where character_id = tests.u('char:rest:ann')), '{"Second Wind": 1}'::jsonb, 'T107: one Second Wind and the Action Surge come back');
+select is((select slots_used[1:2] from character_spell_state where character_id = tests.u('char:rest:ann')), '{2,1}'::int[], 'T107: a short rest leaves a non-Warlock''s spell slots');
+select is((select array_agg(name order by name) from effects where character_id = tests.u('char:rest:ann')), array['Until a long rest'], 'T107: effects that last until a short rest end');
+select is((select results -> tests.u('char:rest:ann')::text -> 'resourcesRestored' from rest_log where request_id = tests.u('rest:short')), '["Action Surge", "Second Wind"]'::jsonb, 'T107: the log names what came back');
+select is((select results -> tests.u('char:rest:cai')::text ->> 'benefit' from rest_log where request_id = tests.u('rest:short')), 'none', 'T107: Cai, at 0 Hit Points, is logged with no benefit');
+select is((select count(*)::int from rest_events where character_id = tests.u('char:rest:cai')), 0, 'T107: and nothing is written for Cai');
+select is((select kind from rest_events where character_id = tests.u('char:rest:ann') order by created_at desc limit 1), 'short', 'T107: Annet''s rest is a short rest for Arcane Recovery''s check');
+select is((select status from rest_requests where id = tests.u('rest:short')), 'completed', 'T107: the request is completed');
+select tests.act_as_service();
+select throws_ok($$ select rest_finish(tests.u('rest:short'), tests.u('user:dm'), false, 3600, '{}') $$, '22023', 'This rest has already ended', 'T107: a rest ends once');
+reset role;
+
+-- a long rest without moving the clock: everything back, Exhaustion down one, prepared spells open
+insert into rest_requests (id, campaign_id, group_id, kind, requested_by, status, move_clock, members, started_at_seconds) values
+  (tests.u('rest:long'), tests.u('campaign'), tests.u('group:rest'), 'long', tests.u('user:dm'), 'approved', false,
+   array[tests.u('char:rest:ann'), tests.u('char:rest:cai')], (select game_seconds from campaigns where id = tests.u('campaign')));
+select tests.act_as_service();
+select throws_ok($$ select rest_finish(tests.u('rest:long'), tests.u('user:dm'), false, 28800, jsonb_build_object(tests.u('char:rest:lone')::text, '{"benefit":"none"}'::jsonb)) $$, '22023', 'Only the characters who rested gain its benefits', 'T107: only the resting characters');
+select throws_ok($$ select rest_finish(tests.u('rest:long'), tests.u('user:dm'), false, 28800, jsonb_build_object(tests.u('char:rest:ann')::text, '{"benefit":"long","hp":31,"temp":0,"hitDiceSpent":0,"exhaustion":1}'::jsonb)) $$, '22023', 'A result for Annet is out of range', 'T107: never above the Hit Point maximum');
+select is((rest_finish(tests.u('rest:long'), tests.u('user:dm'), false, 28800, jsonb_build_object(
+  tests.u('char:rest:ann')::text, '{"name":"Annet","benefit":"long","hp":30,"temp":0,"hitDiceSpent":0,"exhaustion":1}'::jsonb))).clock_moved, false, 'T107: the long rest is logged as not moving the clock');
+reset role;
+select is(tests.rest_clock(), 3600::bigint, 'T107: and the clock stays where it was');
+select is((select sheet -> 'hp' from characters where id = tests.u('char:rest:ann')), '{"current":30,"max":30,"temp":0}'::jsonb, 'T107: full hit points, no Temporary Hit Points');
+select is((select exhaustion from characters where id = tests.u('char:rest:ann')), 1, 'T107: Exhaustion drops by one level');
+select is((select array[slots_used[1], slots_used[2]] from character_spell_state where character_id = tests.u('char:rest:ann')), '{0,0}'::int[], 'T107: every spell slot comes back');
+select is((select concentration is null and prepare_open from character_spell_state where character_id = tests.u('char:rest:ann')), true, 'T107: Concentration ends and prepared spells can change until the list is next saved');
+select is((select used from character_feature_uses where character_id = tests.u('char:rest:ann')), '{}'::jsonb, 'T107: every feature use comes back');
+select is((select count(*)::int from effects where character_id = tests.u('char:rest:ann')), 0, 'T107: effects that last until a long rest end');
+select is((select results -> tests.u('char:rest:ann')::text ->> 'concentrationEnded' from rest_log where request_id = tests.u('rest:long')), 'Bless', 'T107: the log says which Concentration ended');
+
+-- an interrupted rest moves the clock by the time rested; a short rest cannot give a long rest's benefits
+update rest_requests set status = 'approved', started_at_seconds = (select game_seconds from campaigns where id = tests.u('campaign')) where id = tests.u('rest:lone');
+insert into rest_requests (id, campaign_id, character_id, kind, requested_by, status, members, started_at_seconds) values
+  (tests.u('rest:lone2'), tests.u('campaign'), tests.u('char:rest:cai'), 'short', tests.u('user:dm'), 'approved', array[tests.u('char:rest:cai')], 0);
+select tests.act_as_service();
+select throws_ok($$ select rest_finish(tests.u('rest:lone2'), tests.u('user:dm'), false, 3600, jsonb_build_object(tests.u('char:rest:cai')::text, '{"benefit":"long","hp":12,"temp":0,"hitDiceSpent":0,"exhaustion":0}'::jsonb)) $$, '22023', 'A Short Rest cannot give the benefits of a Long Rest', 'T107: a short rest gives no long rest benefits');
+select is((rest_finish(tests.u('rest:lone'), tests.u('user:dm'), true, 7200, jsonb_build_object(
+  tests.u('char:rest:lone')::text, '{"name":"Lone","benefit":"short","hp":4,"temp":0,"hitDiceSpent":1,"exhaustion":0}'::jsonb),
+  '{"results":[{"name":"Wolf","count":2}]}')).interrupted, true, 'T107: the DM interrupts the lone character''s long rest after 2 hours');
+reset role;
+select is(tests.rest_clock(), 3600::bigint + 7200, 'T107: the clock moves the 2 hours rested');
+select is((select reason from game_clock_events where campaign_id = tests.u('campaign') and to_seconds = (select game_seconds from campaigns where id = tests.u('campaign'))), 'Long rest (interrupted)', 'T107: and says it was interrupted');
+select is((select status from rest_requests where id = tests.u('rest:lone')), 'interrupted', 'T107: the request is interrupted');
+
+-- who reads the log; nobody changes it
+select tests.act_as('player');
+select is((select count(*)::int from rest_log where campaign_id = tests.u('campaign')), 2, 'T107: a player reads the log rows for their characters');
+select throws_ok($$ insert into rest_log (campaign_id, kind, started_at_seconds, ended_at_seconds, clock_moved, character_ids, results) values (tests.u('campaign'), 'long', 0, 0, false, '{}', '{}') $$, '42501', null, 'T107: and cannot write it');
+reset role;
+select tests.act_as('roller');
+select is((select encounter from rest_log where campaign_id = tests.u('campaign')), '{"results":[{"name":"Wolf","count":2}]}'::jsonb, 'T107: the lone character''s owner reads only their rest, with the encounter rolled');
+reset role;
+select tests.act_as('dm');
+select is((select count(*)::int from rest_log where campaign_id = tests.u('campaign')), 3, 'T107: the DM reads every rest');
+reset role;
+select tests.act_as('outsider');
+select is((select count(*)::int from rest_log), 0, 'T107: an outsider reads none');
+reset role;
+select throws_ok($$ update rest_log set interrupted = false where request_id = tests.u('rest:lone') $$, 'P0001', 'This log is append-only: entries cannot be changed or deleted', 'T107: the log cannot be changed');
+select throws_ok($$ delete from rest_log where request_id = tests.u('rest:lone') $$, 'P0001', 'This log is append-only: entries cannot be changed or deleted', 'T107: or emptied');
+
+-- the table's own checks
+insert into rest_requests (campaign_id, group_id, kind, requested_by, members) values (tests.u('campaign'), tests.u('group:rest'), 'short', tests.u('user:player'), '{}');
+select throws_ok($$ insert into rest_requests (campaign_id, group_id, kind, requested_by) values (tests.u('campaign'), tests.u('group:rest'), 'long', tests.u('user:player')) $$, '23505', null, 'T107: one open request per group');
+select throws_ok($$ insert into rest_requests (campaign_id, group_id, kind, requested_by) values (tests.u('campaign'), tests.u('p42:foreign'), 'long', tests.u('user:player')) $$, '22023', 'That group is not in this campaign', 'T107: a group of another campaign');
+select throws_ok($$ insert into rest_requests (campaign_id, kind, requested_by) values (tests.u('campaign'), 'long', tests.u('user:player')) $$, '23514', null, 'T107: a request is for a group or a character');
 
 -- T102: combat (P5-4). Players reach combats only through get_combat_view, which masks monsters, hidden combatants,
 -- stat blocks, notes and the DM's log; the log is append-only; combat_commit is the Edge Function's alone and checks

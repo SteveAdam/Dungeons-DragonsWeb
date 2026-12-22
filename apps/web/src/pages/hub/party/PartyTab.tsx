@@ -10,9 +10,9 @@ import { useMyRole } from '../../../hooks/useMembers';
 import { useLedger, useParty, useSplitPartyGold, useWallets } from '../../../hooks/useParty';
 import hub from '../hub.module.css';
 import { PartyShortRestButton } from '../../characters/features/ShortRestButton';
-import { PartyLongRestButton } from '../../characters/spells/LongRestButton';
 import { LedgerList } from './LedgerList';
 import { PartyGroupsPanel } from './PartyGroupsPanel';
+import { RestQueue } from './RestQueue';
 import styles from './party.module.css';
 import { AwardCoinsForm, AwardXpForm, DepositForm } from './PartyForms';
 
@@ -106,7 +106,6 @@ export function PartyTab({ campaignId, dmMode }: Props) {
             Awards
           </h2>
           <PartyShortRestButton campaignId={campaignId} />
-          <PartyLongRestButton campaignId={campaignId} />
           <AwardXpForm campaignId={campaignId} party={party.data} characters={characters.data} />
           <AwardCoinsForm campaignId={campaignId} party={party.data} characters={characters.data} />
         </section>
@@ -121,6 +120,8 @@ export function PartyTab({ campaignId, dmMode }: Props) {
           </section>
         )
       )}
+
+      {dmMode && <RestQueue campaignId={campaignId} characters={characters.data} />}
 
       {dmMode && <PartyGroupsPanel campaignId={campaignId} characters={characters.data} />}
 

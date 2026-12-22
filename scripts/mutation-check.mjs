@@ -1413,6 +1413,25 @@ create policy "mutation: anyone reads" on feature_use_log for select to authenti
 create policy "mutation: anyone writes" on feature_use_log for insert to authenticated with check (true);`,
     fails: ['T106'],
   },
+  {
+    name: 'every player reads every rest request (P6-3)',
+    why: 'players would see other groups asking to rest, and where the DM is taking them',
+    sql: `drop policy "read rest requests" on rest_requests;
+create policy "mutation: anyone reads" on rest_requests for select to authenticated using (true);`,
+    fails: ['T107'],
+  },
+  {
+    name: 'players can end a rest themselves (P6-3)',
+    why: 'a player could heal the whole group and move the clock without the DM',
+    sql: `grant execute on function public.rest_finish(uuid, uuid, boolean, bigint, jsonb, jsonb) to authenticated;`,
+    fails: ['T107'],
+  },
+  {
+    name: 'the rest log loses its append-only trigger (P6-3)',
+    why: 'a rest could be rewritten afterwards, and with it when the last Long Rest ended',
+    sql: `drop trigger rest_log_append_only_trg on rest_log;`,
+    fails: ['T107'],
+  },
 ];
 
 const dbContainerRunning = () =>

@@ -1,6 +1,6 @@
-// P2-11: a caster's spell slots, concentration and prepared spells, and the DM's simple long rest. Every change
-// goes through a database function (cast_spell, break_concentration, set_prepared_spells, simple_long_rest),
-// which checks the class rules and keeps the cast and rest logs.
+// P2-11: a caster's spell slots, concentration and prepared spells. Every change goes through a database function
+// (cast_spell, break_concentration, set_prepared_spells), which checks the class rules and keeps the cast log.
+// P6-3: rests go through the rest Edge Function (data/rest.ts); P2-11's simple long rest button is gone.
 import { supabase } from '../lib/supabase';
 import { DataError, toDataError } from './errors';
 
@@ -76,11 +76,3 @@ export const setPreparedSpells = (characterId: string, prepared: string[]) =>
   rpc(() => supabase.rpc('set_prepared_spells', { p_character: characterId, p_prepared: prepared })).then(
     () => undefined,
   );
-
-/** DM only: the simple long rest for one character. */
-export const simpleLongRest = (characterId: string) =>
-  rpc(() => supabase.rpc('simple_long_rest', { p_character: characterId })).then(() => undefined);
-
-/** DM only: the simple long rest for every member of the Party. Returns how many rested. */
-export const simpleLongRestParty = (campaignId: string) =>
-  rpc(() => supabase.rpc('simple_long_rest_party', { p_campaign: campaignId })).then(n => Number(n));

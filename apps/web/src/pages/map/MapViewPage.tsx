@@ -1069,7 +1069,13 @@ function MapView() {
         </button>
       )}
       {shell && (
-        <HerePanel sheet campaignId={campaignId} characterId={shell.characterId} readOnly={me?.role === 'spectator'} />
+        <HerePanel
+          sheet
+          withRest
+          campaignId={campaignId}
+          characterId={shell.characterId}
+          readOnly={me?.role === 'spectator'}
+        />
       )}
     </PageGrid>
   );

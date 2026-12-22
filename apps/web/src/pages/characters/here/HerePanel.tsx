@@ -20,6 +20,7 @@ import type { HereEntry, SearchResult } from '../../../data/here';
 import { useRollPreview } from '../../../hooks/useCharacters';
 import { useDiscoveryNotices, useHere, useSearchHere } from '../../../hooks/useHere';
 import { useHereSheet } from '../../../state/hereSheet';
+import { RestPanel } from '../rest/RestPanel';
 import styles from './HerePanel.module.css';
 
 /** The order of the sections, as on the mockup: people first, then danger, then things. */
@@ -130,12 +131,15 @@ export function HerePanel({
   characterId,
   readOnly = false,
   sheet = false,
+  withRest = false,
 }: {
   campaignId: string;
   characterId: string;
   /** P4-10: a spectator looks around but cannot search. */
   readOnly?: boolean;
   sheet?: boolean;
+  /** P6-3: the group's rest box (on the map; the character sheet has its own). */
+  withRest?: boolean;
 }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const hereSheet = useHereSheet();
@@ -242,6 +246,7 @@ export function HerePanel({
           )}
         </>
       )}
+      {withRest && data?.group && <RestPanel campaignId={campaignId} characterId={characterId} />}
     </>
   );
   const searchOdds = searching && (

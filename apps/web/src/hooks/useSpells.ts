@@ -1,15 +1,7 @@
-// P2-11: spell state, casting, preparing, details and the DM's simple long rest.
+// P2-11: spell state, casting, preparing and details. (P6-3: rests are in useRest.)
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getDetails, saveDetails, type CharacterDetailsData } from '../data/details';
-import {
-  breakConcentration,
-  castSpell,
-  getSpellState,
-  setPreparedSpells,
-  simpleLongRest,
-  simpleLongRestParty,
-  type SpellState,
-} from '../data/spells';
+import { breakConcentration, castSpell, getSpellState, setPreparedSpells, type SpellState } from '../data/spells';
 import { queryKeys } from './queryKeys';
 
 export const useSpellState = (characterId: string | undefined) =>
@@ -44,23 +36,6 @@ export function useSetPrepared(characterId: string) {
   return useMutation({
     mutationFn: (prepared: string[]) => setPreparedSpells(characterId, prepared),
     onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.character(characterId) }),
-  });
-}
-
-/** DM only. Afterwards the sheet, its effects and its slots are read again. */
-export function useSimpleLongRest(characterId: string) {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: () => simpleLongRest(characterId),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['characters', characterId] }),
-  });
-}
-
-export function useSimpleLongRestParty(campaignId: string) {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: () => simpleLongRestParty(campaignId),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['characters'] }),
   });
 }
 

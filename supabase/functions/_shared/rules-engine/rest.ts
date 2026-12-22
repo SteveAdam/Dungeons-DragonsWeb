@@ -147,6 +147,30 @@ export function shortRest(
   return { state: next, healed: hp - before, perDie, clockAdvanceSeconds: hoursResting * SECONDS_PER_HOUR };
 }
 
+export interface HitDiceHealing {
+  /** The expected total, to one decimal place. */
+  average: number;
+  least: number;
+  most: number;
+}
+
+/**
+ * What spending `count` Hit Point Dice of one size heals, before the cap at the Hit Point maximum: each die gives
+ * its roll plus the Constitution modifier, at least 1. For the short-rest dialog's preview; null for a die that is
+ * not a die.
+ */
+export function hitDiceHealing(die: string, conMod: number, count: number): HitDiceHealing | null {
+  const faces = dieFaces(die);
+  if (!faces || !Number.isInteger(count) || count < 0) return null;
+  let sum = 0;
+  for (let roll = 1; roll <= faces; roll += 1) sum += Math.max(1, roll + conMod);
+  return {
+    average: Math.round(((sum * count) / faces) * 10) / 10,
+    least: count * Math.max(1, 1 + conMod),
+    most: count * Math.max(1, faces + conMod),
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Long Rest
 

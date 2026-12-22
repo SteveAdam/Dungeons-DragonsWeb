@@ -1,0 +1,128 @@
+/* P6-3: the rest box on the sheet, the Hit Point Dice dialog, the result card and the DM's rest queue. The same
+   parchment box as the sheet's other boxes. */
+.box {
+  display: grid;
+  gap: 0.45rem;
+  align-content: start;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.2rem;
+  background: var(--ink-wash);
+}
+
+.label {
+  margin: 0;
+  color: var(--gold-dark);
+  font-family: var(--font-heading);
+  font-size: 0.95rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.subLabel {
+  margin: 0;
+  color: var(--gold-dark);
+  font-family: var(--font-heading);
+  font-size: 0.85rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status {
+  margin: 0;
+}
+
+.muted {
+  margin: 0;
+  color: var(--ink-faded);
+  font-style: italic;
+}
+
+.error {
+  margin: 0;
+  color: var(--wax-red);
+}
+
+.field {
+  display: grid;
+  gap: 0.2rem;
+  max-width: 22rem;
+}
+
+.number {
+  width: 5rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.result {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.45rem 0.6rem;
+  border-left: 3px solid var(--gold-dark);
+}
+
+.result ul,
+.lines {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.warnings {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--wax-red);
+}
+
+.queue {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: 0.3rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px dashed var(--gold-dark);
+}
+
+.item:last-child {
+  border-bottom: 0;
+}
+
+.who {
+  font-family: var(--font-heading);
+}
+
+.log {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.92rem;
+}
+
+.when {
+  color: var(--ink-faded);
+  font-style: italic;
+}

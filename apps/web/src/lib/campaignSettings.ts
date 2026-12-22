@@ -1,5 +1,6 @@
 // P4-10: campaigns.settings as a typed object. Every rule a DM can change is here with its default, the values it takes
-// and one line of explanation. The database checks the same list on every write (campaign_setting_ok, migrations 0036 and 0038).
+// and one line of explanation. The database checks the same list on every write (campaign_setting_ok, migrations 0036, 0038
+// and 0044).
 import { z } from 'zod';
 
 const hour = z.number().int().min(0).max(23);
@@ -18,6 +19,8 @@ export const campaignSettingsSchema = z
     allowItemGifting: z.boolean().default(true),
     itemStatRequirements: z.boolean().default(true),
     prepareAfterRestOnly: z.boolean().default(true),
+    // P6-3
+    playersMayShortRestFreely: z.boolean().default(false),
     searchCooldownMinutes: z.number().int().min(0).max(1440).default(10),
     connectionBudget: z.number().int().min(5).max(200).default(25),
   })
@@ -103,6 +106,11 @@ export const TABLE_RULES: readonly RuleToggle[] = [
     key: 'pingsEnabled',
     label: 'Player pings',
     hint: 'Players can point at a spot on the map for everyone to see. You can always ping.',
+  },
+  {
+    key: 'playersMayShortRestFreely',
+    label: 'Short rests without approval',
+    hint: 'A player’s short rest starts at once, unless another group is busy. Long rests always need you.',
   },
 ];
 

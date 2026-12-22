@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import sql from '../../../../supabase/migrations/0038_connection_budget.sql?raw';
+// the latest campaign_setting_ok (P6-3)
+import sql from '../../../../supabase/migrations/0044_rest_flow.sql?raw';
 import {
   campaignSettingsSchema,
   DEFAULT_SETTINGS,
@@ -27,6 +28,7 @@ describe('the campaign settings schema (P4-10)', () => {
       allowItemGifting: true,
       itemStatRequirements: true,
       prepareAfterRestOnly: true,
+      playersMayShortRestFreely: false,
       searchCooldownMinutes: 10,
       connectionBudget: 25,
     });
@@ -85,7 +87,8 @@ describe('the rules on the settings page', () => {
 });
 
 it('the database checks the same settings', () => {
-  const body = sql.slice(sql.indexOf('function public.campaign_setting_ok'));
+  const start = sql.indexOf('function public.campaign_setting_ok');
+  const body = sql.slice(start, sql.indexOf('$$;', start));
   const inDatabase = [...body.matchAll(/'([a-z]+[A-Z]\w*|flanking|encumbrance)'/g)].map(m => m[1]);
   expect(inDatabase.sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort());
 });

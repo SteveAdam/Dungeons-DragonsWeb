@@ -2941,6 +2941,149 @@ export type Database = {
           },
         ];
       };
+      rest_log: {
+        Row: {
+          campaign_id: string;
+          character_ids: string[];
+          clock_advanced_seconds: number;
+          clock_moved: boolean;
+          created_at: string;
+          created_by: string | null;
+          encounter: Json | null;
+          ended_at_seconds: number;
+          group_id: string | null;
+          group_name: string | null;
+          id: string;
+          interrupted: boolean;
+          kind: string;
+          request_id: string | null;
+          results: NonNullable<Json>;
+          started_at_seconds: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          campaign_id: string;
+          character_ids: string[];
+          clock_advanced_seconds?: number;
+          clock_moved: boolean;
+          created_at?: string;
+          created_by?: string | null;
+          encounter?: Json | null;
+          ended_at_seconds: number;
+          group_id?: string | null;
+          group_name?: string | null;
+          id?: string;
+          interrupted?: boolean;
+          kind: string;
+          request_id?: string | null;
+          results: NonNullable<Json>;
+          started_at_seconds: number;
+        };
+        Update: {
+          campaign_id?: string;
+          character_ids?: string[];
+          clock_advanced_seconds?: number;
+          clock_moved?: boolean;
+          created_at?: string;
+          created_by?: string | null;
+          encounter?: Json | null;
+          ended_at_seconds?: number;
+          group_id?: string | null;
+          group_name?: string | null;
+          id?: string;
+          interrupted?: boolean;
+          kind?: string;
+          request_id?: string | null;
+          results?: NonNullable<Json>;
+          started_at_seconds?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'rest_log_campaign_id_fkey';
+            columns: ['campaign_id'];
+            isOneToOne: false;
+            referencedRelation: 'campaigns';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      rest_requests: {
+        Row: {
+          campaign_id: string;
+          character_id: string | null;
+          created_at: string;
+          due_at: string | null;
+          group_id: string | null;
+          hit_dice_choices: NonNullable<Json>;
+          id: string;
+          kind: string;
+          members: string[];
+          move_clock: boolean;
+          note: string;
+          requested_by: string;
+          resolved_at: string | null;
+          started_at_seconds: number | null;
+          status: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          campaign_id: string;
+          character_id?: string | null;
+          created_at?: string;
+          due_at?: string | null;
+          group_id?: string | null;
+          hit_dice_choices?: NonNullable<Json>;
+          id?: string;
+          kind: string;
+          members?: string[];
+          move_clock?: boolean;
+          note?: string;
+          requested_by: string;
+          resolved_at?: string | null;
+          started_at_seconds?: number | null;
+          status?: string;
+        };
+        Update: {
+          campaign_id?: string;
+          character_id?: string | null;
+          created_at?: string;
+          due_at?: string | null;
+          group_id?: string | null;
+          hit_dice_choices?: NonNullable<Json>;
+          id?: string;
+          kind?: string;
+          members?: string[];
+          move_clock?: boolean;
+          note?: string;
+          requested_by?: string;
+          resolved_at?: string | null;
+          started_at_seconds?: number | null;
+          status?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'rest_requests_campaign_id_fkey';
+            columns: ['campaign_id'];
+            isOneToOne: false;
+            referencedRelation: 'campaigns';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'rest_requests_character_id_fkey';
+            columns: ['character_id'];
+            isOneToOne: false;
+            referencedRelation: 'characters';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'rest_requests_group_id_fkey';
+            columns: ['group_id'];
+            isOneToOne: false;
+            referencedRelation: 'party_groups';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       rolls: {
         Row: {
           bonus: number;

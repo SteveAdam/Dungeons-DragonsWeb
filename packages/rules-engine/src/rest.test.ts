@@ -5,6 +5,7 @@ import { hillGiantStrength } from './fixtures';
 import {
   canRest,
   dieFaces,
+  hitDiceHealing,
   isRestInterrupted,
   longRest,
   longRestBlocked,
@@ -170,6 +171,42 @@ describe('shortRest (SRD 5.2.1 "Short Rest")', () => {
     expect(r.state.effects.map(e => e.name)).toEqual(['Until a long rest']);
     expect(r.state.spellSlots.map(s => s.spent)).toEqual([2, 0]);
     expect(r.state.resources.map(x => x.used)).toEqual([0, 2]);
+  });
+});
+
+describe('hitDiceHealing (the short-rest preview)', () => {
+  it('averages roll + Constitution modifier over the faces, at least 1 a die', () => {
+    // d8 +2: rolls 1..8 give 3..10, an average of 6.5 a die
+    expect(hitDiceHealing('d8', 2, 2)).toEqual({ average: 13, least: 6, most: 20 });
+    // d6 -2: rolls 1..6 give 1, 1, 1, 2, 3, 4 (the minimum of 1), so 2 a die
+    expect(hitDiceHealing('d6', -2, 3)).toEqual({ average: 6, least: 3, most: 12 });
+    expect(hitDiceHealing('d10', 0, 0)).toEqual({ average: 0, least: 0, most: 0 });
+  });
+
+  it('rounds the average to one decimal place', () => {
+    // d12 +1: 2..13, average 7.5; d10 -1: 1,1,2..9 = 46 / 10 = 4.6
+    expect(hitDiceHealing('d12', 1, 1)?.average).toBe(7.5);
+    expect(hitDiceHealing('d10', -1, 1)?.average).toBe(4.6);
+  });
+
+  it('refuses what is not a die or a count', () => {
+    expect(hitDiceHealing('8', 0, 1)).toBeNull();
+    expect(hitDiceHealing('d8', 0, -1)).toBeNull();
+    expect(hitDiceHealing('d8', 0, 1.5)).toBeNull();
+  });
+
+  it('agrees with shortRest for every roll it could make (property)', () => {
+    fc.assert(
+      fc.property(fc.constantFrom('d6', 'd8', 'd10', 'd12'), fc.integer({ min: -5, max: 5 }), (die, con) => {
+        const faces = dieFaces(die)!;
+        let total = 0;
+        for (let roll = 1; roll <= faces; roll += 1) {
+          const state: RestState = { ...base(), hp: 1, maxHp: 1000, hitDice: [{ die, total: 1, spent: 0 }] };
+          total += shortRest(state, [{ die, roll }], con).healed;
+        }
+        expect(hitDiceHealing(die, con, 1)!.average).toBe(Math.round((total / faces) * 10) / 10);
+      }),
+    );
   });
 });
 

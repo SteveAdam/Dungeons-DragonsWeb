@@ -45,10 +45,10 @@ import { HerePanel } from './here/HerePanel';
 import styles from './CharacterSheetPage.module.css';
 import { EffectsTool } from './EffectsTool';
 import { FeatureUses } from './features/FeatureUses';
+import { RestPanel } from './rest/RestPanel';
 import { ShortRestButton } from './features/ShortRestButton';
 import { PackTab } from './pack/PackTab';
 import { DetailsTab } from './spells/DetailsTab';
-import { LongRestButton } from './spells/LongRestButton';
 import { SpellsTab } from './spells/SpellsTab';
 
 const TABS = [
@@ -198,11 +198,11 @@ export function CharacterSheetPage() {
         {isDm && <Toggle checked={dmMode} onChange={setDmMode} label="DM mode" />}
       </Cell>
       {dmMode && (
-        // the DM's desk row: the clock beside the long rest strip, each on its own parchment
+        // the DM's desk row: the clock beside the short rest strip, each on its own parchment (P6-3: rests for
+        // the group are in the Rest box below and in the Party tab)
         <Cell className={styles.dmDesk}>
           <ClockWidget campaignId={campaignId} />
           <Paper as="div" texture="flat" className={styles.dmTools}>
-            <LongRestButton characterId={characterId} name={data.name} />
             <ShortRestButton characterId={characterId} name={data.name} />
           </Paper>
         </Cell>
@@ -389,6 +389,8 @@ export function CharacterSheetPage() {
                   )}
                   {dmMode && <EffectsTool characterId={characterId} />}
                 </section>
+
+                <RestPanel campaignId={campaignId} characterId={characterId} />
 
                 <FeatureUses
                   characterId={characterId}
