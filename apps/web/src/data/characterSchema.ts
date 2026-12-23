@@ -72,7 +72,15 @@ export const characterSheetSchema = z.object({
       cantrips: z.array(z.string().max(80)),
       prepared: z.array(z.string().max(80)),
       spellbook: z.array(z.string().max(80)).optional(),
+      // P6-5: spells completed paths gave
+      granted: z
+        .array(z.object({ name: z.string().max(120), source: z.enum(['srd', 'custom']), pathId: z.string() }))
+        .optional(),
     })
+    .optional(),
+  // P6-5: features completed paths gave, as notes
+  pathFeatures: z
+    .array(z.object({ name: z.string().max(120), text: z.string().max(4000), pathId: z.string() }))
     .optional(),
   details: z
     .object({

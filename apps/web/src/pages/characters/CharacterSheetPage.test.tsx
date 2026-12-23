@@ -44,6 +44,19 @@ vi.mock('../../data/details', async importOriginal => ({
     throw new Error('not part of this test');
   },
 }));
+// P6-3, P6-4: the rest and downtime boxes have their own tests; here they find nothing, without a real server
+vi.mock('../../data/rest', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../data/rest')>()),
+  listRestRequests: async () => [],
+  listRestLog: async () => [],
+  subscribeToRests: () => () => {},
+}));
+vi.mock('../../data/downtime', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../data/downtime')>()),
+  listPeriods: async () => [],
+  listActivities: async () => [],
+  subscribeToDowntime: () => () => {},
+}));
 vi.mock('../../data/items', async importOriginal => ({
   ...(await importOriginal<typeof import('../../data/items')>()),
   listCharacterItems: vi.fn(),

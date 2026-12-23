@@ -132,7 +132,15 @@ export interface CharacterSheet {
   /** The class's spellcasting ability, for casters (P2-11). */
   spellcastingAbility?: Ability;
   toolProficiency?: string;
-  spells?: { cantrips: string[]; prepared: string[]; spellbook?: string[] };
+  spells?: {
+    cantrips: string[];
+    prepared: string[];
+    spellbook?: string[];
+    /** P6-5: spells completed paths gave: always prepared, outside the prepared limit (app rule). */
+    granted?: { name: string; source: 'srd' | 'custom'; pathId: string }[];
+  };
+  /** P6-5: features completed paths gave, as notes. */
+  pathFeatures?: { name: string; text: string; pathId: string }[];
   details?: CharacterDetails;
   /** P5-3: the weapon masteries the character has unlocked (lower-case, e.g. 'sap'). None until a class gives them. */
   masteries?: WeaponMastery[];

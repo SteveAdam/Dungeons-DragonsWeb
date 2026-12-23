@@ -1462,6 +1462,47 @@ create policy "mutation: owners write" on downtime_activities for all to authent
   using (owns_character(character_id)) with check (owns_character(character_id));`,
     fails: ['T108'],
   },
+  {
+    name: 'get_my_paths shows hidden steps (P6-5)',
+    why: 'players would read the steps the DM has not revealed, spoiling the path',
+    sql: `create or replace function public.path_player_view(p paths) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', p.id, 'name', p.name, 'status', p.status,
+    'requirements', path_requirement_results(p.requirements, path_character_facts(p.character_id)),
+    'steps', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'order', s.position, 'title', s.title,
+                                                           'state', s.state) order by s.position)
+                         from path_steps s where s.path_id = p.id), '[]'))
+$$;`,
+    fails: ['T109'],
+  },
+  {
+    name: 'players read the path secrets (P6-5)',
+    why: 'the DM’s notes and hidden details would reach the players',
+    sql: `drop policy "dm reads path secrets" on path_secrets;
+create policy "mutation: anyone reads" on path_secrets for select to authenticated using (true);`,
+    fails: ['T109'],
+  },
+  {
+    name: 'a player can act as the DM on their own paths (P6-5)',
+    why: 'a player could tick off their own steps and complete the path for its reward',
+    sql: `create or replace function public.path_for_dm(p_path uuid) returns public.paths
+language plpgsql security definer set search_path = public as $$
+declare p paths;
+begin
+  select * into p from paths where id = p_path for update;
+  if p.id is null or not (is_dm(p.campaign_id) or plays_character(p.character_id)) then
+    raise exception 'There is no such path' using errcode = 'P0002';
+  end if;
+  return p;
+end $$;`,
+    fails: ['T109'],
+  },
+  {
+    name: 'the path log can be changed (P6-5)',
+    why: 'the record of who completed what, and when, could be rewritten',
+    sql: `drop trigger path_audit_frozen on path_audit;`,
+    fails: ['T109'],
+  },
 ];
 
 const dbContainerRunning = () =>

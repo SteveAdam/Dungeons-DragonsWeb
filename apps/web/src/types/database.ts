@@ -2450,6 +2450,198 @@ export type Database = {
           },
         ];
       };
+      path_requests: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          character_id: string;
+          goal: Json;
+          goal_key: string;
+          reason: string;
+          status: string;
+          decided_by: string | null;
+          decided_at: string | null;
+          decision_note: string;
+          path_id: string | null;
+          requested_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          character_id: string;
+          goal: Json;
+          goal_key: string;
+          reason?: string;
+          status?: string;
+          decided_by?: string | null;
+          decided_at?: string | null;
+          decision_note?: string;
+          path_id?: string | null;
+          requested_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          character_id?: string;
+          goal?: Json;
+          goal_key?: string;
+          reason?: string;
+          status?: string;
+          decided_by?: string | null;
+          decided_at?: string | null;
+          decision_note?: string;
+          path_id?: string | null;
+          requested_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      paths: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          character_id: string;
+          name: string;
+          goal: Json;
+          mode: string;
+          requirements: Json;
+          reward: Json;
+          status: string;
+          request_id: string | null;
+          reward_result: Json | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+          completed_at: string | null;
+          completed_by: string | null;
+        };
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          character_id: string;
+          name: string;
+          goal: Json;
+          mode?: string;
+          requirements?: Json;
+          reward: Json;
+          status?: string;
+          request_id?: string | null;
+          reward_result?: Json | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+          completed_at?: string | null;
+          completed_by?: string | null;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          character_id?: string;
+          name?: string;
+          goal?: Json;
+          mode?: string;
+          requirements?: Json;
+          reward?: Json;
+          status?: string;
+          request_id?: string | null;
+          reward_result?: Json | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+          completed_at?: string | null;
+          completed_by?: string | null;
+        };
+        Relationships: [];
+      };
+      path_steps: {
+        Row: {
+          id: string;
+          path_id: string;
+          campaign_id: string;
+          position: number;
+          kind: string;
+          title: string;
+          params: Json;
+          state: string;
+          depends_on: string[];
+          optional: boolean;
+          check_request_id: string | null;
+          result: Json | null;
+          done_at: string | null;
+          done_by: string | null;
+        };
+        Insert: {
+          id?: string;
+          path_id: string;
+          campaign_id: string;
+          position?: number;
+          kind: string;
+          title?: string;
+          params?: Json;
+          state?: string;
+          depends_on?: string[];
+          optional?: boolean;
+          check_request_id?: string | null;
+          result?: Json | null;
+          done_at?: string | null;
+          done_by?: string | null;
+        };
+        Update: {
+          id?: string;
+          path_id?: string;
+          campaign_id?: string;
+          position?: number;
+          kind?: string;
+          title?: string;
+          params?: Json;
+          state?: string;
+          depends_on?: string[];
+          optional?: boolean;
+          check_request_id?: string | null;
+          result?: Json | null;
+          done_at?: string | null;
+          done_by?: string | null;
+        };
+        Relationships: [];
+      };
+      path_audit: {
+        Row: {
+          id: number;
+          campaign_id: string;
+          path_id: string | null;
+          request_id: string | null;
+          character_id: string;
+          actor: string | null;
+          action: string;
+          details: Json;
+          at: string;
+        };
+        Insert: {
+          id?: number;
+          campaign_id: string;
+          path_id?: string | null;
+          request_id?: string | null;
+          character_id: string;
+          actor?: string | null;
+          action: string;
+          details?: Json;
+          at?: string;
+        };
+        Update: {
+          id?: number;
+          campaign_id?: string;
+          path_id?: string | null;
+          request_id?: string | null;
+          character_id?: string;
+          actor?: string | null;
+          action?: string;
+          details?: Json;
+          at?: string;
+        };
+        Relationships: [];
+      };
       parties: {
         Row: {
           campaign_id: string;
@@ -4222,13 +4414,49 @@ export type Database = {
         Args: { p_activity: string; p_check?: Json; p_days: number; p_description: string; p_title: string };
         Returns: Database['public']['Tables']['downtime_activities']['Row'];
       };
-      spend_days: { Args: { p_activity: string; p_days: number }; Returns: Database['public']['Tables']['downtime_activities']['Row'] };
+      spend_days: {
+        Args: { p_activity: string; p_days: number };
+        Returns: Database['public']['Tables']['downtime_activities']['Row'];
+      };
       request_activity_check: { Args: { p_activity: string }; Returns: string };
       complete_activity: {
         Args: { p_activity: string; p_effect?: Json; p_item?: Json; p_note?: string };
         Returns: Database['public']['Tables']['downtime_activities']['Row'];
       };
-      cancel_activity: { Args: { p_activity: string }; Returns: Database['public']['Tables']['downtime_activities']['Row'] };
+      cancel_activity: {
+        Args: { p_activity: string };
+        Returns: Database['public']['Tables']['downtime_activities']['Row'];
+      };
+      get_my_paths: { Args: { p_character: string }; Returns: Json };
+      get_paths_dm: { Args: { p_campaign: string; p_character?: string }; Returns: Json };
+      request_path: {
+        Args: { p_character: string; p_goal: Json; p_reason?: string };
+        Returns: Database['public']['Tables']['path_requests']['Row'];
+      };
+      approve_request: {
+        Args: { p_request: string; p_path?: Json; p_draft?: boolean };
+        Returns: Database['public']['Tables']['paths']['Row'];
+      };
+      decline_request: {
+        Args: { p_request: string; p_note?: string };
+        Returns: Database['public']['Tables']['path_requests']['Row'];
+      };
+      create_path: {
+        Args: { p_character: string; p_goal: Json; p_path: Json; p_draft?: boolean };
+        Returns: Database['public']['Tables']['paths']['Row'];
+      };
+      update_path: { Args: { p_path: string; p_changes: Json }; Returns: Database['public']['Tables']['paths']['Row'] };
+      reveal_step: { Args: { p_step: string }; Returns: Database['public']['Tables']['path_steps']['Row'] };
+      request_step_check: { Args: { p_step: string }; Returns: string };
+      complete_step: {
+        Args: { p_step: string; p_note?: string; p_override?: boolean };
+        Returns: Database['public']['Tables']['path_steps']['Row'];
+      };
+      complete_path: {
+        Args: { p_path: string; p_note?: string };
+        Returns: Database['public']['Tables']['paths']['Row'];
+      };
+      cancel_path: { Args: { p_path: string; p_note?: string }; Returns: Database['public']['Tables']['paths']['Row'] };
       entity_campaign: { Args: { e: string }; Returns: string };
       entity_folder_campaign: { Args: { f: string }; Returns: string };
       entity_visible: { Args: { e: string }; Returns: boolean };

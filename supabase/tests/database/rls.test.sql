@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1415);
+select plan(1477);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2739,6 +2739,142 @@ select is((select status from downtime_activities where title = 'Old maps' and c
 select throws_ok(format($$ select spend_days(%L, 1) $$, (select v from tests.dt_kept where k = 'jobs')), '22023', 'That downtime period is closed', 'T108: no days are spent after it closes');
 select is((cancel_activity((select v::uuid from tests.dt_kept where k = 'jobs'))).status, 'cancelled', 'T108: the DM cancels the unfinished work');
 select is((select gp from wallets where owner_type = 'character' and owner_id = tests.u('char:dt:ann')), 10, 'T108: cancelling gives no refund (app rule)');
+reset role;
+
+-- T109: ability paths (P6-5, 0046). A player asks for a path; the DM approves it (as a variant, pointing at a custom
+-- spell) with hidden and revealed steps and secret notes; the player sees only revealed steps, through get_my_paths;
+-- a check step is a P4-6 check request; completing the path adds the spell through the server and writes the log,
+-- which nobody can change. Standard mode checks the class list and the level from the class table.
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into srd_classes (id, name, source, data) values
+  ('test-hierophant', 'Test Hierophant', 'srd-5.2', '{"id":"test-hierophant","firstSlotAt":{"1":1,"7":13}}');
+insert into srd_spells (id, name, source, level, data) values
+  ('test-regrowth', 'Test Regrowth', 'srd-5.2', 7, '{"id":"test-regrowth","level":7,"classes":["Test Hierophant"]}');
+insert into custom_content (campaign_id, kind, name, definition) values
+  (tests.u('campaign'), 'spell', 'Moonwell Mending', '{"level":7}');
+insert into characters (id, campaign_id, owner_id, name, xp, level_applied, sheet) values
+  (tests.u('char:pa:orla'), tests.u('campaign'), tests.u('user:player'), 'Orla', 0, 13,
+   '{"className":"Test Hierophant","abilityScores":{"str":10,"dex":12,"con":14,"int":10,"wis":18,"cha":11},"spells":{"cantrips":["Guidance"],"prepared":["Bless"]}}'),
+  (tests.u('char:pa:pell'), tests.u('campaign'), tests.u('user:player'), 'Pell', 0, 12, '{"className":"Test Hierophant"}'),
+  (tests.u('char:pa:wen'), tests.u('campaign'), tests.u('user:roller'), 'Wen', 0, 13, '{"className":"Test Wizard"}');
+create table tests.pa_kept (k text primary key, v text);
+grant select on tests.pa_kept to authenticated, service_role;
+
+-- asking
+select tests.act_as('player');
+select throws_ok($$ select request_path(tests.u('char:pa:wen'), '{"kind":"spell","ref":"Moonwell Mending"}') $$, '42501', 'Only the character''s player or the DM can ask for a path', 'T109: a player cannot ask for a path for someone else''s character');
+select throws_ok($$ select request_path(tests.u('char:pa:orla'), '{"kind":"wish"}') $$, '22023', null, 'T109: the goal needs a known kind and what it is');
+select lives_ok($$ select request_path(tests.u('char:pa:orla'), '{"kind":"spell","ref":"Moonwell Mending"}', 'Orla dreams of the moonwell') $$, 'T109: Orla''s player asks for the path to a spell');
+select throws_ok($$ select request_path(tests.u('char:pa:orla'), '{"kind":"spell","ref":"  moonwell   mending"}') $$, '23505', 'That path has already been asked for: wait for the DM', 'T109: one pending request per goal');
+select is((select count(*)::int from path_requests where character_id = tests.u('char:pa:orla')), 1, 'T109: the player reads their own request');
+select throws_ok($$ select approve_request((select id from path_requests where character_id = tests.u('char:pa:orla'))) $$, '42501', 'Only the DM can do that', 'T109: a player cannot approve their own request');
+select throws_ok($$ insert into paths (campaign_id, character_id, name, goal, reward) values (tests.u('campaign'), tests.u('char:pa:orla'), 'Mine', '{"kind":"custom","text":"x"}', '{"kind":"custom"}') $$, '42501', null, 'T109: nor write a path directly');
+reset role;
+insert into tests.pa_kept select 'request', id::text from path_requests where character_id = tests.u('char:pa:orla');
+select tests.act_as('roller');
+select is((select count(*)::int from path_requests where character_id = tests.u('char:pa:orla')), 0, 'T109: another player does not read the request');
+reset role;
+
+-- approving as a variant, with hidden steps and secrets
+select tests.act_as('dm');
+select is((approve_request((select v::uuid from tests.pa_kept where k = 'request'), $j${
+  "name": "The moonwell road", "mode": "variant",
+  "reward": {"kind": "add_spell", "params": {"spell": "Moonwell Mending"}},
+  "requirements": [{"kind": "ability_min", "ability": "wis", "min": 16}],
+  "steps": [
+    {"kind": "visit_place", "title": "Find the moonwell", "state": "revealed"},
+    {"kind": "dm_approval", "title": "Pay the hag's price", "dependsOn": ["#0"]},
+    {"kind": "pass_check", "title": "Read the runes", "state": "revealed", "params": {"skill": "arcana", "dc": 1}},
+    {"kind": "meet_npc", "title": "The aunt in the reeds", "optional": true}
+  ],
+  "dmNotes": "The hag is Orla's aunt", "hiddenDetails": {"twist": "the well remembers"}
+}$j$::jsonb)).mode, 'variant', 'T109: the DM approves it as a variant');
+select is((select status from path_requests where id = (select v::uuid from tests.pa_kept where k = 'request')), 'approved', 'T109: the request is approved');
+reset role;
+insert into tests.pa_kept select 'path', id::text from paths where character_id = tests.u('char:pa:orla');
+insert into tests.pa_kept select 'step:' || position, id::text from path_steps where path_id = (select v::uuid from tests.pa_kept where k = 'path');
+select is((select path_id from path_requests where id = (select v::uuid from tests.pa_kept where k = 'request')), (select v::uuid from tests.pa_kept where k = 'path'), 'T109: the request points at its path');
+
+-- what the player sees
+select tests.act_as('player');
+select is(jsonb_array_length(get_my_paths(tests.u('char:pa:orla'))), 1, 'T109: the player sees the path');
+select is((select string_agg(s ->> 'title', ' | ' order by (s ->> 'order')::int) from jsonb_array_elements(get_my_paths(tests.u('char:pa:orla')) -> 0 -> 'steps') s), 'Find the moonwell | Read the runes', 'T109: only the revealed steps');
+select ok(get_my_paths(tests.u('char:pa:orla'))::text !~ '(hag|aunt|remembers|dmNotes|hiddenDetails)', 'T109: no hidden step, secret or DM note in what the player gets');
+select is((get_my_paths(tests.u('char:pa:orla')) -> 0 -> 'requirements' -> 0 ->> 'actual'), '18', 'T109: the requirement results come with the actual score');
+select is((select count(*)::int from paths) + (select count(*)::int from path_steps) + (select count(*)::int from path_secrets) + (select count(*)::int from path_audit), 0, 'T109: the player reads none of the path tables directly');
+select throws_ok($$ select complete_path((select v::uuid from tests.pa_kept where k = 'path')) $$, '42501', 'Only the DM can do that', 'T109: a player cannot complete a path');
+select throws_ok($$ select complete_step((select v::uuid from tests.pa_kept where k = 'step:0')) $$, '42501', 'Only the DM can do that', 'T109: nor a step');
+select throws_ok($$ select reveal_step((select v::uuid from tests.pa_kept where k = 'step:1')) $$, '42501', 'Only the DM can do that', 'T109: nor reveal one');
+select throws_ok($$ select get_paths_dm(tests.u('campaign')) $$, '42501', 'Only the DM can do that', 'T109: nor read the DM''s view');
+select is(realtime_can_read('paths:' || tests.u('campaign')), true, 'T109: members listen on paths:<campaign>');
+reset role;
+select tests.act_as('roller');
+select throws_ok($$ select get_my_paths(tests.u('char:pa:orla')) $$, '42501', null, 'T109: another player cannot see Orla''s paths');
+reset role;
+
+-- the steps
+select tests.act_as('dm');
+select is((get_paths_dm(tests.u('campaign'), tests.u('char:pa:orla')) -> 0 ->> 'dmNotes'), 'The hag is Orla''s aunt', 'T109: the DM reads the secrets');
+select throws_ok($$ select complete_path((select v::uuid from tests.pa_kept where k = 'path')) $$, '22023', 'Some required steps are not done', 'T109: a path with steps left cannot be completed');
+select throws_ok($$ select complete_step((select v::uuid from tests.pa_kept where k = 'step:1')) $$, '22023', 'Finish the steps this one waits on first', 'T109: a step waits on its dependencies');
+select is((reveal_step((select v::uuid from tests.pa_kept where k = 'step:1'))).state, 'revealed', 'T109: the DM reveals the hag''s price');
+select is((complete_step((select v::uuid from tests.pa_kept where k = 'step:0'), 'Found under the old oak')).state, 'done', 'T109: the DM ticks off the moonwell');
+select lives_ok($$ select complete_step((select v::uuid from tests.pa_kept where k = 'step:1')) $$, 'T109: and the price, now that it can be');
+select throws_ok($$ select complete_step((select v::uuid from tests.pa_kept where k = 'step:2')) $$, '22023', 'Ask for the check first', 'T109: a check step needs its check');
+select lives_ok($$ select request_step_check((select v::uuid from tests.pa_kept where k = 'step:2')) $$, 'T109: the DM asks for the check (a P4-6 check request)');
+select throws_ok($$ select complete_step((select v::uuid from tests.pa_kept where k = 'step:2')) $$, '22023', 'Waiting for the check to be rolled', 'T109: completing waits for the roll');
+reset role;
+insert into tests.pa_kept select 'check', check_request_id::text from path_steps where id = (select v::uuid from tests.pa_kept where k = 'step:2');
+select tests.act_as('player');
+select is((select string_agg(s ->> 'title', ' | ' order by (s ->> 'order')::int) from jsonb_array_elements(get_my_paths(tests.u('char:pa:orla')) -> 0 -> 'steps') s), 'Find the moonwell | Pay the hag''s price | Read the runes', 'T109: the revealed step now shows');
+select is((select prompt from my_check_requests(tests.u('campaign')) where id = (select v::uuid from tests.pa_kept where k = 'check')), 'Path: The moonwell road: Read the runes', 'T109: the player sees the check');
+reset role;
+select tests.act_as_service();
+select lives_ok($$ select roll_for_request(tests.u('user:player'), (select check_request_id from path_steps where id = (select v::uuid from tests.pa_kept where k = 'step:2')), tests.u('char:pa:orla'), 'Arcana', 5, 'normal', '[{"label":"Intelligence","value":5}]') $$, 'T109: the roll function rolls it');
+reset role;
+select tests.act_as('dm');
+select is((complete_step((select v::uuid from tests.pa_kept where k = 'step:2'))).result -> 'check' ->> 'success', 'true', 'T109: the step keeps the passed check');
+select is((select status from paths where id = (select v::uuid from tests.pa_kept where k = 'path')), 'ready', 'T109: every required step done: the path is ready (the optional one aside)');
+
+-- completing adds the spell, through the server, and logs it
+select is((complete_path((select v::uuid from tests.pa_kept where k = 'path'), 'The well answers')).status, 'completed', 'T109: the DM completes the path');
+select is((select g from characters c, jsonb_array_elements(c.sheet -> 'spells' -> 'granted') g where c.id = tests.u('char:pa:orla')), jsonb_build_object('name', 'Moonwell Mending', 'source', 'custom', 'pathId', (select v::uuid from tests.pa_kept where k = 'path')), 'T109: Moonwell Mending is on Orla''s sheet');
+select is((select details ->> 'spell' from path_audit where path_id = (select v::uuid from tests.pa_kept where k = 'path') and action = 'completed'), 'Moonwell Mending', 'T109: the log records the completion and the spell');
+select throws_ok($$ select complete_path((select v::uuid from tests.pa_kept where k = 'path')) $$, '22023', 'Only an open path can be completed (this one is completed)', 'T109: once only');
+select throws_ok($$ update path_audit set action = 'cancelled' $$, '42501', null, 'T109: the DM cannot change the log');
+reset role;
+select is((select string_agg(action, ',' order by id) from path_audit where character_id = tests.u('char:pa:orla')), 'requested,approved,step_revealed,step_completed,step_completed,step_check,step_completed,completed', 'T109: every change is in the log');
+select throws_ok($$ update path_audit set details = '{}' where character_id = tests.u('char:pa:orla') $$, '42501', 'The path log cannot be changed', 'T109: not even the owner of the database changes the log');
+select throws_ok($$ delete from path_audit where character_id = tests.u('char:pa:orla') $$, '42501', 'The path log cannot be changed', 'T109: nor deletes from it');
+
+-- standard mode: the class list and the class table's level
+select tests.act_as('dm');
+select lives_ok($$ select create_path(tests.u('char:pa:pell'), '{"kind":"spell","ref":"Test Regrowth"}', '{"name":"Green road"}') $$, 'T109: the DM writes a standard path directly');
+select is((select reward -> 'params' ->> 'spell' from paths where character_id = tests.u('char:pa:pell')), 'Test Regrowth', 'T109: a spell goal gives the spell as the reward by default');
+select is((select status from paths where character_id = tests.u('char:pa:pell')), 'ready', 'T109: a path without steps is ready at once');
+select throws_ok($$ select complete_path((select id from paths where character_id = tests.u('char:pa:pell'))) $$, '22023', 'A Test Hierophant learns Test Regrowth at level 13; this one is level 12', 'T109: standard mode waits for the level the class table gives');
+select lives_ok($$ select create_path(tests.u('char:pa:wen'), '{"kind":"spell","ref":"Test Regrowth"}', '{}') $$, 'T109: a path for a class without the spell can be written');
+select throws_ok($$ select complete_path((select id from paths where character_id = tests.u('char:pa:wen'))) $$, '22023', 'A Test Wizard cannot learn Test Regrowth', 'T109: but not completed in standard mode');
+select lives_ok($$ select create_path(tests.u('char:pa:orla'), '{"kind":"spell","ref":"Test Regrowth"}', '{"requirements":[{"kind":"knows_spell","spell":"Moonwell Mending"},{"kind":"ability_min","ability":"cha","min":20}]}') $$, 'T109: a standard path for Orla, with requirements');
+select throws_like($$ select complete_path((select id from paths where character_id = tests.u('char:pa:orla') and status = 'ready')) $$, 'Requirements not met:%ability_min%', 'T109: unmet requirements stop completion');
+select lives_ok($$ select update_path((select id from paths where character_id = tests.u('char:pa:orla') and status = 'ready'), '{"requirements":[{"kind":"knows_spell","spell":"moonwell mending"}]}') $$, 'T109: the DM changes the requirements (the granted spell counts as known)');
+select is((complete_path((select id from paths where character_id = tests.u('char:pa:orla') and status = 'ready'))).reward_result ->> 'source', 'srd', 'T109: Orla, level 13, learns Test Regrowth');
+select is((select jsonb_array_length(sheet -> 'spells' -> 'granted') from characters where id = tests.u('char:pa:orla')), 2, 'T109: the sheet has both granted spells');
+select is((select sheet -> 'spells' -> 'prepared' from characters where id = tests.u('char:pa:orla')), '["Bless"]'::jsonb, 'T109: the prepared list is untouched');
+
+-- declining, and drafts
+reset role;
+select tests.act_as('roller');
+select lives_ok($$ select request_path(tests.u('char:pa:wen'), '{"kind":"feature","text":"Speak with wolves"}') $$, 'T109: Wen''s player asks for a feature');
+select lives_ok($$ select request_path(tests.u('char:pa:wen'), '{"kind":"custom","text":"A title in the Order"}') $$, 'T109: and something else');
+reset role;
+select tests.act_as('dm');
+select is((decline_request((select id from path_requests where goal ->> 'text' = 'Speak with wolves'), 'Not in this campaign')).status, 'declined', 'T109: the DM declines one, with a note');
+select is((approve_request((select id from path_requests where goal ->> 'text' = 'A title in the Order'), '{"name":"The Order"}', true)).status, 'requested', 'T109: and approves the other as a draft');
+reset role;
+select tests.act_as('roller');
+select is((select decision_note from path_requests where goal ->> 'text' = 'Speak with wolves'), 'Not in this campaign', 'T109: the player reads the DM''s note');
+select is(get_my_paths(tests.u('char:pa:wen')) ::text ~ 'The Order', false, 'T109: a draft is not shown to the player');
 reset role;
 
 -- T102: combat (P5-4). Players reach combats only through get_combat_view, which masks monsters, hidden combatants,

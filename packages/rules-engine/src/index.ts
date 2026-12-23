@@ -26,6 +26,7 @@ export * from './items';
 export * from './legacy';
 export * from './levelup';
 export * from './monsters';
+export * from './paths';
 export * from './progression';
 export * from './rest';
 export * from './requirements';

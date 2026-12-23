@@ -277,6 +277,8 @@ export function applyLevelUp(
     ...(cls.spellcasting
       ? {
           spells: {
+            // P6-5: keeps the spells paths granted
+            ...known,
             cantrips: [...known.cantrips, ...choices.spells.cantrips],
             prepared: [...known.prepared, ...choices.spells.prepared],
             ...(plan.spells.spellbook || known.spellbook

@@ -2,6 +2,7 @@
 // for their character's group (or for the character alone, when it is in no group), sees where the request stands,
 // chooses Hit Point Dice when a short rest is under way, and reads what the last rest gave back. The DM starts a rest
 // for the group straight away. Everything goes through the rest Edge Function.
+import { abilityModifier } from '@dnd-manager/rules-engine';
 import { useState } from 'react';
 import { useAuth } from '../../../auth/authContext';
 import { Button, Input } from '../../../components/ui';
@@ -50,7 +51,7 @@ export function RestPanel({ campaignId, characterId, live = true }: Props) {
   const names = new Map((everyone.data ?? []).map(x => [x.id, x.name]));
   const last = log.data ? latestRestFor(log.data, characterId) : null;
   const left = Math.max(0, c.sheet.hitDice.total - c.sheet.hitDice.spent);
-  const conMod = Math.floor((c.sheet.abilityScores.con - 10) / 2);
+  const conMod = abilityModifier(c.sheet.abilityScores.con);
   const chosen = open?.hitDiceChoices[characterId];
   const error = action.isError && !(action.error instanceof RestWarning) ? friendlyMessage(action.error) : null;
 

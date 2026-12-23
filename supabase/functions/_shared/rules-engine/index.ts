@@ -27,6 +27,7 @@ export * from './items.ts';
 export * from './legacy.ts';
 export * from './levelup.ts';
 export * from './monsters.ts';
+export * from './paths.ts';
 export * from './progression.ts';
 export * from './rest.ts';
 export * from './requirements.ts';

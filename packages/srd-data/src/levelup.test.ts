@@ -142,6 +142,15 @@ describe('levelling up with the SRD class tables (P2-10)', () => {
     expect(slotsFor(cls('wizard'), 3).slice(0, 2)).toEqual([4, 2]);
   });
 
+  it('levelling up keeps the spells ability paths granted (P6-5)', () => {
+    const one = cleric();
+    const granted = [{ name: 'Moonwell Mending', source: 'custom' as const, pathId: 'p1' }];
+    const withPath = { ...one, spells: { ...one.spells!, granted } };
+    const two = applyLevelUp(withPath, average(2, { spells: { ...none, prepared: ['Sanctuary'] } }), cls('cleric'));
+    expect(two.spells?.granted).toEqual(granted);
+    expect(two.spells?.prepared).toContain('Sanctuary');
+  });
+
   it('a Cleric prepares one more spell at 2 and at 3, with level 2 spells and the Life Domain at 3', () => {
     const one = cleric();
     const two = applyLevelUp(one, average(2, { spells: { ...none, prepared: ['Sanctuary'] } }), cls('cleric'));

@@ -599,8 +599,9 @@ test('Phase 5: six characters and five monsters fight it out, end to end @phase5
       expect(after.death_saves.status).toBe(expected.status);
       if (expected.status === 'dying') expect(after.death_saves).toEqual(expected);
       if (expected.status === 'up') expect(after.hp_current).toBe(1);
-      // stop while he can still be saved: a 20 brings him back; a second failure leaves one more roll to death
-      if (after.death_saves.status !== 'dying' || after.death_saves.failures >= 2) break;
+      // stop while he can still be saved: a 20 brings him back, and a second roll only follows a clean first one,
+      // since a natural 1 counts two failures (1 failure + a natural 1 would kill him before the heal)
+      if (after.death_saves.status !== 'dying' || after.death_saves.failures >= 1) break;
       if (turn === 0) await dmDo('next_turn');
     }
     expect(saves).toBeGreaterThan(0);
