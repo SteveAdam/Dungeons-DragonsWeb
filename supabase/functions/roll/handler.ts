@@ -30,6 +30,8 @@ import {
   type Condition,
   type Effect,
   type InventoryItem,
+  type Injury,
+  injuryRollReasons,
   type ItemKind,
   type RollMode,
   type RollModeReason,
@@ -115,6 +117,8 @@ export interface RollDeps {
   gameSeconds(campaignId: string): Promise<number>;
   /** P4-10: whether items' own ability score requirements count (campaigns.settings.itemStatRequirements). */
   itemRequirements(campaignId: string): Promise<boolean>;
+  /** P6-8: the character's active injuries (their consequences; cures play no part in a roll). */
+  loadInjuries(characterId: string): Promise<Injury[]>;
   /** Calls public.roll_d20 with the service role. */
   rollD20(args: RollD20Args): Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
   /** P3-3: the group's campaign and the characters in it, or null when there is no such group. */
@@ -455,8 +459,10 @@ export function computePreview(
   items?: readonly InventoryItem[],
   /** P4-6: why the DM set the mode, shown as the reason (default "Set by the DM"). */
   dmReason?: string | null,
+  /** P6-8: the character's injuries: locked weapons, penalties, and disadvantage reasons for the odds. */
+  injuries: readonly Injury[] = [],
 ): Preview {
-  const computed = computeSheet(sheet, effects, { seconds: gameSeconds }, state, items);
+  const computed = computeSheet(sheet, effects, { seconds: gameSeconds }, state, items, injuries);
   let label: string;
   let ability: Ability;
   let bonus: number;
@@ -503,6 +509,11 @@ export function computePreview(
   }
 
   const conditions = conditionEffects(state, { role: 'self', kind: input.kind, ability });
+  const injured = injuryRollReasons(injuries, {
+    kind: input.kind,
+    ability,
+    ...(input.kind === 'check' && isSkill(input.key) ? { skill: input.key } : {}),
+  });
   breakdown = breakdown.map(p => ({ ...p }));
   if (conditions.d20Penalty) {
     breakdown.push({ label: `Exhaustion ${state.exhaustion}`, value: conditions.d20Penalty });
@@ -517,7 +528,7 @@ export function computePreview(
             ? []
             : [{ text: dmReason || 'Set by the DM', kind: dmMode, cancelled: false } satisfies RollModeReason],
       }
-    : resolveRollMode(conditions);
+    : resolveRollMode({ advantage: conditions.advantage, disadvantage: [...conditions.disadvantage, ...injured] });
 
   return {
     label,
@@ -546,8 +557,9 @@ export function skillScores(
   gameSeconds: number,
   state: CharacterState,
   items?: readonly InventoryItem[],
+  injuries: readonly Injury[] = [],
 ): { bonuses: Record<SkillKey, number>; passives: Record<SkillKey, number> } {
-  const computed = computeSheet(sheet, effects, { seconds: gameSeconds }, state, items);
+  const computed = computeSheet(sheet, effects, { seconds: gameSeconds }, state, items, injuries);
   const bonuses = {} as Record<SkillKey, number>;
   const passives = {} as Record<SkillKey, number>;
   for (const skill of computed.skills) {
@@ -568,15 +580,17 @@ export function bestPassives(members: readonly Record<string, number>[]): Record
 
 /** What the server knows about a character: its checked sheet, effects, items, state and the clock. */
 async function characterContext(character: CharacterRecord, deps: RollDeps) {
-  const [effectRows, itemRows, gameSeconds, requirements] = await Promise.all([
+  const [effectRows, itemRows, gameSeconds, requirements, injuries] = await Promise.all([
     deps.loadEffects(character.id),
     deps.loadItems(character.id),
     deps.gameSeconds(character.campaignId),
     deps.itemRequirements(character.campaignId),
+    deps.loadInjuries(character.id),
   ]);
   const gear = { sheet: sheetOf(character), items: itemRows.map(itemOf) };
   return {
     ...(requirements ? gear : withoutRequirements(gear)),
+    injuries,
     effects: effectRows.map(effectOf),
     gameSeconds,
     state: { conditions: character.conditions as Condition[], exhaustion: character.exhaustion } as CharacterState,
@@ -592,7 +606,7 @@ async function moveGroup(input: MoveGroupInput, userId: string, deps: RollDeps):
     const character = await deps.loadCharacter(id);
     if (!character) continue;
     const c = await characterContext(character, deps);
-    passives.push(skillScores(c.sheet, c.effects, c.gameSeconds, c.state, c.items).passives);
+    passives.push(skillScores(c.sheet, c.effects, c.gameSeconds, c.state, c.items, c.injuries).passives);
   }
   const { data, error } = await deps.rpc('move_group', {
     p_actor: userId,
@@ -632,6 +646,7 @@ async function answerRequest(
     request.mode === 'normal' ? undefined : request.mode,
     c.items,
     request.reason,
+    c.injuries,
   );
   if (input.action === 'preview') {
     return json(200, request.showOdds || role === 'dm' ? preview : { ...preview, chance: null });
@@ -729,6 +744,8 @@ export async function handle(req: Request, deps: RollDeps): Promise<Response> {
         },
         undefined,
         c.items,
+        undefined,
+        c.injuries,
       );
       if (perception.autoFail) throw new HttpError(409, `You cannot search: ${perception.autoFail}`);
       const { data, error } = await deps.rpc('search_region', {
@@ -737,7 +754,7 @@ export async function handle(req: Request, deps: RollDeps): Promise<Response> {
         p_bonus: perception.bonus,
         p_breakdown: perception.bonusBreakdown,
         p_mode: perception.mode,
-        p_bonuses: skillScores(c.sheet, c.effects, c.gameSeconds, c.state, c.items).bonuses,
+        p_bonuses: skillScores(c.sheet, c.effects, c.gameSeconds, c.state, c.items, c.injuries).bonuses,
       });
       if (error) throw new HttpError(ROLL_ERRORS[error.code ?? ''] ?? 500, error.message);
       return json(200, data);
@@ -753,6 +770,8 @@ export async function handle(req: Request, deps: RollDeps): Promise<Response> {
       input,
       role === 'dm' ? input.mode : undefined,
       c.items,
+      undefined,
+      c.injuries,
     );
     if (input.action === 'preview') return json(200, preview);
 

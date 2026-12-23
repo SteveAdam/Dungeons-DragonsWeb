@@ -35,6 +35,8 @@ import { DeskFrame, GameIcon, ICON_PROPS, IconLink, iconClasses } from './ui';
 const Diagnostics = import.meta.env.DEV ? lazy(() => import('./Diagnostics')) : null;
 // P6-6: a player's path news as toasts, loaded on its own
 const PathNoticeListener = lazy(() => import('./paths/PathNoticeListener'));
+// P6-8: injuries applied and mended, and the DM's cure prompts
+const InjuryListener = lazy(() => import('./injuries/InjuryListener'));
 
 function LiveCampaign({ campaignId }: { campaignId: string }) {
   const navigate = useNavigate();
@@ -171,6 +173,7 @@ export function AppShell() {
       {session && campaignId && (
         <Suspense fallback={null}>
           <PathNoticeListener campaignId={campaignId} />
+          <InjuryListener campaignId={campaignId} />
         </Suspense>
       )}
       <ToastRegion />

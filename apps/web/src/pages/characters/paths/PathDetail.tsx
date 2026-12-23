@@ -1,6 +1,7 @@
 // P6-6: one path in detail: the goal with its tier badge, the mode (players cannot switch it), the requirements with
 // what the character has, the steps, the odds of the check step through the server's preview (the percentage only
 // when the DM shows odds), and "Ask the DM", which opens the message thread with the DM.
+import { usePathInjuries } from '../../../hooks/useInjuries';
 import { spellTier, stepBlockedBy, stepProgress, TIERS_OF_PLAY } from '@dnd-manager/rules-engine';
 import { Tag } from '../../../components/ui';
 import type { PlayerPath, PlayerPathStep } from '../../../data/paths';
@@ -94,6 +95,8 @@ export function PathDetail({
   canAsk: boolean;
 }) {
   const showThread = useMessagePanel(s => s.setOpen);
+  // P6-8: injuries this path would mend, through a visible path cure
+  const mends = usePathInjuries(path.id);
   const progress = stepProgress(path);
   const checkStep = [...path.steps].reverse().find(s => s.kind === 'pass_check' && s.state !== 'hidden');
   return (
@@ -108,6 +111,11 @@ export function PathDetail({
         <Tag>{MODE_NAMES[path.mode]}</Tag>
         <Tag>{PATH_STATUS_NAMES[path.status]}</Tag>
       </div>
+      {(mends.data ?? []).map(i => (
+        <p key={i.injuryId} className={styles.meta}>
+          {`Linked: this path would mend ${i.characterId === characterId ? 'your' : `${i.characterName}'s`} ${i.name}.`}
+        </p>
+      ))}
       <p className={styles.meta}>
         {path.mode === 'standard'
           ? 'Standard 5e: the SRD’s class and level rules apply.'

@@ -71,6 +71,10 @@ export const queryKeys = {
   pathRequests: (campaignId: string) => ['campaigns', campaignId, 'paths', 'requests'] as const,
   pathTemplates: (campaignId: string) => ['campaigns', campaignId, 'paths', 'templates'] as const,
   pathFeed: (campaignId: string) => ['campaigns', campaignId, 'paths', 'feed'] as const,
+  myInjuries: (characterId: string) => ['characters', characterId, 'injuries'] as const,
+  pathInjuries: (pathId: string) => ['paths', pathId, 'injuries'] as const,
+  injuriesDm: (campaignId: string, characterId: string) =>
+    ['campaigns', campaignId, 'injuries', 'dm', characterId] as const,
   pinNotes: (pinId: string) => ['pins', pinId, 'notes'] as const,
   mapImage: (path: string) => ['map-image', path] as const,
 };

@@ -28,6 +28,7 @@ export function HealthDialog({
   error,
   onAction,
   onClose,
+  onApplyInjury,
 }: {
   mode: HealthMode;
   combatant: DmCombatant;
@@ -38,6 +39,8 @@ export function HealthDialog({
   error: string | null;
   onAction: DmAction;
   onClose: () => void;
+  /** P6-8: for a character, the shortcut from the damage to the injury dialog. */
+  onApplyInjury?: () => void;
 }) {
   const [rows, setRows] = useState<Row[]>([{ key: 0, amount: '', type: 'slashing' }]);
   const [amount, setAmount] = useState('');
@@ -183,6 +186,11 @@ export function HealthDialog({
           <button type="button" className={styles.action} onClick={onClose}>
             Cancel
           </button>
+          {mode === 'damage' && onApplyInjury && (
+            <button type="button" className={styles.action} onClick={onApplyInjury}>
+              Apply an injury instead
+            </button>
+          )}
         </div>
       </form>
     </DmDialog>

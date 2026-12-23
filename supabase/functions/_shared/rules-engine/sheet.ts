@@ -13,6 +13,7 @@ import {
 } from './core.ts';
 import { effectiveStat, isActive, type Effect, type GameClock } from './effects.ts';
 import { equippedGear, itemEffects, type InventoryItem } from './items.ts';
+import { injuryEffects, lockedItems, type Injury } from './injuries.ts';
 import { spellAttackBonus, spellSaveDc } from './spellcasting.ts';
 import { checkRequirements, type AbilityScores, type Requirement, type RequirementResult } from './requirements.ts';
 import type { WeaponMastery } from './equipment.ts';
@@ -228,6 +229,8 @@ export interface ComputedSheet {
   conditionNotes: string[];
   /** For casters (P2-11): the spellcasting ability, spell save DC and spell attack bonus. */
   spellcasting?: { ability: Ability; label: string; saveDc: number; attackBonus: number };
+  /** P6-8: carried items an active injury locks, with the injuries' names. A locked item gives nothing. */
+  lockedItems: { id: string; name: string; reasons: string[] }[];
 }
 
 const signedPart = (label: string, value: number) => ({ label, value });
@@ -249,10 +252,20 @@ export function computeSheet(
   clock: GameClock,
   state: CharacterState = { conditions: [], exhaustion: 0 },
   items?: readonly InventoryItem[],
+  /** P6-8: the character's injuries. Locked items give nothing; penalties come in as effects. */
+  injuries: readonly Injury[] = [],
 ): ComputedSheet {
-  const effects = items ? [...ownEffects, ...itemEffects(items)] : ownEffects;
+  const locked = items ? lockedItems(items, injuries) : [];
+  const lockedIds = new Set(locked.map(i => i.id));
+  // app rule: an item an injury locks is treated as not worn (no armour class, no effects); a locked weapon stays
+  // listed as a locked attack so the player sees why
+  const usableItems = items?.filter(i => !lockedIds.has(i.id));
+  const effects = [...ownEffects, ...(usableItems ? itemEffects(usableItems) : []), ...injuryEffects(injuries)];
   const gear = items
-    ? equippedGear(items, sheet.weaponProficiencies)
+    ? {
+        ...equippedGear(usableItems!, sheet.weaponProficiencies),
+        weapons: equippedGear(items, sheet.weaponProficiencies).weapons,
+      }
     : {
         armor: sheet.armor,
         shield: sheet.shield ? { name: 'Shield', bonus: 2 } : null,
@@ -343,6 +356,7 @@ export function computeSheet(
       clock,
     );
     const unlocked = check.results.find(r => r.metByEffect)?.metByEffect;
+    const injuryLocks = locked.find(i => i.id === w.id)?.reasons ?? [];
     return {
       id: w.id,
       name: w.name,
@@ -353,8 +367,8 @@ export function computeSheet(
       damage: damageBonus === 0 ? w.damage : `${w.damage}${damageBonus > 0 ? '+' : '-'}${Math.abs(damageBonus)}`,
       damageType: w.damageType,
       mastery: w.mastery,
-      usable: check.usable,
-      lockReasons: check.results.filter(r => !r.met).map(lockReason),
+      usable: check.usable && injuryLocks.length === 0,
+      lockReasons: [...injuryLocks, ...check.results.filter(r => !r.met).map(lockReason)],
       ...(unlocked ? { unlockedBy: unlocked } : {}),
       requirements: check.results,
     };
@@ -381,6 +395,7 @@ export function computeSheet(
     attacks,
     xp: levelProgress(sheet.xp, level),
     activeEffects: effects.filter(e => isActive(e, clock)),
+    lockedItems: locked,
     conditionNotes: [...new Set(state.conditions)].map(c => `${c[0].toUpperCase()}${c.slice(1)}: ${CONDITION_INFO[c]}`),
     ...(sheet.spellcastingAbility
       ? {

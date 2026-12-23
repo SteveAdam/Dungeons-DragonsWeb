@@ -2675,6 +2675,49 @@ export type Database = {
         };
         Relationships: [];
       };
+      injuries: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          character_id: string;
+          name: string;
+          body_part: string;
+          context: string;
+          consequences: Json;
+          cures: Json;
+          status: string;
+          cured_by_cure: string | null;
+          cured_at: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      injury_cure_offers: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          injury_id: string;
+          cure_id: string;
+          source_kind: string;
+          source_id: string;
+          message: string;
+          status: string;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      injury_notices: {
+        Row: { id: string; campaign_id: string; character_id: string; message: string; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       path_events: {
         Row: {
           at: string;
@@ -4519,6 +4562,25 @@ export type Database = {
       };
       delete_path_template: { Args: { p_template: string }; Returns: undefined };
       mark_path_notices_seen: { Args: { p_character: string }; Returns: number };
+      apply_injury: {
+        Args: { p_character: string; p_injury: Json };
+        Returns: Database['public']['Tables']['injuries']['Row'];
+      };
+      cure_injury: {
+        Args: { p_injury: string; p_cure?: string; p_offer?: string; p_note?: string };
+        Returns: Database['public']['Tables']['injuries']['Row'];
+      };
+      undo_injury: {
+        Args: { p_injury: string; p_note?: string };
+        Returns: Database['public']['Tables']['injuries']['Row'];
+      };
+      dismiss_cure_offer: {
+        Args: { p_offer: string };
+        Returns: Database['public']['Tables']['injury_cure_offers']['Row'];
+      };
+      get_my_injuries: { Args: { p_character: string }; Returns: Json };
+      get_path_injuries: { Args: { p_path: string }; Returns: Json };
+      get_injuries_dm: { Args: { p_campaign: string; p_character?: string }; Returns: Json };
       link_activity_step: {
         Args: { p_activity: string; p_step: string };
         Returns: Database['public']['Tables']['downtime_activities']['Row'];

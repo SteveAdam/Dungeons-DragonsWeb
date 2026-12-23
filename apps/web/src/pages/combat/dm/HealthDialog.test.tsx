@@ -130,3 +130,27 @@ describe('HealthDialog: healing and temporary hit points', () => {
     expect(onAction).toHaveBeenCalledWith({ action: 'set_temp_hp', args: { combatantId: 't', amount: 5 } });
   });
 });
+
+describe('HealthDialog: the injury shortcut (P6-8)', () => {
+  it('offers "Apply an injury instead" for a character, and only on damage', async () => {
+    const user = userEvent.setup();
+    const onApplyInjury = vi.fn();
+    const props = {
+      combatant: TAMSIN,
+      campaignId: 'c1',
+      combatId: 'k1',
+      version: 10,
+      busy: false,
+      error: null,
+      onAction: vi.fn(async () => ({}) as Record<string, unknown> | null),
+      onClose: vi.fn(),
+      onApplyInjury,
+    };
+    const view = wrap(<HealthDialog mode="damage" {...props} />);
+    await user.click(screen.getByRole('button', { name: 'Apply an injury instead' }));
+    expect(onApplyInjury).toHaveBeenCalledTimes(1);
+    view.unmount();
+    wrap(<HealthDialog mode="heal" {...props} />);
+    expect(screen.queryByRole('button', { name: 'Apply an injury instead' })).not.toBeInTheDocument();
+  });
+});

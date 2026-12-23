@@ -62,6 +62,8 @@
 import {
   applyDamage,
   attackPreview,
+  injuryRollReasons,
+  type Injury,
   attackSetup,
   CONDITIONS,
   cannotAct,
@@ -379,6 +381,8 @@ export interface CombatDeps {
   loadItems(characterId: string): Promise<ItemRow[]>;
   gameSeconds(campaignId: string): Promise<number>;
   itemRequirements(campaignId: string): Promise<boolean>;
+  /** P6-8: the character's active injuries. */
+  loadInjuries(characterId: string): Promise<Injury[]>;
   /** 'srd:<id>' or 'custom:<uuid>' (the DM's own, in this campaign). */
   loadMonster(ref: string, campaignId: string): Promise<MonsterBlock | null>;
   /** public.roll_d20 with the service role: the d20s are rolled and logged by the database. */
@@ -704,26 +708,35 @@ interface CharacterContext {
   computed: ComputedSheet;
   items: ReturnType<typeof itemOf>[];
   masteries: WeaponMastery[];
+  injuries: Injury[];
 }
 
 async function characterContext(c: CombatantRecord, deps: CombatDeps, campaignId: string): Promise<CharacterContext> {
   const record = c.characterId ? await deps.loadCharacter(c.characterId) : null;
   if (!record || record.campaignId !== campaignId)
     throw new HttpError(404, `${c.name}'s character is not in this campaign`);
-  const [effectRows, itemRows, gameSeconds, requirements] = await Promise.all([
+  const [effectRows, itemRows, gameSeconds, requirements, injuries] = await Promise.all([
     deps.loadEffects(record.id),
     deps.loadItems(record.id),
     deps.gameSeconds(campaignId),
     deps.itemRequirements(campaignId),
+    deps.loadInjuries(record.id),
   ]);
   const gear0 = { sheet: sheetOf(record), items: itemRows.map(itemOf) };
   const gear = requirements ? gear0 : withoutRequirements(gear0);
   const state: CharacterState = { conditions: c.conditions, exhaustion: record.exhaustion };
-  const computed = computeSheet(gear.sheet, effectRows.map(effectOf), { seconds: gameSeconds }, state, gear.items);
+  const computed = computeSheet(
+    gear.sheet,
+    effectRows.map(effectOf),
+    { seconds: gameSeconds },
+    state,
+    gear.items,
+    injuries,
+  );
   const masteries = (Array.isArray(gear.sheet.masteries) ? gear.sheet.masteries : []).map((m: string) =>
     String(m).toLowerCase(),
   ) as WeaponMastery[];
-  return { record, computed, items: gear.items, masteries };
+  return { record, computed, items: gear.items, masteries, injuries };
 }
 
 /** A character's weapon (or Unarmed Strike) as an attack profile, from the computed sheet and the item. */
@@ -747,6 +760,21 @@ export function characterAttack(ctx: CharacterContext, weaponId: string, distanc
     reachFt,
     range: weapon?.range ?? null,
     mastery: (atk.mastery?.toLowerCase() as WeaponMastery | undefined) ?? null,
+    // P6-8: an injury's disadvantage on attacks
+    disadvantage: injuryRollReasons(ctx.injuries, { kind: 'attack', ability: atk.ability }),
+  };
+}
+
+/** P6-8: a character's injuries add their disadvantage reasons to a save's conditions. */
+function withInjuries<T extends { disadvantage: string[] }>(
+  effects: T,
+  ctx: CharacterContext | null,
+  ability: Ability,
+): T {
+  if (!ctx) return effects;
+  return {
+    ...effects,
+    disadvantage: [...effects.disadvantage, ...injuryRollReasons(ctx.injuries, { kind: 'save', ability })],
   };
 }
 
@@ -2147,9 +2175,13 @@ async function concentrationSave(ctx: Ctx): Promise<Response> {
   if (!who.concentration?.spellId || !dc) throw new HttpError(409, `${who.name} has no Concentration save to make`);
   const cc = who.kind === 'character' ? await characterContext(who, ctx.deps, ctx.loaded.combat.campaignId) : null;
   const bonus = saveBonus('con', cc, ctx.loaded.statBlocks[who.id] ?? null);
-  const effects = conditionEffects(
-    { conditions: who.conditions, exhaustion: cc?.record.exhaustion ?? 0 },
-    { role: 'self', kind: 'save', ability: 'con' },
+  const effects = withInjuries(
+    conditionEffects(
+      { conditions: who.conditions, exhaustion: cc?.record.exhaustion ?? 0 },
+      { role: 'self', kind: 'save', ability: 'con' },
+    ),
+    cc,
+    'con',
   );
   const mode = resolveRollMode({ advantage: effects.advantage, disadvantage: effects.disadvantage }).mode;
   const r = await roll(ctx, {
@@ -2494,9 +2526,13 @@ async function targetSave(
   const tCtx =
     target.kind === 'character' ? await characterContext(target, ctx.deps, ctx.loaded.combat.campaignId) : null;
   const bonus = saveBonus(ability, tCtx, ctx.loaded.statBlocks[target.id] ?? null);
-  const effects = conditionEffects(
-    { conditions: target.conditions, exhaustion: tCtx?.record.exhaustion ?? 0 },
-    { role: 'self', kind: 'save', ability },
+  const effects = withInjuries(
+    conditionEffects(
+      { conditions: target.conditions, exhaustion: tCtx?.record.exhaustion ?? 0 },
+      { role: 'self', kind: 'save', ability },
+    ),
+    tCtx,
+    ability,
   );
   const mode = resolveRollMode({ advantage: effects.advantage, disadvantage: effects.disadvantage }).mode;
   const r = await roll(ctx, {
@@ -3273,9 +3309,13 @@ async function previewSave(ctx: Ctx): Promise<Response> {
   if (!who.concentration?.spellId || !dc) throw new HttpError(409, `${who.name} has no Concentration save to make`);
   const cc = who.kind === 'character' ? await characterContext(who, ctx.deps, ctx.loaded.combat.campaignId) : null;
   const bonus = saveBonus('con', cc, ctx.loaded.statBlocks[who.id] ?? null);
-  const effects = conditionEffects(
-    { conditions: who.conditions, exhaustion: cc?.record.exhaustion ?? 0 },
-    { role: 'self', kind: 'save', ability: 'con' },
+  const effects = withInjuries(
+    conditionEffects(
+      { conditions: who.conditions, exhaustion: cc?.record.exhaustion ?? 0 },
+      { role: 'self', kind: 'save', ability: 'con' },
+    ),
+    cc,
+    'con',
   );
   const mode = resolveRollMode({ advantage: effects.advantage, disadvantage: effects.disadvantage }).mode;
   const chance = effects.autoFail

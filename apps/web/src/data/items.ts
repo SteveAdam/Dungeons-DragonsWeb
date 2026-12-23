@@ -102,6 +102,11 @@ export const itemDefinitionSchema = z.object({
     )
     .optional(),
   description: z.string().max(4000).optional(),
+  // P6-8: tags an injury can lock, beyond those the weapon and armour imply
+  tags: z
+    .array(z.enum(['two_handed', 'shield', 'heavy_armour']))
+    .max(3)
+    .optional(),
 }) satisfies z.ZodType<ItemDefinition>;
 
 // READING -----------------------------------------------------------------------------

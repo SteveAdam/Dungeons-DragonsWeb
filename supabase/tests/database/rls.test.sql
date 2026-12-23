@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1550);
+select plan(1589);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -3083,6 +3083,94 @@ select ok((select count(*)::int from path_events where character_id = tests.u('c
 select throws_ok($$ insert into path_events (campaign_id, character_id, kind, source, source_id, text) values (tests.u('campaign'), tests.u('char:pt:ada'), 'reach_level', 'level', '20', 'x') $$, '42501', null, 'T111: nor can the DM');
 reset role;
 select throws_ok($$ update path_events set text = 'x' where character_id = tests.u('char:pt:ada') $$, '42501', 'Path events cannot be changed', 'T111: events cannot be changed');
+
+-- T112: injuries and cures (P6-8, 0049). The DM applies an injury with visible, hinted and hidden cures; players
+-- read only their own, through get_my_injuries, which never returns hidden cures, the DM's notes or what is behind a
+-- hint. Players cannot apply, cure or undo; the log is append-only. A matching spell cast, or the completion of a
+-- linked path (another character's, here), raises a "Cure this injury?" prompt that the DM confirms with one call.
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into characters (id, campaign_id, owner_id, name, xp, level_applied, sheet) values
+  (tests.u('char:inj:bran'), tests.u('campaign'), tests.u('user:player'), 'Brannock', 0, 5, '{"className":"Test Hierophant"}'),
+  (tests.u('char:inj:sera'), tests.u('campaign'), tests.u('user:roller'), 'Seraphine', 0, 13, '{"className":"Test Hierophant"}');
+create function tests.inj(n text) returns uuid language sql stable security definer set search_path = public as $$
+  select id from injuries where name = n and campaign_id = tests.u('campaign') order by created_at limit 1
+$$;
+grant execute on function tests.inj(text) to authenticated, service_role;
+
+select tests.act_as('dm');
+select lives_ok($$ select create_path(tests.u('char:inj:sera'), '{"kind":"custom","text":"Learn to mend limbs"}', '{"name":"The Art of Mending","steps":[]}') $$, 'T112: the DM writes Seraphine a mending path');
+reset role;
+insert into tests.pa_kept values ('inj:path', (select id::text from paths where character_id = tests.u('char:inj:sera')));
+select tests.act_as('dm');
+select lives_ok(format($$ select apply_injury(tests.u('char:inj:bran'), %L::jsonb) $$, jsonb_build_object(
+  'name', 'Lost left arm', 'bodyPart', 'Arm', 'context', 'after a critical bite in round 3',
+  'notes', 'SECRET-NOTE-zq7',
+  'consequences', '[{"kind":"lock_items","tags":["two_handed","shield"]},{"kind":"disadvantage","on":"check","skill":"athletics"}]'::jsonb,
+  'cures', jsonb_build_array(
+    '{"kind":"spell","ref":"Regenerate","visibility":"visible"}'::jsonb,
+    jsonb_build_object('kind', 'path', 'pathId', (select v from tests.pa_kept where k = 'inj:path'), 'visibility', 'visible', 'label', 'Limb Mending', 'hintText', 'A rare ritual. Ask Seraphine.'),
+    '{"kind":"custom","text":"HINT-SECRET-zq7","visibility":"hint","hintText":"Find the Moonwell elder."}'::jsonb,
+    '{"kind":"item","itemRef":"HIDDEN-PROSTHETIC-zq7","visibility":"hidden"}'::jsonb))), 'T112: the DM applies Lost left arm');
+select throws_ok($$ select apply_injury(tests.u('char:inj:bran'), '{"name":"Bad","consequences":[{"kind":"lock_items","tags":["wings"]}]}') $$, '22023', null, 'T112: consequences come from the vocabulary only');
+select throws_ok($$ select apply_injury(tests.u('char:inj:bran'), '{"name":"Bad","consequences":[{"kind":"note","text":"x"}],"cures":[{"kind":"spell","visibility":"visible"}]}') $$, '22023', null, 'T112: an incomplete cure is refused');
+reset role;
+select is(jsonb_array_length(injury_all_cures(tests.inj('Lost left arm'))), 4, 'T112: with its four cures');
+select is((select count(*)::int from injury_secrets where injury_id = tests.inj('Lost left arm') and hidden_cures::text like '%HIDDEN-PROSTHETIC%'), 1, 'T112: the hidden cure is kept in the secrets');
+select is((select cures::text like '%HIDDEN-PROSTHETIC%' from injuries where id = tests.inj('Lost left arm')), false, 'T112: and not on the injury row');
+
+-- what players see
+select tests.act_as('player');
+select is((select count(*)::int from injuries), 0, 'T112: players select no injuries');
+select is((select count(*)::int from injury_secrets), 0, 'T112: nor injury secrets');
+select is((select count(*)::int from injury_log), 0, 'T112: nor the injury log');
+select is((select count(*)::int from injury_cure_offers), 0, 'T112: nor cure prompts');
+select is(jsonb_array_length(get_my_injuries(tests.u('char:inj:bran'))), 1, 'T112: get_my_injuries returns the injury to its player');
+select is(get_my_injuries(tests.u('char:inj:bran')) -> 0 -> 'cures' -> 0 ->> 'ref', 'Regenerate', 'T112: with the visible spell cure');
+select is(get_my_injuries(tests.u('char:inj:bran')) -> 0 -> 'cures' -> 1 ->> 'pathCharacterName', 'Seraphine', 'T112: the visible path cure names whose path it is');
+select is(get_my_injuries(tests.u('char:inj:bran')) -> 0 -> 'cures' -> 1 ->> 'pathName', 'The Art of Mending', 'T112: and the path');
+select is((get_my_injuries(tests.u('char:inj:bran')) -> 0 -> 'cures' -> 2) - 'id', '{"visibility": "hint", "hintText": "Find the Moonwell elder."}'::jsonb, 'T112: the hinted cure is its hint only');
+select is(jsonb_array_length(get_my_injuries(tests.u('char:inj:bran')) -> 0 -> 'cures'), 3, 'T112: the hidden cure is left out');
+select ok(get_my_injuries(tests.u('char:inj:bran'))::text not like '%HIDDEN-PROSTHETIC%' and get_my_injuries(tests.u('char:inj:bran'))::text not like '%SECRET-NOTE%' and get_my_injuries(tests.u('char:inj:bran'))::text not like '%HINT-SECRET%', 'T112: no hidden cure, note or hinted secret anywhere in the response');
+select is((select count(*)::int from injury_notices where character_id = tests.u('char:inj:bran')), 1, 'T112: the player is told');
+select throws_ok($$ select apply_injury(tests.u('char:inj:bran'), '{"name":"Self","consequences":[{"kind":"note","text":"x"}]}') $$, '42501', null, 'T112: players cannot apply injuries');
+select throws_ok($$ select cure_injury(tests.inj('Lost left arm')) $$, '42501', null, 'T112: nor cure them');
+select throws_ok($$ select undo_injury(tests.inj('Lost left arm')) $$, '42501', null, 'T112: nor undo them');
+select throws_ok($$ select get_injuries_dm(tests.u('campaign')) $$, '42501', null, 'T112: nor read the DM''s list');
+select throws_ok($$ select get_path_injuries((select v::uuid from tests.pa_kept where k = 'inj:path')) $$, '42501', null, 'T112: nor ask what Seraphine''s path mends');
+reset role;
+select tests.act_as('roller');
+select throws_ok($$ select get_my_injuries(tests.u('char:inj:bran')) $$, '42501', null, 'T112: another player cannot read Brannock''s injuries');
+select is(get_path_injuries((select v::uuid from tests.pa_kept where k = 'inj:path')) -> 0 ->> 'name', 'Lost left arm', 'T112: Seraphine''s player sees the injury her path would mend');
+reset role;
+
+-- the log is append-only
+select throws_ok($$ update injury_log set action = 'cured' where injury_id = tests.inj('Lost left arm') $$, 'P0001', null, 'T112: the log cannot be changed');
+select throws_ok($$ delete from injury_log where injury_id = tests.inj('Lost left arm') $$, 'P0001', null, 'T112: nor deleted');
+
+-- a matching spell raises a prompt; the DM confirms it in one call
+insert into spell_casts (campaign_id, character_id, spell, spell_level, slot_level) values
+  (tests.u('campaign'), tests.u('char:inj:sera'), 'Regenerate', 7, 7),
+  (tests.u('campaign'), tests.u('char:inj:sera'), 'Cure Wounds', 1, 1);
+select tests.act_as('dm');
+select is(jsonb_array_length(get_injuries_dm(tests.u('campaign')) -> 0 -> 'offers'), 1, 'T112: the Regenerate cast raises one prompt (Cure Wounds none)');
+select is(get_injuries_dm(tests.u('campaign')) -> 0 -> 'offers' -> 0 ->> 'message', 'Seraphine cast Regenerate. Cure Brannock''s Lost left arm?', 'T112: naming the caster and the injury');
+select is((cure_injury(tests.inj('Lost left arm'), null, (get_injuries_dm(tests.u('campaign')) -> 0 -> 'offers' -> 0 ->> 'id')::uuid)).status, 'cured', 'T112: one call cures it');
+reset role;
+select is((select cured_by_cure from injuries where id = tests.inj('Lost left arm')), (select x ->> 'id' from jsonb_array_elements(injury_all_cures(tests.inj('Lost left arm'))) x where x ->> 'kind' = 'spell'), 'T112: by the spell cure');
+select tests.act_as('dm');
+select throws_ok($$ select cure_injury(tests.inj('Lost left arm')) $$, '22023', null, 'T112: a cured injury cannot be cured again');
+select is((undo_injury(tests.inj('Lost left arm'), 'Wrong arm')).status, 'active', 'T112: undoing the cure makes it active again');
+
+-- completing the linked path (Seraphine's) raises a prompt for Brannock's injury
+reset role;
+update paths set status = 'completed' where id = (select v::uuid from tests.pa_kept where k = 'inj:path');
+select tests.act_as('dm');
+select is((select message from injury_cure_offers where injury_id = tests.inj('Lost left arm') and status = 'open' and source_kind = 'path'), 'Seraphine''s path The Art of Mending is complete. Cure Brannock''s Lost left arm?', 'T112: completing The Art of Mending raises a prompt');
+select lives_ok($$ select dismiss_cure_offer((select id from injury_cure_offers where injury_id = tests.inj('Lost left arm') and status = 'open')) $$, 'T112: the DM can set it aside');
+select is((undo_injury(tests.inj('Lost left arm'))).status, 'undone', 'T112: undoing an active injury takes it back');
+select is(jsonb_array_length(get_my_injuries(tests.u('char:inj:bran'))), 0, 'T112: and it is gone from the sheet');
+select is((select string_agg(action, ',' order by id) from injury_log where injury_id = tests.inj('Lost left arm')), 'applied,offered,cured,undone,offered,dismissed,undone', 'T112: every step is logged');
+reset role;
 
 -- T102: combat (P5-4). Players reach combats only through get_combat_view, which masks monsters, hidden combatants,
 -- stat blocks, notes and the DM's log; the log is append-only; combat_commit is the Edge Function's alone and checks

@@ -1585,6 +1585,60 @@ create or replace rule "mutation: forget matches" as on insert to path_event_mat
 end $m$;`,
     fails: ['T111'],
   },
+  {
+    name: 'players read injuries directly (P6-8)',
+    why: 'a player could select the injury rows and their secrets, hidden cures and DM notes included',
+    sql: `create policy "mutation: anyone reads injuries" on injuries for select to authenticated using (true);
+create policy "mutation: anyone reads secrets" on injury_secrets for select to authenticated using (true);`,
+    fails: ['T112'],
+  },
+  {
+    name: 'get_my_injuries returns hidden cures (P6-8)',
+    why: "a player's network response would carry the cures the DM kept hidden",
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.get_my_injuries(uuid)'::regprocedure),
+                  'injury_player_cures(i.cures)', 'injury_all_cures(i.id)');
+end $m$;`,
+    fails: ['T112'],
+  },
+  {
+    name: 'hinted cures are returned whole (P6-8)',
+    why: 'a hint would give away the path, spell or item behind it',
+    sql: `create or replace function public.injury_player_cures(cs jsonb) returns jsonb
+language sql immutable set search_path = public as $$
+  select coalesce(jsonb_agg(c), '[]') from jsonb_array_elements(cs) c where c ->> 'visibility' <> 'hidden'
+$$;`,
+    fails: ['T112'],
+  },
+  {
+    name: 'players apply and cure injuries (P6-8)',
+    why: 'a player could cure their own injury, or injure another character',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.injury_for_dm(uuid)'::regprocedure),
+                  'or not is_dm(i.campaign_id)', '');
+  execute replace(pg_get_functiondef('public.apply_injury(uuid, jsonb)'::regprocedure),
+                  'perform require_dm(c);', '');
+end $m$;`,
+    fails: ['T112'],
+  },
+  {
+    name: 'the injury log can be rewritten (P6-8)',
+    why: 'the audit trail the DM undoes from could be changed after the fact',
+    sql: `drop trigger injury_log_append_only on injury_log;`,
+    fails: ['T112'],
+  },
+  {
+    name: 'a cast spell raises no cure prompt (P6-8)',
+    why: 'casting Regenerate would never offer the DM the one-click cure',
+    sql: `drop trigger injury_offer_from_cast on spell_casts;`,
+    fails: ['T112'],
+  },
+  {
+    name: 'a completed path raises no cure prompt (P6-8)',
+    why: 'finishing the linked path would never offer the cure',
+    sql: `drop trigger injury_offer_from_path on paths;`,
+    fails: ['T112'],
+  },
 ];
 
 const dbContainerRunning = () =>

@@ -49,6 +49,8 @@ export interface ItemDefinition {
   requirements?: Requirement[];
   effects?: ItemEffect[];
   description?: string;
+  /** P6-8: tags an injury can lock, on top of those the definition implies ('two_handed', 'shield', 'heavy_armour'). */
+  tags?: string[];
 }
 
 export interface InventoryItem {

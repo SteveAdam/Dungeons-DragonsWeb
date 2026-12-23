@@ -79,6 +79,24 @@ const deps: RollDeps = {
     const row = orThrow(await admin.from('campaigns').select('game_seconds').eq('id', campaignId).single());
     return Number(row?.game_seconds ?? 0);
   },
+  async loadInjuries(characterId) {
+    const rows = orThrow(
+      await admin
+        .from('injuries')
+        .select('id, character_id, name, body_part, consequences, status')
+        .eq('character_id', characterId)
+        .eq('status', 'active'),
+    );
+    return (rows ?? []).map(r => ({
+      id: r.id,
+      characterId: r.character_id,
+      name: r.name,
+      bodyPart: r.body_part,
+      consequences: r.consequences,
+      cures: [],
+      status: 'active' as const,
+    }));
+  },
   async itemRequirements(campaignId) {
     const row = orThrow(await admin.from('campaigns').select('settings').eq('id', campaignId).single());
     return (row?.settings as { itemStatRequirements?: unknown } | null)?.itemStatRequirements !== false;

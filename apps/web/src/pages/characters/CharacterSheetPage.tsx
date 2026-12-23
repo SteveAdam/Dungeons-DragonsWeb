@@ -1,7 +1,7 @@
 // P1-7: the read-only Sheet tab. Every number comes from computeSheet in the rules engine; this page only lays
 // them out. Tapping a save, skill or attack opens the odds popup, which shows the server's own preview of the roll
 // (P2-2) and rolls through the roll Edge Function: the bonus is never sent from here.
-import { computeSheet, withoutRequirements, type ComputedRoll } from '@dnd-manager/rules-engine';
+import { computeSheet, knownSpellsOf, withoutRequirements, type ComputedRoll } from '@dnd-manager/rules-engine';
 import {
   Backpack,
   BookOpen,
@@ -41,6 +41,8 @@ import {
   useRollPreview,
 } from '../../hooks/useCharacters';
 import { useDmMode } from '../../hooks/useDmMode';
+import { useMyInjuries } from '../../hooks/useInjuries';
+import { engineInjury } from '../../data/injuries';
 import { useCharacterItems } from '../../hooks/useItems';
 import { useDetails } from '../../hooks/useSpells';
 import { listSrdClasses, listSrdSpells } from '../../data/srd';
@@ -65,6 +67,8 @@ const RestPanel = lazy(() => import('./rest/RestPanel').then(m => ({ default: m.
 const DowntimePanel = lazy(() => import('./downtime/DowntimePanel').then(m => ({ default: m.DowntimePanel })));
 // P6-6: the Paths tab loads on its own
 const PathsTab = lazy(() => import('./paths/PathsTab').then(m => ({ default: m.PathsTab })));
+// P6-8: the Injuries card (and the DM's apply dialog) load on their own
+const InjuriesCard = lazy(() => import('./injuries/InjuriesCard').then(m => ({ default: m.InjuriesCard })));
 
 const TABS = [
   { id: 'sheet', label: 'Sheet', icon: ScrollText },
@@ -89,6 +93,8 @@ export function CharacterSheetPage() {
   const effects = useCharacterEffects(characterId);
   // P2-7: the equipped items make the armour class, the attacks and their effects
   const items = useCharacterItems(characterId);
+  // P6-8: injuries lock items, lower numbers and give disadvantage (the roll server applies them again)
+  const injuries = useMyInjuries(characterId);
   const effectIds = useMemo(() => (effects.data ?? []).map(e => e.id), [effects.data]);
   const secrets = useEffectSecrets(characterId, effectIds, dmMode);
   const remove = useRemoveEffect(characterId);
@@ -111,8 +117,15 @@ export function CharacterSheetPage() {
     if (!character.data || !items.data) return null;
     const all = { sheet: character.data.sheet, items: items.data };
     const gear = needsStats ? all : withoutRequirements(all);
-    return computeSheet(gear.sheet, effects.data ?? [], clock, undefined, gear.items);
-  }, [character.data, effects.data, items.data, clock, needsStats]);
+    return computeSheet(
+      gear.sheet,
+      effects.data ?? [],
+      clock,
+      undefined,
+      gear.items,
+      (injuries.data ?? []).map(engineInjury),
+    );
+  }, [character.data, effects.data, items.data, clock, needsStats, injuries.data]);
 
   // P2-11: the Spells tab is for casters only; it needs the class table and the spell list
   const isCaster = !!character.data?.sheet.spellcastingAbility;
@@ -322,6 +335,7 @@ export function CharacterSheetPage() {
               clock={clock}
               dmMode={dmMode}
               readOnly={readOnly}
+              lockedItems={sheet?.lockedItems ?? []}
             />
           </Paper>
         ) : (
@@ -393,7 +407,7 @@ export function CharacterSheetPage() {
                       {sheet.activeEffects.map(e => (
                         <li key={e.id}>
                           <Tag>{`${e.name} · ${durationText(e, clock)}`}</Tag>
-                          {dmMode && !e.id.startsWith('item:') && (
+                          {dmMode && !e.id.startsWith('item:') && !e.id.startsWith('injury:') && (
                             <button
                               type="button"
                               className={styles.endEffect}
@@ -419,6 +433,17 @@ export function CharacterSheetPage() {
                 </section>
 
                 <Suspense fallback={null}>
+                  <InjuriesCard
+                    campaignId={campaignId}
+                    characterId={characterId}
+                    characterName={data.name}
+                    injuries={injuries.data ?? []}
+                    lockedItems={sheet.lockedItems}
+                    knownSpells={knownSpellsOf(data.sheet.spells)}
+                    carried={(items.data ?? []).flatMap(i => [i.name, ...(i.srdRef ? [i.srdRef] : [])])}
+                    dmMode={dmMode}
+                    readOnly={readOnly}
+                  />
                   <RestPanel campaignId={campaignId} characterId={characterId} />
                   <DowntimePanel campaignId={campaignId} characterId={characterId} />
                 </Suspense>

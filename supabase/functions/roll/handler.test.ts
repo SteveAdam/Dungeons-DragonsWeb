@@ -1,7 +1,7 @@
 // P2-2: tests for the roll function, with the database replaced by an in-memory stand-in.
 //   pnpm test:functions
 import assert from 'node:assert/strict';
-import { BRANNOC, BRANNOC_ITEMS, successChance } from '../_shared/rules-engine/index.ts';
+import { BRANNOC, BRANNOC_ITEMS, successChance, type Injury } from '../_shared/rules-engine/index.ts';
 import {
   handle,
   type CharacterRecord,
@@ -51,6 +51,8 @@ function world(
     /** P4-6: the check requests there are, and what roll_for_request answers. */
     requests?: CheckRequestRecord[];
     answerError?: { code: string; message: string };
+    /** P6-8: the character's active injuries. */
+    injuries?: Injury[];
   } = {},
 ) {
   const calls: RollD20Args[] = [];
@@ -80,6 +82,7 @@ function world(
     loadItems: () => Promise.resolve(over.items ?? GEAR),
     gameSeconds: () => Promise.resolve(0),
     itemRequirements: () => Promise.resolve(over.itemRequirements ?? true),
+    loadInjuries: () => Promise.resolve(over.injuries ?? []),
     loadWeatherContext: () =>
       Promise.resolve(over.weather ?? { position: null, maps: {}, zonesByMap: {}, links: {}, calendar: null }),
     weatherDay: () => Promise.resolve(over.weatherRow ?? null),
@@ -600,4 +603,57 @@ Deno.test('requested check: a malformed request id is refused', async () => {
   const { deps } = world({ requests: [persuasion()] });
   const { status } = await call(deps, 'token-player', { action: 'roll', ...answer, requestId: 'not-an-id' });
   assert.equal(status, 400);
+});
+
+// P6-8: a made-up "Lost left arm" on Brannoc
+const LOST_ARM: Injury = {
+  id: 'inj-1',
+  characterId: BRANNOC_ID,
+  name: 'Lost left arm',
+  bodyPart: 'Arm',
+  status: 'active',
+  cures: [],
+  consequences: [
+    { kind: 'lock_items', tags: ['two_handed', 'shield'] },
+    { kind: 'disadvantage', on: 'check', skill: 'athletics' },
+  ],
+};
+
+Deno.test('injuries: a lost arm gives Athletics disadvantage in the odds, with the injury as the reason', async () => {
+  const { deps } = world({ injuries: [LOST_ARM] });
+  const { status, body } = await call(deps, 'token-player', { action: 'preview', ...athletics });
+  assert.equal(status, 200);
+  assert.equal(body.mode, 'disadvantage');
+  assert.deepEqual(body.reasons, [{ text: 'Lost left arm', kind: 'disadvantage', cancelled: false }]);
+  assert.equal(body.chance, successChance({ kind: 'check', bonus: 6, target: 14, mode: 'disadvantage' }).final);
+  const str = await call(deps, 'token-player', { action: 'preview', ...athletics, key: 'str' });
+  assert.equal(str.body.mode, 'normal');
+});
+
+Deno.test('injuries: the two-handed greatsword is locked by a lost arm; the versatile longsword is not', async () => {
+  const { deps, calls } = world({ injuries: [LOST_ARM] });
+  const sword = await call(deps, 'token-player', {
+    action: 'roll',
+    ...athletics,
+    kind: 'attack',
+    key: 'greatsword-drowned',
+    target: 15,
+  });
+  assert.equal(sword.status, 409);
+  assert.match(sword.body.error, /Lost left arm/);
+  assert.equal(calls.length, 0);
+  const longsword = await call(deps, 'token-player', {
+    action: 'preview',
+    ...athletics,
+    kind: 'attack',
+    key: 'longsword',
+    target: 15,
+  });
+  assert.equal(longsword.status, 200);
+});
+
+Deno.test('injuries: a save the injury does not name keeps its normal odds', async () => {
+  const { deps } = world({ injuries: [LOST_ARM] });
+  const save = await call(deps, 'token-player', { action: 'preview', ...athletics, kind: 'save', key: 'str' });
+  assert.equal(save.body.mode, 'normal');
 });

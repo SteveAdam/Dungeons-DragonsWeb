@@ -110,6 +110,7 @@ export function DmControls({
             combatant={selected}
             combatants={combatants}
             marks={combat.marks}
+            round={combat.round}
             busy={busy}
             error={error}
             onAction={onAction}

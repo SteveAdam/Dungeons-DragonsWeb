@@ -25,6 +25,8 @@ const PathRequestQueue = lazy(() =>
 );
 // P6-7: steps completed automatically by play
 const PathFeed = lazy(() => import('../../characters/paths/dm/PathFeed').then(m => ({ default: m.PathFeed })));
+// P6-8: "Cure this injury?" prompts
+const CureOffers = lazy(() => import('../../characters/injuries/CureOffers').then(m => ({ default: m.CureOffers })));
 
 const thousands = (n: number) => n.toLocaleString('en');
 
@@ -137,6 +139,7 @@ export function PartyTab({ campaignId, dmMode }: Props) {
           <DowntimeDesk campaignId={campaignId} characters={characters.data} />
           <PathRequestQueue campaignId={campaignId} characters={characters.data} />
           <PathFeed campaignId={campaignId} />
+          <CureOffers campaignId={campaignId} />
         </Suspense>
       )}
 

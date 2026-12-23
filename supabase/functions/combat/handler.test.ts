@@ -291,6 +291,7 @@ function world(
     loadCharacter: id => Promise.resolve(characters[id] ?? null),
     loadEffects: () => Promise.resolve([]),
     loadItems: () => Promise.resolve(GEAR),
+    loadInjuries: () => Promise.resolve([]),
     gameSeconds: () => Promise.resolve(0),
     itemRequirements: () => Promise.resolve(true),
     loadMonster: ref => Promise.resolve(ref === 'srd:raider' ? structured(RAIDER) : null),

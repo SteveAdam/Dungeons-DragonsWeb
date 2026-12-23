@@ -7,10 +7,11 @@ import { StatBlock } from '../../library/StatBlock';
 import styles from '../Combat.module.css';
 import { ConditionDialog } from './ConditionDialog';
 import { EditHpDialog } from './EditHpDialog';
+import { ApplyInjuryDialog } from '../../characters/injuries/ApplyInjuryDialog';
 import { HealthDialog, type HealthMode } from './HealthDialog';
 import { timerText, type DmAction } from './dmText';
 
-type Open = HealthMode | 'condition' | 'hp' | null;
+type Open = HealthMode | 'condition' | 'hp' | 'injury' | null;
 
 function Notes({ combatant, busy, onAction }: { combatant: DmCombatant; busy: boolean; onAction: DmAction }) {
   const [text, setText] = useState(combatant.notes);
@@ -55,6 +56,7 @@ export function DmCombatantPanel({
   combatant,
   combatants,
   marks,
+  round = 0,
   busy,
   error,
   onAction,
@@ -66,6 +68,8 @@ export function DmCombatantPanel({
   combatant: DmCombatant;
   combatants: readonly DmCombatant[];
   marks: readonly CombatMark[];
+  /** P6-8: the round, for the injury's "what happened". */
+  round?: number;
   busy: boolean;
   onAction: DmAction;
 }) {
@@ -122,6 +126,11 @@ export function DmCombatantPanel({
         <button type="button" className={styles.smallButton} disabled={busy} onClick={() => setOpen('hp')}>
           Edit hit points
         </button>
+        {c.kind === 'character' && c.characterId && (
+          <button type="button" className={styles.smallButton} disabled={busy} onClick={() => setOpen('injury')}>
+            Apply injury
+          </button>
+        )}
         <button
           type="button"
           className={styles.smallButton}
@@ -184,6 +193,16 @@ export function DmCombatantPanel({
           busy={busy}
           error={error}
           onAction={onAction}
+          onClose={() => setOpen(null)}
+          onApplyInjury={c.kind === 'character' && c.characterId ? () => setOpen('injury') : undefined}
+        />
+      )}
+      {open === 'injury' && c.characterId && (
+        <ApplyInjuryDialog
+          campaignId={campaignId}
+          characterId={c.characterId}
+          characterName={c.name}
+          context={round > 0 ? `in round ${round}` : ''}
           onClose={() => setOpen(null)}
         />
       )}

@@ -58,9 +58,11 @@ interface Props {
   dmMode: boolean;
   /** P4-10: a spectator sees the pack and its handouts, with every other control off. */
   readOnly?: boolean;
+  /** P6-8: carried items an injury locks, with the injuries' names (computeSheet's lockedItems). */
+  lockedItems?: readonly { id: string; reasons: string[] }[];
 }
 
-export function PackTab({ campaignId, character, effects, clock, dmMode, readOnly = false }: Props) {
+export function PackTab({ campaignId, character, effects, clock, dmMode, readOnly = false, lockedItems = [] }: Props) {
   // P4-10: the DM can stop players giving items to each other; the DM still can
   const gifting = useCampaign(campaignId).data?.settings?.allowItemGifting !== false || dmMode;
   const items = useCharacterItems(character.id);
@@ -144,6 +146,7 @@ export function PackTab({ campaignId, character, effects, clock, dmMode, readOnl
                       effects={allEffects}
                       clock={clock}
                       attunedCount={attunedCount}
+                      injuryReasons={lockedItems.find(l => l.id === item.id)?.reasons ?? []}
                     />
                     <div className={styles.actions}>
                       {item.bound ? (
@@ -258,6 +261,7 @@ function ItemRow({
   effects,
   clock,
   attunedCount,
+  injuryReasons = [],
 }: {
   campaignId: string;
   item: Item;
@@ -265,6 +269,7 @@ function ItemRow({
   effects: readonly Effect[];
   clock: GameClock;
   attunedCount: number;
+  injuryReasons?: readonly string[];
 }) {
   const equip = useEquipItem(campaignId);
   const attune = useAttuneItem(campaignId);
@@ -303,6 +308,12 @@ function ItemRow({
                 ? `Usable thanks to ${lifted.name}`
                 : `Needs ${check.results.map(r => `${ABILITY_SHORT[r.stat]} ${r.required}`).join(', ')}: met`}
           </span>
+        </p>
+      )}
+      {injuryReasons.length > 0 && (
+        <p className={styles.locked}>
+          <Lock {...ICON_PROPS} />
+          <span>{`Locked while this lasts: ${injuryReasons.join(', ')}`}</span>
         </p>
       )}
       {item.damaged && <p className={styles.alert}>This item’s rules could not be read; ask the DM to fix them.</p>}
