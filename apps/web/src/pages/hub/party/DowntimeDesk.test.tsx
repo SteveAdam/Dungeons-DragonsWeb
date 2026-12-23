@@ -73,6 +73,7 @@ const activity = (over: Partial<downtime.DowntimeActivity> = {}): downtime.Downt
   outcome: null,
   linkedItemRef: null,
   checkRequestId: null,
+  pathStepId: null,
   createdAt: '2026-12-23T10:00:00Z',
   ...over,
 });

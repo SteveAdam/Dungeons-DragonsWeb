@@ -48,6 +48,7 @@ export const PATH_STEP_KINDS = [
   'downtime_days',
   'pass_check',
   'complete_quest',
+  'defeat_monster',
   'dm_approval',
 ] as const;
 export type PathStepKind = (typeof PATH_STEP_KINDS)[number];

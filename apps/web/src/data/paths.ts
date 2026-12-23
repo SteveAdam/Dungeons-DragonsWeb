@@ -31,6 +31,9 @@ export interface StepResult {
   note: string;
   check?: { requestId: string; rollId: string; total: number; dc: number; success: boolean };
   override?: boolean;
+  /** P6-7: completed by a play event, not by the DM. */
+  auto?: boolean;
+  event?: { id: number; kind: string; text: string; at: string };
 }
 
 /** What completing a path did. */
@@ -393,6 +396,48 @@ export async function listPathNotices(characterId: string): Promise<PathNotice[]
     createdAt: r.created_at,
     seen: r.seen_at !== null,
   }));
+}
+
+/** P6-7, DM only: a step completed automatically by a play event. */
+export interface PathFeedEntry {
+  id: number;
+  characterId: string;
+  characterName: string;
+  pathId: string;
+  pathName: string;
+  stepTitle: string;
+  eventText: string;
+  at: string;
+}
+
+/** P6-7, DM only: the latest automatic completions, newest first, from the path log. */
+export async function listPathFeed(campaignId: string): Promise<PathFeedEntry[]> {
+  const rows = (await call(() =>
+    supabase
+      .from('path_audit')
+      .select('id, character_id, path_id, details, at')
+      .eq('campaign_id', campaignId)
+      .eq('action', 'step_completed')
+      .filter('details->>auto', 'eq', 'true')
+      .order('at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(20),
+  )) as { id: number; character_id: string; path_id: string | null; details: Json; at: string }[];
+  return rows.map(r => {
+    const d = (r.details ?? {}) as Record<string, unknown>;
+    const event = (d.event ?? {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    return {
+      id: r.id,
+      characterId: r.character_id,
+      characterName: str(d.characterName),
+      pathId: r.path_id ?? '',
+      pathName: str(d.pathName),
+      stepTitle: str(d.title),
+      eventText: str(event.text),
+      at: r.at,
+    };
+  });
 }
 
 /** The player marks their character's notices seen. */

@@ -21,7 +21,7 @@ import type { DmPath, PathRequest, PathTemplate } from '../../../../data/paths';
 import { useCustomContent } from '../../../../hooks/useCustomContent';
 import { useCharacterItems } from '../../../../hooks/useItems';
 import { usePathAction, usePathTemplates } from '../../../../hooks/usePaths';
-import { GOAL_KIND_NAMES, goalText, MODE_NAMES, REWARD_KIND_NAMES, STEP_KIND_NAMES } from '../pathText';
+import { GOAL_KIND_NAMES, goalText, MODE_NAMES, REWARD_KIND_NAMES, STEP_AUTO, STEP_KIND_NAMES } from '../pathText';
 import restStyles from '../../rest/rest.module.css';
 import styles from '../paths.module.css';
 import {
@@ -500,6 +500,8 @@ function StepParams({ id, step, onChange }: { id: string; step: FormStep; onChan
       return number('days', 'Days', 1, 365);
     case 'complete_quest':
       return text('quest', 'Quest');
+    case 'defeat_monster':
+      return text('monster', 'Monster');
     case 'pass_check':
       return (
         <>
@@ -580,6 +582,7 @@ function StepsStage({ id, steps, onChange }: { id: string; steps: FormStep[]; on
             <div className={styles.row}>
               <StepParams id={`${id}-step-${s.key}`} step={s} onChange={params => put(i, { params })} />
             </div>
+            <p className={styles.meta}>{STEP_AUTO[s.kind]}</p>
             <div className={styles.row}>
               <label className={restStyles.check}>
                 <input

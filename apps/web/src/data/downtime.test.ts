@@ -9,6 +9,7 @@ import {
   completeActivity,
   daysSpent,
   editActivity,
+  linkActivityStep,
   listActivities,
   listPeriods,
   openPeriod,
@@ -60,6 +61,17 @@ const ACTIVITY = {
 };
 
 beforeEach(() => vi.clearAllMocks());
+
+describe('P6-7: linking an activity to a path step', () => {
+  it('links and unlinks, and reads the link back', async () => {
+    vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: { ...ACTIVITY, path_step_id: 's1' }, error: null } as never);
+    expect((await linkActivityStep('a1', 's1')).pathStepId).toBe('s1');
+    expect(supabase.rpc).toHaveBeenLastCalledWith('link_activity_step', { p_activity: 'a1', p_step: 's1' });
+    vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: ACTIVITY, error: null } as never);
+    expect((await linkActivityStep('a1', null)).pathStepId).toBeNull();
+    expect(supabase.rpc).toHaveBeenLastCalledWith('link_activity_step', { p_activity: 'a1', p_step: null });
+  });
+});
 
 describe('reading downtime', () => {
   it('lists periods newest first, and activities of a period', async () => {

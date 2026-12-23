@@ -59,7 +59,11 @@ const MENDING: paths.PlayerPath = {
       state: 'done',
       optional: false,
       dependsOn: [],
-      result: { note: 'Met in Mourning Wood' },
+      result: {
+        note: 'Met in Mourning Wood',
+        auto: true,
+        event: { id: 1, kind: 'meet_npc', text: 'Heard the Moonwell elder speak', at: '' },
+      },
     },
     {
       id: 's3',
@@ -146,6 +150,7 @@ describe('the Paths tab, for the character’s player', () => {
     expect(within(reqs).getByText('You are level 5')).toBeInTheDocument();
     const steps = screen.getByRole('region', { name: 'Steps' });
     expect(within(steps).getByText('Met in Mourning Wood')).toBeInTheDocument();
+    expect(within(steps).getByText('Done by itself: Heard the Moonwell elder speak')).toBeInTheDocument();
     expect(within(steps).getAllByRole('listitem')).toHaveLength(3);
     expect(
       await screen.findByText(/Your bonus \+6: 45% chance\. Opens once the steps before it are done\./),

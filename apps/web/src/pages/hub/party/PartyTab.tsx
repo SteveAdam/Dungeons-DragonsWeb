@@ -23,6 +23,8 @@ const DowntimeDesk = lazy(() => import('./DowntimeDesk').then(m => ({ default: m
 const PathRequestQueue = lazy(() =>
   import('../../characters/paths/dm/PathRequestQueue').then(m => ({ default: m.PathRequestQueue })),
 );
+// P6-7: steps completed automatically by play
+const PathFeed = lazy(() => import('../../characters/paths/dm/PathFeed').then(m => ({ default: m.PathFeed })));
 
 const thousands = (n: number) => n.toLocaleString('en');
 
@@ -134,6 +136,7 @@ export function PartyTab({ campaignId, dmMode }: Props) {
           <RestQueue campaignId={campaignId} characters={characters.data} />
           <DowntimeDesk campaignId={campaignId} characters={characters.data} />
           <PathRequestQueue campaignId={campaignId} characters={characters.data} />
+          <PathFeed campaignId={campaignId} />
         </Suspense>
       )}
 

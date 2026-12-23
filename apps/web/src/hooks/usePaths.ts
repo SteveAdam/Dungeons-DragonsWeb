@@ -14,6 +14,7 @@ import {
   deletePathTemplate,
   hideStep,
   listMyPaths,
+  listPathFeed,
   listPathNotices,
   listPathRequests,
   listPathsDm,
@@ -49,6 +50,14 @@ export const usePathRequests = (campaignId: string, enabled = true) =>
   useQuery({
     queryKey: queryKeys.pathRequests(campaignId),
     queryFn: () => listPathRequests(campaignId),
+    enabled: enabled && !!campaignId,
+  });
+
+/** P6-7, DM only: steps completed automatically by play events. */
+export const usePathFeed = (campaignId: string, enabled = true) =>
+  useQuery({
+    queryKey: queryKeys.pathFeed(campaignId),
+    queryFn: () => listPathFeed(campaignId),
     enabled: enabled && !!campaignId,
   });
 

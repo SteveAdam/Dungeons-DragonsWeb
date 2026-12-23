@@ -1544,6 +1544,47 @@ end $$;`,
 create policy "mutation: anyone reads" on path_templates for select to authenticated using (true);`,
     fails: ['T110'],
   },
+  {
+    name: 'players can write path events (P6-7)',
+    why: 'a player could invent an event (a level, an item, a visit) and complete their own steps',
+    sql: `grant insert on path_events to authenticated;
+create policy "mutation: anyone writes" on path_events for insert to authenticated with check (true);`,
+    fails: ['T111'],
+  },
+  {
+    name: 'the same event is recorded twice (P6-7)',
+    why: 'entering the same region or getting the same item back would count again',
+    sql: `alter table path_events drop constraint path_events_character_id_kind_source_source_id_key;
+do $m$ begin
+  execute replace(pg_get_functiondef('public.path_record_event(uuid, uuid, text, text[], int, text, text, text)'::regprocedure),
+                  'on conflict (character_id, kind, source, source_id) do nothing', 'on conflict do nothing');
+end $m$;`,
+    fails: ['T111'],
+  },
+  {
+    name: 'automatic progress ignores the steps before (P6-7)',
+    why: 'a step would complete out of order, before the steps it waits on',
+    sql: `create or replace function public.path_step_matches(
+  p_kind text, p_params jsonb, p_step uuid, p_check uuid, p_keys text[], p_value int
+) returns boolean language sql immutable as $$ select true $$;`,
+    fails: ['T111'],
+  },
+  {
+    name: 'an undone step is completed again by the same event (P6-7)',
+    why: 'the DM could never undo an automatic completion: the next progress run would redo it',
+    sql: `alter table path_event_matches drop constraint path_event_matches_pkey;
+create or replace rule "mutation: forget matches" as on insert to path_event_matches do instead nothing;`,
+    fails: ['T111'],
+  },
+  {
+    name: 'hidden steps complete automatically (P6-7)',
+    why: 'an event would complete, and so reveal, a step the DM has kept hidden',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.path_progress(uuid)'::regprocedure),
+                  'st.state in (''revealed'', ''in_progress'')', 'st.state in (''hidden'', ''revealed'', ''in_progress'')');
+end $m$;`,
+    fails: ['T111'],
+  },
 ];
 
 const dbContainerRunning = () =>

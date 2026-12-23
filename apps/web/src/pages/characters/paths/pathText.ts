@@ -25,7 +25,22 @@ export const STEP_KIND_NAMES: Record<PathStepKind, string> = {
   downtime_days: 'Downtime days',
   pass_check: 'Pass a check',
   complete_quest: 'Complete a quest',
+  defeat_monster: 'Defeat a monster',
   dm_approval: 'DM approval',
+};
+
+/** P6-7: how a step of each kind gets done (the database triggers in 0048). */
+export const STEP_AUTO: Record<PathStepKind, string> = {
+  reach_level: 'Done by itself when the character’s new level is applied.',
+  know_spell: 'Done by itself when the spell is added to the sheet.',
+  meet_npc: 'Done by itself when you say a line as this NPC to the character’s group (the name must match).',
+  obtain_item: 'Done by itself when an item of this name (or SRD id) becomes the character’s.',
+  visit_place: 'Done by itself when the character’s group enters a region or map of this name.',
+  downtime_days: 'Done by itself when a downtime activity linked to this step finishes with at least these days.',
+  pass_check: 'Done by itself when the check you ask for is rolled and passed.',
+  complete_quest: 'You tick this off yourself.',
+  defeat_monster: 'You tick this off yourself (combat will do it later).',
+  dm_approval: 'You tick this off yourself.',
 };
 
 export const STEP_STATE_NAMES: Record<PathStepState, string> = {
@@ -109,6 +124,8 @@ export function stepDetail(step: Pick<PlayerPathStep, 'kind' | 'params'>): strin
       return p.skill ? `${checkName(p.skill)} check${p.dc ? `, DC ${s(p.dc)}` : ''}` : '';
     case 'complete_quest':
       return s(p.quest);
+    case 'defeat_monster':
+      return s(p.monster);
     case 'dm_approval':
       return '';
   }

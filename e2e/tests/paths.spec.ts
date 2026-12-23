@@ -1,8 +1,31 @@
 // P6-6: an ability path, end to end. The player asks for a path from the character's Paths tab; the DM creates it
 // from the request in the Party tab, with one step shown and one hidden; the player sees only the shown step (not in
 // the page, not in the network response); the DM reveals the hidden one and the player is told, live.
+// P6-7: a path moves on by itself. The bloom arrives before the group reaches the wood; once the group enters the
+// Mourning Wood both steps complete, in order, without the DM touching the path, and a second visit changes nothing.
 import { expect, test } from '@playwright/test';
-import { createCampaignWithPlayers, createCharacter, person } from './helpers';
+import { createCampaignWithPlayers, createCharacter, insert, person, rollFunction, rpc, stack } from './helpers';
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+const FIGHTER = {
+  species: 'Dwarf',
+  cls: 'Fighter',
+  background: 'Soldier',
+  scores: [
+    ['Strength', '15'],
+    ['Dexterity', '13'],
+    ['Constitution', '14'],
+    ['Intelligence', '8'],
+    ['Wisdom', '12'],
+    ['Charisma', '10'],
+  ] as [string, string][],
+  plus2: 'Strength',
+  plus1: 'Constitution',
+  skills: ['Perception', 'Survival'],
+};
 
 test('a path: request, approval from the request, a hidden step kept hidden, then revealed', async ({ browser }) => {
   test.setTimeout(300_000);
@@ -99,5 +122,132 @@ test('a path: request, approval from the request, a hidden step kept hidden, the
     await expect(
       playerPage.getByRole('region', { name: 'Steps' }).getByText('The price of the secret grove'),
     ).toBeVisible();
+  });
+});
+
+test('a path moves on by itself: a bloom, then the Mourning Wood, both steps done in order', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const dm = await person(browser, 'auto-dm');
+  const player = await person(browser, 'auto-tolin');
+  let campaignId = '';
+  let tolin = '';
+  let map = '';
+  let wood = '';
+  let group = '';
+
+  await test.step('1. Tolin in a group, a map with the Mourning Wood, and a path with two steps', async () => {
+    campaignId = await createCampaignWithPlayers(dm, [player]);
+    tolin = await createCharacter(player, campaignId, { name: 'Tolin', ...FIGHTER });
+    const token = await dm.token();
+    const image = `${campaignId}/paths.png`;
+    const upload = await fetch(`${stack.url}/storage/v1/object/maps/${image}`, {
+      method: 'POST',
+      headers: { apikey: stack.anonKey, Authorization: `Bearer ${token}`, 'Content-Type': 'image/png' },
+      body: PNG,
+    });
+    expect(upload.status, await upload.clone().text()).toBe(200);
+    map = (
+      await insert(token, 'maps', {
+        campaign_id: campaignId,
+        name: 'The Vale',
+        image_path: image,
+        width: 2000,
+        height: 1400,
+        visible_to_players: true,
+      })
+    ).id as string;
+    wood = (
+      await insert(token, 'regions', {
+        map_id: map,
+        name: 'Mourning Wood',
+        cx: 1000,
+        cy: 700,
+        radius: 400,
+        visible_to_players: true,
+      })
+    ).id as string;
+    group = (await rpc(token, 'create_group', { p_campaign: campaignId, p_name: 'The Menders' })).body as string;
+    const joined = await rpc(token, 'assign_character', { p_character: tolin, p_group: group });
+    expect(joined.status, JSON.stringify(joined.body)).toBe(204);
+    const made = await rpc(token, 'create_path', {
+      p_character: tolin,
+      p_goal: { kind: 'spell', ref: 'Moonwell Mending' },
+      p_path: {
+        name: 'The Art of Mending',
+        mode: 'variant',
+        steps: [
+          {
+            kind: 'visit_place',
+            title: 'Reach the Mourning Wood',
+            state: 'revealed',
+            params: { place: 'Mourning Wood' },
+          },
+          {
+            kind: 'obtain_item',
+            title: 'Bring a heartroot bloom',
+            state: 'revealed',
+            params: { item: 'Heartroot bloom' },
+            dependsOn: ['#0'],
+          },
+        ],
+      },
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+  });
+
+  await test.step('2. The bloom comes first: its step waits for the wood', async () => {
+    await player.page.goto(`/campaigns/${campaignId}/characters/${tolin}/paths`);
+    const steps = player.page.getByRole('region', { name: 'Steps' });
+    await expect(steps.getByText('Reach the Mourning Wood')).toBeVisible();
+    const token = await dm.token();
+    const item = await rpc(token, 'create_item', {
+      p_campaign: campaignId,
+      p_name: 'Heartroot Bloom',
+      p_kind: 'quest',
+      p_definition: {},
+      p_owner_type: 'character',
+      p_owner_id: tolin,
+    });
+    expect(item.status, JSON.stringify(item.body)).toBe(200);
+    await player.page.reload();
+    await expect(steps.getByRole('listitem').filter({ hasText: 'Bring a heartroot bloom' })).toContainText('To do');
+  });
+
+  await test.step('3. The group enters the wood: both steps complete, the player is told, live', async () => {
+    const token = await dm.token();
+    const moved = await rollFunction(token, {
+      action: 'move-group',
+      campaignId,
+      groupId: group,
+      mapId: map,
+      regionId: wood,
+    });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    const page = player.page;
+    await expect(page.getByText('Step done on The Art of Mending: Bring a heartroot bloom.').first()).toBeVisible({
+      timeout: 20_000,
+    });
+    const steps = page.getByRole('region', { name: 'Steps' });
+    await expect(steps.getByText('Done by itself: Entered Mourning Wood')).toBeVisible();
+    await expect(steps.getByText('Done by itself: Came to own Heartroot Bloom')).toBeVisible();
+  });
+
+  await test.step('4. The DM sees both in the feed, in order; a second visit adds nothing', async () => {
+    const token = await dm.token();
+    const again = await rollFunction(token, {
+      action: 'move-group',
+      campaignId,
+      groupId: group,
+      mapId: map,
+      regionId: wood,
+    });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    const page = dm.page;
+    await page.goto(`/campaigns/${campaignId}/party`);
+    const feed = page.getByRole('region', { name: 'Steps completed automatically' });
+    const items = feed.getByRole('listitem');
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toContainText('Bring a heartroot bloom');
+    await expect(items.nth(1)).toContainText('Reach the Mourning Wood');
   });
 });

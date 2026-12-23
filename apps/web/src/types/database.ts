@@ -958,6 +958,7 @@ export type Database = {
           outcome: Json | null;
           linked_item_ref: string | null;
           check_request_id: string | null;
+          path_step_id: string | null;
           created_by: string | null;
           created_at: string;
           approved_at: string | null;
@@ -979,6 +980,7 @@ export type Database = {
           outcome?: Json | null;
           linked_item_ref?: string | null;
           check_request_id?: string | null;
+          path_step_id?: string | null;
           created_by?: string | null;
           created_at?: string;
           approved_at?: string | null;
@@ -1000,6 +1002,7 @@ export type Database = {
           outcome?: Json | null;
           linked_item_ref?: string | null;
           check_request_id?: string | null;
+          path_step_id?: string | null;
           created_by?: string | null;
           created_at?: string;
           approved_at?: string | null;
@@ -2670,6 +2673,23 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
+        Relationships: [];
+      };
+      path_events: {
+        Row: {
+          at: string;
+          campaign_id: string;
+          character_id: string;
+          id: number;
+          keys: string[];
+          kind: string;
+          source: string;
+          source_id: string;
+          text: string;
+          value: number | null;
+        };
+        Insert: never;
+        Update: never;
         Relationships: [];
       };
       path_notices: {
@@ -4499,6 +4519,10 @@ export type Database = {
       };
       delete_path_template: { Args: { p_template: string }; Returns: undefined };
       mark_path_notices_seen: { Args: { p_character: string }; Returns: number };
+      link_activity_step: {
+        Args: { p_activity: string; p_step: string };
+        Returns: Database['public']['Tables']['downtime_activities']['Row'];
+      };
       get_paths_dm: { Args: { p_campaign: string; p_character?: string }; Returns: Json };
       request_path: {
         Args: { p_character: string; p_goal: Json; p_reason?: string };

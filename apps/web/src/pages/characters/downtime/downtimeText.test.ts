@@ -18,6 +18,7 @@ const activity = (over: Partial<DowntimeActivity> = {}): DowntimeActivity => ({
   outcome: null,
   linkedItemRef: null,
   checkRequestId: null,
+  pathStepId: null,
   createdAt: '2026-12-23T10:00:00Z',
   ...over,
 });

@@ -56,6 +56,8 @@ export interface DowntimeActivity {
   outcome: ActivityOutcome | null;
   linkedItemRef: string | null;
   checkRequestId: string | null;
+  /** P6-7: the path step (downtime_days) this activity counts toward. */
+  pathStepId: string | null;
   createdAt: string;
 }
 
@@ -87,6 +89,7 @@ type ActivityRow = {
   outcome: Json | null;
   linked_item_ref: string | null;
   check_request_id: string | null;
+  path_step_id?: string | null;
   created_at: string;
 };
 
@@ -160,6 +163,7 @@ export function toActivity(r: ActivityRow): DowntimeActivity {
     outcome: toOutcome(r.outcome),
     linkedItemRef: r.linked_item_ref,
     checkRequestId: r.check_request_id,
+    pathStepId: r.path_step_id ?? null,
     createdAt: r.created_at,
   };
 }
@@ -346,6 +350,15 @@ export async function completeActivity(activityId: string, c: Completion): Promi
 
 export async function cancelActivity(activityId: string): Promise<DowntimeActivity> {
   return toActivity((await call(() => supabase.rpc('cancel_activity', { p_activity: activityId }))) as ActivityRow);
+}
+
+/** P6-7: the activity counts toward a downtime step on one of the character's paths (null unlinks it). */
+export async function linkActivityStep(activityId: string, stepId: string | null): Promise<DowntimeActivity> {
+  return toActivity(
+    (await call(() =>
+      supabase.rpc('link_activity_step', { p_activity: activityId, p_step: stepId as string }),
+    )) as ActivityRow,
+  );
 }
 
 /** Any change to the campaign's periods or (readable) activities. */

@@ -225,6 +225,9 @@ export function PathEditor({
                       {i + 1}. {stepTitle(s)} <span className={styles.lineState}>({STEP_STATE_NAMES[s.state]})</span>
                     </span>
                     {detail && <span className={styles.lineState}>{detail}</span>}
+                    {s.result?.auto && s.result.event?.text && (
+                      <span className={styles.lineState}>Done automatically: {s.result.event.text}</span>
+                    )}
                     {s.result?.check && (
                       <span className={styles.lineState}>
                         Rolled {s.result.check.total} against DC {s.result.check.dc}

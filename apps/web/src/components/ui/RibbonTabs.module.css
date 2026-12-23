@@ -56,10 +56,15 @@
     font-size: 1rem;
   }
 
-  /* Five or more ribbons do not fit one phone row (the hub has seven): they wrap, three to a row. */
-  .tabs:has(> .tab:nth-child(5)) {
+  /* Four or more ribbons do not fit one phone row (a sheet without spells has four, the hub seven): four wrap two
+     to a row, five or more three to a row. */
+  .tabs:has(> .tab:nth-child(4)) {
     flex-wrap: wrap;
     row-gap: 0.4rem;
+  }
+
+  .tabs:has(> .tab:nth-child(4)) .tab {
+    flex: 1 1 40%;
   }
 
   .tabs:has(> .tab:nth-child(5)) .tab {

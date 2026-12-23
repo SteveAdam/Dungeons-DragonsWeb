@@ -11,6 +11,7 @@ import {
   declineRequest,
   deletePathTemplate,
   hideStep,
+  listPathFeed,
   listPathNotices,
   listPathTemplates,
   markPathNoticesSeen,
@@ -221,6 +222,46 @@ describe('P6-6 additions', () => {
     ok(1);
     await markPathNoticesSeen('ch1');
     expect(rpc).toHaveBeenLastCalledWith('mark_path_notices_seen', { p_character: 'ch1' });
+  });
+});
+
+describe('P6-7: the automatic progress feed', () => {
+  it('reads the automatic completions from the path log, newest first', async () => {
+    const q = fakeQuery({
+      data: [
+        {
+          id: 7,
+          character_id: 'ch1',
+          path_id: 'p1',
+          details: {
+            auto: true,
+            title: 'Reach the wood',
+            pathName: 'The moonwell road',
+            characterName: 'Ada',
+            event: { id: 3, kind: 'visit_place', text: 'Entered the Mourning Wood', at: 'x' },
+          },
+          at: '2026-12-23T10:00:00Z',
+        },
+      ],
+      error: null,
+    });
+    vi.mocked(supabase.from).mockReturnValueOnce(q as never);
+    expect(await listPathFeed('c1')).toEqual([
+      {
+        id: 7,
+        characterId: 'ch1',
+        characterName: 'Ada',
+        pathId: 'p1',
+        pathName: 'The moonwell road',
+        stepTitle: 'Reach the wood',
+        eventText: 'Entered the Mourning Wood',
+        at: '2026-12-23T10:00:00Z',
+      },
+    ]);
+    expect(supabase.from).toHaveBeenCalledWith('path_audit');
+    expect(q.eq).toHaveBeenCalledWith('campaign_id', 'c1');
+    expect(q.eq).toHaveBeenCalledWith('action', 'step_completed');
+    expect(q.filter).toHaveBeenCalledWith('details->>auto', 'eq', 'true');
   });
 });
 

@@ -160,6 +160,9 @@ export function PathDetail({
                     </span>
                     {detail && <span className={styles.lineState}>{detail}</span>}
                     {note && <span className={styles.lineState}>{note}</span>}
+                    {s.result?.auto && s.result.event?.text && (
+                      <span className={styles.lineState}>Done by itself: {s.result.event.text}</span>
+                    )}
                   </span>
                   <span className={styles.lineState}>{STEP_STATE_NAMES[s.state]}</span>
                 </li>

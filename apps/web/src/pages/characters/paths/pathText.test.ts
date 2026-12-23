@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerPath } from '../../../data/paths';
-import { chainNodes, requirementLine, rewardOpText, rewardResultText, stepDetail, stepTitle } from './pathText';
+import { PATH_STEP_KINDS } from '@dnd-manager/rules-engine';
+import {
+  chainNodes,
+  STEP_AUTO,
+  STEP_KIND_NAMES,
+  requirementLine,
+  rewardOpText,
+  rewardResultText,
+  stepDetail,
+  stepTitle,
+} from './pathText';
 
 // a made-up path, as get_my_paths gives it (revealed steps only)
 const path = (over: Partial<PlayerPath> = {}): Pick<PlayerPath, 'goal' | 'requirements' | 'steps' | 'status'> => ({
@@ -100,5 +110,16 @@ describe('words', () => {
       'Learned Moonwell Mending.',
     );
     expect(rewardResultText(null)).toBe('');
+  });
+});
+
+describe('P6-7: how steps get done', () => {
+  it('every step kind says whether play completes it or the DM does', () => {
+    for (const k of PATH_STEP_KINDS) {
+      expect(STEP_KIND_NAMES[k]).toBeTruthy();
+      expect(STEP_AUTO[k]).toMatch(/^(Done by itself when|You tick this off yourself)/);
+    }
+    expect(STEP_AUTO.defeat_monster).toBe('You tick this off yourself (combat will do it later).');
+    expect(stepDetail({ kind: 'defeat_monster', params: { monster: 'The bog hag' } })).toBe('The bog hag');
   });
 });

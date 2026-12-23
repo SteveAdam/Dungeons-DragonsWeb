@@ -8,6 +8,7 @@ import {
   closePeriod,
   completeActivity,
   editActivity,
+  linkActivityStep,
   listActivities,
   listPeriods,
   openPeriod,
@@ -63,7 +64,8 @@ export type DowntimeAction =
   | { action: 'spend'; activityId: string; days: number }
   | { action: 'check'; activityId: string }
   | { action: 'complete'; activityId: string; completion: Completion }
-  | { action: 'cancel'; activityId: string };
+  | { action: 'cancel'; activityId: string }
+  | { action: 'link'; activityId: string; stepId: string | null };
 
 function run(a: DowntimeAction): Promise<unknown> {
   switch (a.action) {
@@ -85,6 +87,8 @@ function run(a: DowntimeAction): Promise<unknown> {
       return completeActivity(a.activityId, a.completion);
     case 'cancel':
       return cancelActivity(a.activityId);
+    case 'link':
+      return linkActivityStep(a.activityId, a.stepId);
   }
 }
 
@@ -94,6 +98,11 @@ export function useDowntimeAction(campaignId: string) {
     mutationFn: run,
     onSettled: (_data, _error, a) => {
       void client.invalidateQueries({ queryKey: ['campaigns', campaignId, 'downtime'] });
+      // P6-7: finishing a linked activity can complete a path step
+      if (a.action === 'complete' || a.action === 'link') {
+        void client.invalidateQueries({ queryKey: ['campaigns', campaignId, 'paths'] });
+        void client.invalidateQueries({ queryKey: ['characters'] });
+      }
       if (a.action === 'approve') {
         void client.invalidateQueries({ queryKey: queryKeys.wallets(campaignId) });
         void client.invalidateQueries({ queryKey: queryKeys.ledger(campaignId) });

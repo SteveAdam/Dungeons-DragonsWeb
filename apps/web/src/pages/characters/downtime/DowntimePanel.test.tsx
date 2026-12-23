@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as downtime from '../../../data/downtime';
+import * as paths from '../../../data/paths';
 import { axeViolations } from '../../../test/axe';
 import { DowntimePanel } from './DowntimePanel';
 
@@ -14,6 +15,12 @@ vi.mock('../../../data/downtime', async importOriginal => ({
   proposeActivity: vi.fn(),
   spendDays: vi.fn(),
   cancelActivity: vi.fn(),
+  linkActivityStep: vi.fn(),
+}));
+// P6-7: the paths an activity can count toward
+vi.mock('../../../data/paths', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../data/paths')>()),
+  listMyPaths: vi.fn(async () => []),
 }));
 vi.mock('../../../hooks/useMembers', () => ({ useMyRole: () => ({ data: 'player' }) }));
 // a made-up SRD-shaped weapon: 50 gp
@@ -66,6 +73,7 @@ const activity = (over: Partial<downtime.DowntimeActivity> = {}): downtime.Downt
   outcome: null,
   linkedItemRef: null,
   checkRequestId: null,
+  pathStepId: null,
   createdAt: '2026-12-23T10:00:00Z',
   ...over,
 });
@@ -111,6 +119,59 @@ describe('DowntimePanel', () => {
     await userEvent.click(within(list).getByRole('button', { name: 'Spend' }));
     expect(downtime.spendDays).toHaveBeenCalledWith('a1', 4);
     expect(await axeViolations(screen.getByRole('region', { name: 'Downtime' }))).toEqual([]);
+  });
+
+  it('links an activity to a downtime step the player can see (P6-7)', async () => {
+    vi.mocked(downtime.listActivities).mockResolvedValue([activity({ status: 'in_progress' })]);
+    vi.mocked(downtime.linkActivityStep).mockResolvedValue(activity({ pathStepId: 's2' }));
+    vi.mocked(paths.listMyPaths).mockResolvedValue([
+      {
+        id: 'p1',
+        characterId: 'ch1',
+        name: 'The Art of Mending',
+        goal: { kind: 'spell', ref: 'Regrowth' },
+        mode: 'variant',
+        status: 'active',
+        reward: { kind: 'custom', params: {} },
+        rewardResult: null,
+        requirements: [],
+        steps: [
+          {
+            id: 's1',
+            order: 0,
+            kind: 'visit_place',
+            title: 'The wood',
+            params: {},
+            state: 'done',
+            optional: false,
+            dependsOn: [],
+            result: null,
+          },
+          {
+            id: 's2',
+            order: 1,
+            kind: 'downtime_days',
+            title: 'Study',
+            params: { days: 7 },
+            state: 'revealed',
+            optional: false,
+            dependsOn: [],
+            result: null,
+          },
+        ],
+        createdAt: '',
+        completedAt: null,
+      },
+    ]);
+    show();
+    const select = await screen.findByLabelText('Counts toward a path step');
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map(o => o.textContent),
+    ).toEqual(['None', 'The Art of Mending: Study']);
+    await userEvent.selectOptions(select, 's2');
+    expect(downtime.linkActivityStep).toHaveBeenCalledWith('a1', 's2');
   });
 
   it('proposes an activity', async () => {

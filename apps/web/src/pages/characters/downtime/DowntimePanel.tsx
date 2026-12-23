@@ -16,6 +16,7 @@ import { friendlyMessage } from '../../../data/errors';
 import { useDowntimeAction, useDowntimeActivities, useDowntimeLive, useOpenPeriod } from '../../../hooks/useDowntime';
 import { useSrdArmor, useSrdWeapons } from '../../../hooks/useLibrary';
 import { useMyRole } from '../../../hooks/useMembers';
+import { useMyPaths, usePathsDm } from '../../../hooks/usePaths';
 import { armorItem, weaponItem, type SrdItem } from '../../../lib/srdItem';
 import restStyles from '../rest/rest.module.css';
 import { activityStatus, checkText, coinsText, cpToCoins, daysText, KIND_NAMES, outcomeLines } from './downtimeText';
@@ -33,6 +34,17 @@ export function DowntimePanel({ campaignId, characterId }: Props) {
   const activities = useDowntimeActivities(campaignId, period?.id);
   useDowntimeLive(campaignId);
   const headingId = useId();
+  // P6-7: the downtime steps an activity can count toward (a player sees only the steps shown to them)
+  const role = useMyRole(campaignId).data;
+  const playerPaths = useMyPaths(characterId, !!period && role === 'player');
+  const dmPaths = usePathsDm(campaignId, characterId, !!period && isDm);
+  const steps: StepOption[] = ((isDm ? dmPaths.data : playerPaths.data) ?? [])
+    .filter(p => p.status === 'active' || p.status === 'ready')
+    .flatMap(p =>
+      p.steps
+        .filter(s => s.kind === 'downtime_days' && s.state !== 'done')
+        .map(s => ({ id: s.id, label: `${p.name}: ${s.title.trim() || 'Downtime days'}` })),
+    );
 
   if (open.isPending || open.period === undefined) return null;
   const mine = (activities.data ?? []).filter(a => a.characterId === characterId);
@@ -58,7 +70,14 @@ export function DowntimePanel({ campaignId, characterId }: Props) {
           {mine.length > 0 && (
             <ul className={styles.list} aria-label="Activities">
               {mine.map(a => (
-                <ActivityItem key={a.id} activity={a} campaignId={campaignId} daysLeft={left} isDm={isDm} />
+                <ActivityItem
+                  key={a.id}
+                  activity={a}
+                  campaignId={campaignId}
+                  daysLeft={left}
+                  isDm={isDm}
+                  steps={steps}
+                />
               ))}
             </ul>
           )}
@@ -74,11 +93,13 @@ function ActivityItem({
   campaignId,
   daysLeft,
   isDm,
+  steps,
 }: {
   activity: DowntimeActivity;
   campaignId: string;
   daysLeft: number;
   isDm: boolean;
+  steps: StepOption[];
 }) {
   const id = useId();
   const action = useDowntimeAction(campaignId);
@@ -102,6 +123,28 @@ function ActivityItem({
           <span>{`${a.daysDone} of ${daysText(a.daysRequired)}`}</span>
           <progress className={styles.progress} value={a.daysDone} max={a.daysRequired} />
         </label>
+      )}
+      {a.status !== 'completed' && a.status !== 'cancelled' && (steps.length > 0 || a.pathStepId) && (
+        <div className={restStyles.field}>
+          <label htmlFor={`${id}-step`}>Counts toward a path step</label>
+          <select
+            id={`${id}-step`}
+            className={styles.select}
+            value={a.pathStepId ?? ''}
+            disabled={action.isPending}
+            onChange={e => action.mutate({ action: 'link', activityId: a.id, stepId: e.target.value || null })}
+          >
+            <option value="">None</option>
+            {a.pathStepId && !steps.some(s => s.id === a.pathStepId) && (
+              <option value={a.pathStepId}>A path step</option>
+            )}
+            {steps.map(s => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </div>
       )}
       {a.status === 'completed' && a.outcome && (
         <ul className={restStyles.lines} aria-label={`Outcome: ${a.title}`}>
@@ -151,6 +194,11 @@ function ActivityItem({
       )}
     </li>
   );
+}
+
+interface StepOption {
+  id: string;
+  label: string;
 }
 
 const MAX_TITLE = 80;

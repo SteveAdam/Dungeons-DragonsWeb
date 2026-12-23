@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1511);
+select plan(1550);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2833,7 +2833,7 @@ select tests.act_as_service();
 select lives_ok($$ select roll_for_request(tests.u('user:player'), (select check_request_id from path_steps where id = (select v::uuid from tests.pa_kept where k = 'step:2')), tests.u('char:pa:orla'), 'Arcana', 5, 'normal', '[{"label":"Intelligence","value":5}]') $$, 'T109: the roll function rolls it');
 reset role;
 select tests.act_as('dm');
-select is((complete_step((select v::uuid from tests.pa_kept where k = 'step:2'))).result -> 'check' ->> 'success', 'true', 'T109: the step keeps the passed check');
+select is((select result -> 'check' ->> 'success' from path_steps where id = (select v::uuid from tests.pa_kept where k = 'step:2')), 'true', 'T109: the passed check completes the step by itself (P6-7) and keeps the check');
 select is((select status from paths where id = (select v::uuid from tests.pa_kept where k = 'path')), 'ready', 'T109: every required step done: the path is ready (the optional one aside)');
 
 -- completing adds the spell, through the server, and logs it
@@ -2957,6 +2957,132 @@ select tests.act_as('dm');
 select lives_ok($$ select delete_path_template((select id from path_templates where campaign_id = tests.u('campaign'))) $$, 'T110: the DM deletes the template');
 select is((select count(*)::int from path_templates where campaign_id = tests.u('campaign')), 0, 'T110: it is gone');
 reset role;
+
+-- T111: path triggers (P6-7, 0048). Play events move paths on by themselves: an item given, the group entering a
+-- region, a line said by an NPC, a level applied, a spell learned, a linked downtime activity finished, a check
+-- passed. Steps complete in their dependency order, an event counts once, a hidden step waits for the DM to reveal
+-- it, a step the DM undoes is not completed again by the same event, and nobody but the triggers writes events.
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into characters (id, campaign_id, owner_id, name, xp, level_applied, sheet) values
+  (tests.u('char:pt:ada'), tests.u('campaign'), tests.u('user:player'), 'Ada', 0, 5, '{"className":"Test Hierophant","spells":{"cantrips":[],"prepared":["Bless"]}}'),
+  (tests.u('char:pt:bo'), tests.u('campaign'), tests.u('user:roller'), 'Bo', 0, 5, '{"className":"Test Hierophant"}'),
+  (tests.u('char:pt:cy'), tests.u('campaign'), tests.u('user:player'), 'Cy', 0, 5, '{"className":"Test Hierophant"}');
+insert into entities (id, campaign_id, type, name) values
+  (tests.u('ent:pt:elder'), tests.u('campaign'), 'npc', 'Moonwell Elder');
+insert into regions (id, map_id, name, cx, cy, radius) values
+  (tests.u('region:pt:wood'), tests.u('map:visible'), 'Mourning Wood', 50, 50, 5);
+insert into party_groups (id, campaign_id, name) values (tests.u('grp:pt'), tests.u('campaign'), 'The Menders');
+insert into party_group_members (group_id, character_id, campaign_id) values
+  (tests.u('grp:pt'), tests.u('char:pt:ada'), tests.u('campaign')),
+  (tests.u('grp:pt'), tests.u('char:pt:bo'), tests.u('campaign')),
+  (tests.u('grp:pt'), tests.u('char:pt:cy'), tests.u('campaign'));
+create function tests.give(p_char uuid, p_name text) returns void language sql as $$
+  with e as (insert into entities (campaign_id, type, name) values (tests.u('campaign'), 'item', p_name) returning id)
+  insert into items (entity_id, campaign_id, kind, owner_type, owner_id) select id, tests.u('campaign'), 'quest', 'character', p_char from e
+$$;
+create function tests.pt_step(n int) returns uuid language sql as $$ select v::uuid from tests.pa_kept where k = 'pt:step:' || n $$;
+create function tests.pt_state(n int) returns text language sql as $$ select state from path_steps where id = tests.pt_step(n) $$;
+grant execute on function tests.pt_step(int), tests.pt_state(int) to authenticated, service_role;
+
+select tests.act_as('dm');
+select lives_ok($$ select create_path(tests.u('char:pt:ada'), '{"kind":"spell","ref":"Regrowth"}', $j${
+  "name": "The Art of Mending", "mode": "variant",
+  "steps": [
+    {"kind": "visit_place", "title": "Reach the Mourning Wood", "state": "revealed", "params": {"place": "Mourning Wood"}},
+    {"kind": "obtain_item", "title": "Bring a heartroot bloom", "state": "revealed", "params": {"item": " heartroot BLOOM "}, "dependsOn": ["#0"]},
+    {"kind": "meet_npc", "title": "Find the Moonwell elder", "state": "revealed", "params": {"npc": "moonwell elder"}},
+    {"kind": "reach_level", "title": "Grow stronger", "state": "revealed", "params": {"level": 6}},
+    {"kind": "know_spell", "title": "Learn Guidance", "state": "revealed", "params": {"spell": "Guidance"}},
+    {"kind": "downtime_days", "title": "Study", "state": "revealed", "params": {"days": 3}},
+    {"kind": "pass_check", "title": "Read the runes", "state": "revealed", "params": {"skill": "arcana", "dc": 1}},
+    {"kind": "obtain_item", "title": "The secret moonstone", "params": {"item": "Moonstone"}},
+    {"kind": "defeat_monster", "title": "Face the hag", "state": "revealed", "params": {"monster": "Hag"}}
+  ]
+}$j$::jsonb) $$, 'T111: the DM writes a path with every kind of step (defeat_monster among them)');
+select lives_ok($$ select create_path(tests.u('char:pt:bo'), '{"kind":"custom","text":"A walk"}', '{"name":"Bo''s walk","steps":[{"kind":"visit_place","state":"revealed","params":{"place":"mourning wood"}}]}') $$, 'T111: and a path for Bo, in the same group');
+reset role;
+insert into tests.pa_kept select 'pt:step:' || s.position, s.id::text from path_steps s join paths p on p.id = s.path_id where p.character_id = tests.u('char:pt:ada');
+
+-- dependency order: the bloom comes first, the wood second; both complete, the wood first
+select tests.give(tests.u('char:pt:ada'), 'Heartroot Bloom');
+select is(tests.pt_state(1), 'revealed', 'T111: the bloom step waits for the step before it');
+select is((select count(*)::int from path_events where character_id = tests.u('char:pt:ada') and kind = 'obtain_item'), 1, 'T111: the item is recorded as an event');
+update party_groups set map_id = tests.u('map:visible'), region_id = tests.u('region:pt:wood') where id = tests.u('grp:pt');
+select is(tests.pt_state(0) || ',' || tests.pt_state(1), 'done,done', 'T111: entering the Mourning Wood completes both steps');
+select is((select string_agg(details ->> 'title', ' | ' order by id) from path_audit where character_id = tests.u('char:pt:ada') and action = 'step_completed' and details ->> 'auto' = 'true'), 'Reach the Mourning Wood | Bring a heartroot bloom', 'T111: in their dependency order');
+select is((select result -> 'event' ->> 'text' from path_steps where id = tests.pt_step(0)), 'Entered Mourning Wood', 'T111: the step keeps the event that completed it');
+select is((select s.state from path_steps s join paths p on p.id = s.path_id where p.character_id = tests.u('char:pt:bo')), 'done', 'T111: Bo, in the same group, gets his step too');
+select is((select count(*)::int from path_events where character_id = tests.u('char:pt:cy')), 0, 'T111: Cy, on no path, gets no events');
+
+-- duplicates change nothing
+create table tests.pt_count as select count(*)::int n from path_audit where character_id = tests.u('char:pt:ada');
+update party_groups set region_id = null where id = tests.u('grp:pt');
+update party_groups set region_id = tests.u('region:pt:wood') where id = tests.u('grp:pt');
+select tests.act_as('dm');
+select force_move_item((select id from entities where name = 'Heartroot Bloom'), 'character', tests.u('char:pt:cy'));
+select force_move_item((select id from entities where name = 'Heartroot Bloom'), 'character', tests.u('char:pt:ada'));
+reset role;
+select is((select count(*)::int from path_events where character_id = tests.u('char:pt:ada') and source in ('region', 'item')), 2, 'T111: entering the wood again, or getting the bloom back, is not a new event');
+select is((select count(*)::int from path_audit where character_id = tests.u('char:pt:ada')), (select n from tests.pt_count), 'T111: and changes nothing on the path');
+
+-- the other events
+insert into dialogue_log (campaign_id, npc_entity_id, text, group_ids) values (tests.u('campaign'), tests.u('ent:pt:elder'), 'Welcome, menders.', array[tests.u('grp:pt')]);
+select is((select result -> 'event' ->> 'text' from path_steps where id = tests.pt_step(2)), 'Heard Moonwell Elder speak', 'T111: the elder speaking to the group completes meet_npc');
+update characters set level_applied = 5 where id = tests.u('char:pt:ada');
+select is(tests.pt_state(3), 'revealed', 'T111: no new level, no event');
+update characters set level_applied = 6 where id = tests.u('char:pt:ada');
+select is(tests.pt_state(3), 'done', 'T111: level 6 applied completes reach_level');
+update characters set sheet = jsonb_set(sheet, '{spells,cantrips}', '["Guidance"]') where id = tests.u('char:pt:ada');
+select is(tests.pt_state(4), 'done', 'T111: Guidance added to the sheet completes know_spell');
+insert into downtime_periods (id, campaign_id, name, days, opened_at_seconds) values (tests.u('period:pt'), tests.u('campaign'), 'Spring', 10, 0);
+insert into downtime_activities (id, campaign_id, period_id, character_id, kind, title, days_required, days_done, status) values
+  (tests.u('act:pt'), tests.u('campaign'), tests.u('period:pt'), tests.u('char:pt:ada'), 'research', 'Study the old texts', 3, 0, 'in_progress');
+select tests.act_as('roller');
+select throws_ok($$ select link_activity_step(tests.u('act:pt'), tests.pt_step(5)) $$, '42501', 'Only the character''s player or the DM can do that', 'T111: another player cannot link Ada''s activity');
+reset role;
+select tests.act_as('player');
+select throws_ok($$ select link_activity_step(tests.u('act:pt'), tests.pt_step(7)) $$, '22023', null, 'T111: an activity links only to a downtime step the player can see');
+select lives_ok($$ select link_activity_step(tests.u('act:pt'), tests.pt_step(5)) $$, 'T111: Ada''s player links the study to the downtime step');
+reset role;
+update downtime_activities set days_done = 3, status = 'completed', completed_at = now() where id = tests.u('act:pt');
+select is((select result -> 'event' ->> 'text' from path_steps where id = tests.pt_step(5)), 'Finished Study the old texts (3 days)', 'T111: finishing the linked activity completes downtime_days');
+select tests.act_as('dm');
+select lives_ok($$ select request_step_check(tests.pt_step(6)) $$, 'T111: the DM asks for the check');
+reset role;
+select tests.act_as_service();
+select lives_ok($$ select roll_for_request(tests.u('user:player'), (select check_request_id from path_steps where id = tests.pt_step(6)), tests.u('char:pt:ada'), 'Arcana', 5, 'normal', '[{"label":"Intelligence","value":5}]') $$, 'T111: the roll function rolls it');
+reset role;
+select is(tests.pt_state(6) || ':' || (select status from check_requests where id = (select check_request_id from path_steps where id = tests.pt_step(6))), 'done:closed', 'T111: a passed check completes pass_check, and closes the request');
+
+-- a hidden step waits for its reveal; an undone step stays undone
+select tests.give(tests.u('char:pt:ada'), 'Moonstone');
+select is(tests.pt_state(7), 'hidden', 'T111: a hidden step does not complete');
+select tests.act_as('dm');
+select is((reveal_step(tests.pt_step(7))).state, 'revealed', 'T111: the DM reveals it');
+select is(tests.pt_state(7), 'done', 'T111: and its earlier event completes it at once');
+select is((undo_step(tests.pt_step(7))).state, 'revealed', 'T111: the DM undoes the automatic completion');
+select lives_ok($$ select complete_step(tests.pt_step(8), 'The hag fled') $$, 'T111: the DM ticks off the hag (defeat_monster is manual)');
+select is(tests.pt_state(7), 'revealed', 'T111: the same event never completes the undone step again');
+select is((select status from paths where character_id = tests.u('char:pt:ada')), 'active', 'T111: the path waits for the moonstone step');
+reset role;
+select is((select string_agg(action, ',' order by id) from path_audit where path_id = (select path_id from path_steps where id = tests.pt_step(7)) and details ->> 'stepId' = tests.pt_step(7)::text), 'step_revealed,step_completed,step_undone', 'T111: the undo is logged');
+with e as (insert into entities (campaign_id, type, name) values (tests.u('campaign'), 'item', 'A second stone') returning id)
+insert into items (entity_id, campaign_id, kind, owner_type, owner_id, srd_ref) select id, tests.u('campaign'), 'quest', 'character', tests.u('char:pt:ada'), 'moonstone' from e;
+select is(tests.pt_state(7), 'done', 'T111: a new moonstone (a new event) completes it again');
+select is((select status from paths where character_id = tests.u('char:pt:ada')), 'ready', 'T111: and the path is ready');
+
+-- who sees and writes events
+select tests.act_as('player');
+select is((select count(*)::int from path_notices where character_id = tests.u('char:pt:ada') and kind = 'step_completed'), 10, 'T111: the player is told of every step done (7 automatic, the moonstone twice, the hag by hand)');
+select is((select count(*)::int from path_events), 0, 'T111: players read no events');
+select throws_ok($$ insert into path_events (campaign_id, character_id, kind, source, source_id, text) values (tests.u('campaign'), tests.u('char:pt:ada'), 'reach_level', 'level', '20', 'Reached level 20') $$, '42501', null, 'T111: players cannot insert path events');
+select throws_ok($$ select path_record_event(tests.u('campaign'), tests.u('char:pt:ada'), 'reach_level', '{}', 20, 'level', '20', 'x') $$, '42501', null, 'T111: nor call the recorder');
+reset role;
+select tests.act_as('dm');
+select ok((select count(*)::int from path_events where character_id = tests.u('char:pt:ada')) >= 8, 'T111: the DM reads the events');
+select throws_ok($$ insert into path_events (campaign_id, character_id, kind, source, source_id, text) values (tests.u('campaign'), tests.u('char:pt:ada'), 'reach_level', 'level', '20', 'x') $$, '42501', null, 'T111: nor can the DM');
+reset role;
+select throws_ok($$ update path_events set text = 'x' where character_id = tests.u('char:pt:ada') $$, '42501', 'Path events cannot be changed', 'T111: events cannot be changed');
 
 -- T102: combat (P5-4). Players reach combats only through get_combat_view, which masks monsters, hidden combatants,
 -- stat blocks, notes and the DM's log; the log is append-only; combat_commit is the Edge Function's alone and checks
