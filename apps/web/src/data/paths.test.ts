@@ -9,6 +9,13 @@ import {
   completeStep,
   createPath,
   declineRequest,
+  deletePathTemplate,
+  hideStep,
+  listPathNotices,
+  listPathTemplates,
+  markPathNoticesSeen,
+  savePathTemplate,
+  undoStep,
   listMyPaths,
   listPathAudit,
   listPathRequests,
@@ -165,6 +172,58 @@ describe('changing paths', () => {
   });
 });
 
+describe('P6-6 additions', () => {
+  it('hides and undoes steps', async () => {
+    ok({});
+    await hideStep('s1');
+    expect(rpc).toHaveBeenLastCalledWith('hide_step', { p_step: 's1' });
+    ok({});
+    await undoStep('s1');
+    expect(rpc).toHaveBeenLastCalledWith('undo_step', { p_step: 's1' });
+  });
+
+  it('templates: list, save, delete', async () => {
+    const q = fakeQuery({ data: [{ id: 't1', name: 'Moonwell', definition: null }], error: null });
+    vi.mocked(supabase.from).mockReturnValueOnce(q as never);
+    expect(await listPathTemplates('c1')).toEqual([{ id: 't1', name: 'Moonwell', definition: {} }]);
+    expect(supabase.from).toHaveBeenCalledWith('path_templates');
+    ok({});
+    await savePathTemplate('c1', 'Moonwell', { mode: 'variant' });
+    expect(rpc).toHaveBeenLastCalledWith('save_path_template', {
+      p_campaign: 'c1',
+      p_name: 'Moonwell',
+      p_definition: { mode: 'variant' },
+    });
+    ok(null);
+    await deletePathTemplate('t1');
+    expect(rpc).toHaveBeenLastCalledWith('delete_path_template', { p_template: 't1' });
+  });
+
+  it('notices: list and mark seen', async () => {
+    const q = fakeQuery({
+      data: [
+        {
+          id: 'n1',
+          character_id: 'ch1',
+          path_id: 'p1',
+          kind: 'step_revealed',
+          message: 'A new step on The moonwell road: Pay the price.',
+          created_at: 'x',
+          seen_at: null,
+        },
+      ],
+      error: null,
+    });
+    vi.mocked(supabase.from).mockReturnValueOnce(q as never);
+    const [n] = await listPathNotices('ch1');
+    expect(q.eq).toHaveBeenCalledWith('character_id', 'ch1');
+    expect(n).toMatchObject({ kind: 'step_revealed', seen: false, pathId: 'p1' });
+    ok(1);
+    await markPathNoticesSeen('ch1');
+    expect(rpc).toHaveBeenLastCalledWith('mark_path_notices_seen', { p_character: 'ch1' });
+  });
+});
+
 describe('live updates', () => {
   it('listens on paths:<campaign> to the three tables', () => {
     const channel = { on: vi.fn(), subscribe: vi.fn() };
@@ -178,9 +237,14 @@ describe('live updates', () => {
       'path_requests',
       'paths',
       'path_steps',
+      'path_notices',
     ]);
     (channel.on.mock.calls[0][2] as () => void)();
     expect(onChange).toHaveBeenCalledTimes(1);
+    const onNotice = vi.fn();
+    subscribeToPaths('c1', onChange, onNotice);
+    (channel.on.mock.calls[7][2] as (p: unknown) => void)({ new: { character_id: 'ch1', message: 'Path complete.' } });
+    expect(onNotice).toHaveBeenCalledWith({ characterId: 'ch1', message: 'Path complete.' });
     stop();
     expect(supabase.removeChannel).toHaveBeenCalledWith(channel);
   });

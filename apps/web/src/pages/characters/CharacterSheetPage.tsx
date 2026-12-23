@@ -2,7 +2,17 @@
 // them out. Tapping a save, skill or attack opens the odds popup, which shows the server's own preview of the roll
 // (P2-2) and rolls through the roll Edge Function: the bonus is never sent from here.
 import { computeSheet, withoutRequirements, type ComputedRoll } from '@dnd-manager/rules-engine';
-import { Backpack, BookOpen, ChevronRight, Dices, ScrollText, Swords, TrendingUp, UserRound } from 'lucide-react';
+import {
+  Backpack,
+  BookOpen,
+  ChevronRight,
+  Dices,
+  Route,
+  ScrollText,
+  Swords,
+  TrendingUp,
+  UserRound,
+} from 'lucide-react';
 import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ErrorNotice } from '../../components/ErrorNotice';
@@ -53,14 +63,17 @@ import { SpellsTab } from './spells/SpellsTab';
 // P6-3, P6-4: the rest and downtime boxes load on their own, to keep the first download small (check:bundle)
 const RestPanel = lazy(() => import('./rest/RestPanel').then(m => ({ default: m.RestPanel })));
 const DowntimePanel = lazy(() => import('./downtime/DowntimePanel').then(m => ({ default: m.DowntimePanel })));
+// P6-6: the Paths tab loads on its own
+const PathsTab = lazy(() => import('./paths/PathsTab').then(m => ({ default: m.PathsTab })));
 
 const TABS = [
   { id: 'sheet', label: 'Sheet', icon: ScrollText },
   { id: 'details', label: 'Details', icon: UserRound },
   { id: 'spells', label: 'Spells', icon: BookOpen },
   { id: 'pack', label: 'Pack', icon: Backpack },
+  { id: 'paths', label: 'Paths', icon: Route },
 ];
-const OPEN_TABS = ['sheet', 'pack', 'details', 'spells'];
+const OPEN_TABS = ['sheet', 'pack', 'details', 'spells', 'paths'];
 const signed = (n: number) => (n < 0 ? `${n}` : `+${n}`);
 const thousands = (n: number) => n.toLocaleString('en');
 
@@ -223,7 +236,19 @@ export function CharacterSheetPage() {
           }
         />
 
-        {activeTab === 'details' ? (
+        {activeTab === 'paths' ? (
+          <Paper as="section" texture="full" role="tabpanel" aria-label="Paths" className={styles.sheet}>
+            <Suspense
+              fallback={
+                <p role="status" className={styles.status}>
+                  Tracing the paths…
+                </p>
+              }
+            >
+              <PathsTab campaignId={campaignId} characterId={characterId} />
+            </Suspense>
+          </Paper>
+        ) : activeTab === 'details' ? (
           <Paper as="section" texture="full" role="tabpanel" aria-label="Details" className={styles.sheet}>
             <ReadOnly when={readOnly}>
               <DetailsTab characterId={characterId} campaignId={campaignId} />

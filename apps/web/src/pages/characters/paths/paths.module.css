@@ -1,0 +1,326 @@
+/* P6-6: the Paths tab (list, chain graph, detail), the request form, and the DM's queue, wizard and editor. Boxes,
+   labels and fields come from rest.module.css. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (--below-tablet) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pathList {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pathButton {
+  display: grid;
+  gap: 0.1rem;
+  width: 100%;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--gold-dark);
+  border-radius: 0.2rem;
+  background: var(--ink-wash);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pathButton[aria-current='true'] {
+  border-color: var(--gold-dark);
+  background: var(--ink-wash-strong);
+}
+
+.pathName {
+  font-family: var(--font-heading);
+  font-weight: 600;
+}
+
+.meta {
+  margin: 0;
+  color: var(--ink-faded);
+  font-size: 0.9rem;
+}
+
+.detail {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.heading {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: 1.35rem;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* the chain graph */
+.graph {
+  display: block;
+  width: 100%;
+  max-width: 44rem;
+  height: auto;
+  overflow: visible;
+}
+
+.edge {
+  stroke: var(--gold-dark);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+
+.node {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.node[data-kind='learned'],
+.node[data-kind='done'] {
+  fill: var(--verdigris-light);
+}
+
+.node[data-kind='quest'] {
+  fill: var(--gold-light);
+}
+
+.node[data-kind='locked'] {
+  fill: var(--stone-light);
+}
+
+.node[data-kind='goal'] {
+  fill: var(--wax-red-light);
+}
+
+.nodeMark {
+  fill: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.nodeLabel {
+  fill: var(--ink);
+  font-family: var(--font-heading);
+  font-size: 12px;
+  text-anchor: middle;
+}
+
+.nodeState {
+  fill: var(--ink-faded);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+/* the text chain: for screen readers beside the graph, and the whole chain on a phone */
+.chainList {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0 0 0 1.2rem;
+}
+
+.chainList[data-shown='false'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.chainItem[data-kind='learned'],
+.chainItem[data-kind='done'] {
+  border-left: 3px solid var(--verdigris);
+  padding-left: 0.4rem;
+}
+
+.chainItem[data-kind='quest'] {
+  border-left: 3px solid var(--gold);
+  padding-left: 0.4rem;
+}
+
+.chainItem[data-kind='locked'] {
+  border-left: 3px solid var(--stone);
+  padding-left: 0.4rem;
+}
+
+.chainItem[data-kind='goal'] {
+  border-left: 3px solid var(--wax-red);
+  padding-left: 0.4rem;
+}
+
+.lines {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  padding: 0.3rem 0.45rem;
+  border-left: 3px solid var(--rule);
+}
+
+.line[data-met='true'],
+.line[data-state='done'] {
+  border-left-color: var(--verdigris);
+}
+
+.line[data-met='false'] {
+  border-left-color: var(--wax-red);
+}
+
+.line[data-state='in_progress'],
+.line[data-state='revealed'] {
+  border-left-color: var(--gold);
+}
+
+.line[data-state='hidden'] {
+  border-left-color: var(--stone);
+  border-left-style: dashed;
+}
+
+.lineMain {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.lineTitle {
+  font-weight: 600;
+}
+
+.lineState {
+  color: var(--ink-faded);
+  font-size: 0.9rem;
+}
+
+.odds {
+  margin: 0;
+  padding: 0.4rem 0.55rem;
+  border: 1px dashed var(--gold-dark);
+  border-radius: 0.2rem;
+}
+
+.textarea {
+  min-height: 3.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.2rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.select {
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.2rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.fieldset {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.2rem;
+}
+
+.legend {
+  padding: 0 0.3rem;
+  color: var(--gold-dark);
+  font-family: var(--font-heading);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.stepper li[aria-current='step'] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.editorStep {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--gold-dark);
+  border-radius: 0.2rem;
+}
+
+.editorStep[data-dragging] {
+  opacity: 0.5;
+}
+
+.dragHandle {
+  cursor: grab;
+  color: var(--ink-faded);
+}
+
+.smallButton {
+  padding: 0.15rem 0.45rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.2rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.smallButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

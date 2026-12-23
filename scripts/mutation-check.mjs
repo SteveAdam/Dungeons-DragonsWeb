@@ -1503,6 +1503,47 @@ end $$;`,
     sql: `drop trigger path_audit_frozen on path_audit;`,
     fails: ['T109'],
   },
+  {
+    name: 'everyone reads the path news (P6-6)',
+    why: 'one player would read what the DM revealed on another character’s path',
+    sql: `drop policy "players read their path notices" on path_notices;
+create policy "mutation: anyone reads" on path_notices for select to authenticated using (true);`,
+    fails: ['T110'],
+  },
+  {
+    name: 'the path news names hidden steps and drafts (P6-6)',
+    why: 'a notice would spoil a step the DM has not revealed, or a path still in draft',
+    sql: `create or replace function public.path_notice_from_log() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare p paths; t text;
+begin
+  select * into p from paths where id = new.path_id;
+  select title into t from path_steps where path_id = new.path_id and state = 'hidden' limit 1;
+  insert into path_notices (campaign_id, character_id, path_id, kind, message)
+  values (new.campaign_id, new.character_id, new.path_id, 'opened', left(format('%s on %s: %s.', new.action, coalesce(p.name, 'a path'), coalesce(t, 'a step')), 400));
+  return new;
+end $$;`,
+    fails: ['T110'],
+  },
+  {
+    name: 'a player can hide or undo steps (P6-6)',
+    why: 'a player could hide a step from their own path or reopen one, rewriting the DM’s story',
+    sql: `create or replace function public.undo_step(p_step uuid) returns public.path_steps
+language plpgsql security definer set search_path = public as $$
+declare s path_steps;
+begin
+  update path_steps set state = 'revealed', result = null, done_at = null, done_by = null where id = p_step returning * into s;
+  return s;
+end $$;`,
+    fails: ['T110'],
+  },
+  {
+    name: 'players read the path templates (P6-6)',
+    why: 'the DM’s path templates (planned steps and rewards) would reach the players',
+    sql: `drop policy "dm reads path templates" on path_templates;
+create policy "mutation: anyone reads" on path_templates for select to authenticated using (true);`,
+    fails: ['T110'],
+  },
 ];
 
 const dbContainerRunning = () =>

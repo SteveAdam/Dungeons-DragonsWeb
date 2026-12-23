@@ -33,6 +33,8 @@ import { DeskFrame, GameIcon, ICON_PROPS, IconLink, iconClasses } from './ui';
 
 // a constant condition, so that a production build has neither the panel nor its code
 const Diagnostics = import.meta.env.DEV ? lazy(() => import('./Diagnostics')) : null;
+// P6-6: a player's path news as toasts, loaded on its own
+const PathNoticeListener = lazy(() => import('./paths/PathNoticeListener'));
 
 function LiveCampaign({ campaignId }: { campaignId: string }) {
   const navigate = useNavigate();
@@ -166,6 +168,11 @@ export function AppShell() {
       {session && campaignId && <MessagePanel campaignId={campaignId} />}
       {session && campaignId && <DialogueLayer campaignId={campaignId} />}
       {session && campaignId && <PlayerNav campaignId={campaignId} />}
+      {session && campaignId && (
+        <Suspense fallback={null}>
+          <PathNoticeListener campaignId={campaignId} />
+        </Suspense>
+      )}
       <ToastRegion />
       <AudioProvider campaignId={campaignId} />
     </>

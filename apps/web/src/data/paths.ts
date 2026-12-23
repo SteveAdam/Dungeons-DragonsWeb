@@ -99,8 +99,10 @@ export type PathAuditAction =
   | 'created'
   | 'updated'
   | 'step_revealed'
+  | 'step_hidden'
   | 'step_check'
   | 'step_completed'
+  | 'step_undone'
   | 'opened'
   | 'completed'
   | 'cancelled';
@@ -307,14 +309,123 @@ export async function cancelPath(pathId: string, note = ''): Promise<void> {
   await call(() => supabase.rpc('cancel_path', { p_path: pathId, p_note: note }));
 }
 
-/** Calls back on any change to the campaign's paths the reader may see (a player: their requests). */
-export function subscribeToPaths(campaignId: string, onChange: () => void): () => void {
+/** DM only: hides a revealed step again. */
+export async function hideStep(stepId: string): Promise<void> {
+  await call(() => supabase.rpc('hide_step', { p_step: stepId }));
+}
+
+/** DM only: undoes a step ticked off by mistake. */
+export async function undoStep(stepId: string): Promise<void> {
+  await call(() => supabase.rpc('undo_step', { p_step: stepId }));
+}
+
+/** A path's shape, saved to start the next one from: no secrets, no step states beyond "revealed". */
+export interface PathTemplate {
+  id: string;
+  name: string;
+  definition: PathDraft;
+}
+
+/** DM only: the campaign's path templates, by name. */
+export async function listPathTemplates(campaignId: string): Promise<PathTemplate[]> {
+  const rows = await call(() =>
+    supabase.from('path_templates').select('id, name, definition').eq('campaign_id', campaignId).order('name'),
+  );
+  return (rows as { id: string; name: string; definition: Json }[]).map(r => ({
+    id: r.id,
+    name: r.name,
+    definition: (r.definition ?? {}) as PathDraft,
+  }));
+}
+
+/** DM only: saves a template, replacing one of the same name. */
+export async function savePathTemplate(campaignId: string, name: string, definition: PathDraft): Promise<void> {
+  await call(() =>
+    supabase.rpc('save_path_template', { p_campaign: campaignId, p_name: name, p_definition: json(definition) }),
+  );
+}
+
+/** DM only. */
+export async function deletePathTemplate(id: string): Promise<void> {
+  await call(() => supabase.rpc('delete_path_template', { p_template: id }));
+}
+
+export type PathNoticeKind =
+  'approved' | 'declined' | 'opened' | 'step_revealed' | 'step_completed' | 'step_undone' | 'completed' | 'cancelled';
+
+/** What a player is told about their paths (written from the log; a hidden step is never named). */
+export interface PathNotice {
+  id: string;
+  characterId: string;
+  pathId: string | null;
+  kind: PathNoticeKind;
+  message: string;
+  createdAt: string;
+  seen: boolean;
+}
+
+/** A character's notices, newest first (their player only). */
+export async function listPathNotices(characterId: string): Promise<PathNotice[]> {
+  const rows = await call(() =>
+    supabase
+      .from('path_notices')
+      .select('id, character_id, path_id, kind, message, created_at, seen_at')
+      .eq('character_id', characterId)
+      .order('created_at', { ascending: false })
+      .limit(30),
+  );
+  return (
+    rows as {
+      id: string;
+      character_id: string;
+      path_id: string | null;
+      kind: string;
+      message: string;
+      created_at: string;
+      seen_at: string | null;
+    }[]
+  ).map(r => ({
+    id: r.id,
+    characterId: r.character_id,
+    pathId: r.path_id,
+    kind: r.kind as PathNoticeKind,
+    message: r.message,
+    createdAt: r.created_at,
+    seen: r.seen_at !== null,
+  }));
+}
+
+/** The player marks their character's notices seen. */
+export async function markPathNoticesSeen(characterId: string): Promise<void> {
+  await call(() => supabase.rpc('mark_path_notices_seen', { p_character: characterId }));
+}
+
+/** A notice as it arrives live, for the toast. */
+export interface LiveNotice {
+  characterId: string;
+  message: string;
+}
+
+/**
+ * Calls back on any change to the campaign's paths the reader may see. Row level security decides what arrives: the
+ * DM gets every table; a player gets their requests and their notices (never the path tables, so never a hidden step).
+ */
+export function subscribeToPaths(
+  campaignId: string,
+  onChange: () => void,
+  onNotice?: (notice: LiveNotice) => void,
+): () => void {
   const filter = `campaign_id=eq.${campaignId}`;
   const channel = supabase
     .channel(`paths:${campaignId}`, { config: { private: true } })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'path_requests', filter }, () => onChange())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'paths', filter }, () => onChange())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'path_steps', filter }, () => onChange())
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'path_notices', filter }, payload => {
+      onChange();
+      const row = (payload as { new?: { character_id?: string; message?: string } }).new;
+      if (row?.character_id && row.message) onNotice?.({ characterId: row.character_id, message: row.message });
+    })
     .subscribe();
   return () => {
     void supabase.removeChannel(channel);

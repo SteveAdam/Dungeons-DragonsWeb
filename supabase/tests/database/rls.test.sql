@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1477);
+select plan(1511);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2875,6 +2875,87 @@ reset role;
 select tests.act_as('roller');
 select is((select decision_note from path_requests where goal ->> 'text' = 'Speak with wolves'), 'Not in this campaign', 'T109: the player reads the DM''s note');
 select is(get_my_paths(tests.u('char:pa:wen')) ::text ~ 'The Order', false, 'T109: a draft is not shown to the player');
+reset role;
+
+-- T110: path screens (P6-6, 0047). The DM hides a step again or undoes one ticked off by mistake; templates are the
+-- DM's; the player's path news is written from the log, read only by the character's player, never names a hidden
+-- step, and says nothing about a draft.
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into characters (id, campaign_id, owner_id, name, xp, level_applied, sheet) values
+  (tests.u('char:pn:ivo'), tests.u('campaign'), tests.u('user:player'), 'Ivo', 0, 5, '{"className":"Test Hierophant"}');
+select tests.act_as('dm');
+select lives_ok($$ select create_path(tests.u('char:pn:ivo'), '{"kind":"custom","text":"A seat on the council"}', $j${
+  "name": "Ivo road",
+  "steps": [
+    {"kind": "visit_place", "title": "First", "state": "revealed"},
+    {"kind": "dm_approval", "title": "The secret grove"},
+    {"kind": "meet_npc", "title": "Third", "state": "revealed", "dependsOn": ["#0"]}
+  ]
+}$j$::jsonb) $$, 'T110: the DM opens a path for Ivo, with a hidden step');
+reset role;
+insert into tests.pa_kept select 'pn:path', id::text from paths where character_id = tests.u('char:pn:ivo');
+insert into tests.pa_kept select 'pn:step:' || position, id::text from path_steps where path_id = (select v::uuid from tests.pa_kept where k = 'pn:path');
+
+-- the news
+select tests.act_as('player');
+select is((select string_agg(message, ' | ' order by message) from path_notices where character_id = tests.u('char:pn:ivo')), 'The DM opened a path for you: Ivo road.', 'T110: the player is told the path is open');
+select throws_ok($$ insert into path_notices (campaign_id, character_id, kind, message) values (tests.u('campaign'), tests.u('char:pn:ivo'), 'completed', 'Path complete: everything.') $$, '42501', null, 'T110: the player cannot write news');
+reset role;
+select tests.act_as('roller');
+select is((select count(*)::int from path_notices where character_id = tests.u('char:pn:ivo')), 0, 'T110: another player reads none of Ivo''s news');
+select throws_ok($$ select mark_path_notices_seen(tests.u('char:pn:ivo')) $$, '42501', 'Only the character''s player can do that', 'T110: nor marks it seen');
+reset role;
+
+-- hiding and undoing
+select tests.act_as('player');
+select throws_ok($$ select hide_step((select v::uuid from tests.pa_kept where k = 'pn:step:0')) $$, '42501', 'Only the DM can do that', 'T110: a player cannot hide a step');
+select throws_ok($$ select undo_step((select v::uuid from tests.pa_kept where k = 'pn:step:0')) $$, '42501', 'Only the DM can do that', 'T110: nor undo one');
+reset role;
+select tests.act_as('dm');
+select is((hide_step((select v::uuid from tests.pa_kept where k = 'pn:step:0'))).state, 'hidden', 'T110: the DM hides a revealed step again');
+select throws_ok($$ select hide_step((select v::uuid from tests.pa_kept where k = 'pn:step:1')) $$, '22023', 'Only a revealed step that has not started can be hidden', 'T110: a hidden step cannot be hidden');
+select lives_ok($$ select reveal_step((select v::uuid from tests.pa_kept where k = 'pn:step:0')) $$, 'T110: and shows it again');
+select lives_ok($$ select complete_step((select v::uuid from tests.pa_kept where k = 'pn:step:0')) $$, 'T110: the DM ticks off the first step');
+select lives_ok($$ select complete_step((select v::uuid from tests.pa_kept where k = 'pn:step:2')) $$, 'T110: and the third, which waits on it');
+select throws_ok($$ select undo_step((select v::uuid from tests.pa_kept where k = 'pn:step:0')) $$, '22023', 'Undo the steps that wait on this one first', 'T110: a step another done step waits on cannot be undone');
+select is((undo_step((select v::uuid from tests.pa_kept where k = 'pn:step:2'))).state, 'revealed', 'T110: the third step is undone');
+select is((select done_at from path_steps where id = (select v::uuid from tests.pa_kept where k = 'pn:step:2')), null, 'T110: undoing clears when it was done');
+select throws_ok($$ select undo_step((select v::uuid from tests.pa_kept where k = 'pn:step:2')) $$, '22023', 'That step is not done', 'T110: a step not done cannot be undone');
+reset role;
+select is((select string_agg(action, ',' order by id) from path_audit where character_id = tests.u('char:pn:ivo')), 'created,step_hidden,step_revealed,step_completed,step_completed,step_undone', 'T110: hiding and undoing are in the log');
+
+select tests.act_as('player');
+select is((select string_agg(message, ' | ' order by message) from path_notices where character_id = tests.u('char:pn:ivo') and kind <> 'opened'), 'A new step on Ivo road: First. | A step on Ivo road is no longer done: Third. | Step done on Ivo road: First. | Step done on Ivo road: Third.', 'T110: the player is told of steps shown, done and undone');
+select ok(not exists (select 1 from path_notices where message ~ 'secret grove'), 'T110: no news names a hidden step');
+select is(mark_path_notices_seen(tests.u('char:pn:ivo')), 5, 'T110: the player marks the news seen');
+select is((select count(*)::int from path_notices where character_id = tests.u('char:pn:ivo') and seen_at is null), 0, 'T110: none is left unseen');
+reset role;
+
+-- drafts say nothing
+select tests.act_as('dm');
+select lives_ok($$ select create_path(tests.u('char:pn:ivo'), '{"kind":"custom","text":"A hidden heir"}', '{"name":"The heir","steps":[{"kind":"visit_place","title":"The crypt"}]}', true) $$, 'T110: the DM writes a draft');
+select lives_ok($$ select reveal_step((select id from path_steps where title = 'The crypt')) $$, 'T110: and reveals a step on it');
+reset role;
+select is((select count(*)::int from path_notices where character_id = tests.u('char:pn:ivo')), 5, 'T110: a draft writes no news');
+
+-- templates
+select tests.act_as('player');
+select throws_ok($$ select save_path_template(tests.u('campaign'), 'Mine', '{}') $$, '42501', 'Only the DM can do that', 'T110: a player cannot save a template');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select save_path_template(tests.u('campaign'), 'Moonwell road', '{"mode":"variant","steps":[{"kind":"visit_place"}],"dmNotes":"secret","hiddenDetails":{"a":1}}') $$, 'T110: the DM saves a template');
+select is((select definition from path_templates where name = 'Moonwell road'), '{"mode":"variant","steps":[{"kind":"visit_place"}]}'::jsonb, 'T110: without DM notes or hidden details');
+select lives_ok($$ select save_path_template(tests.u('campaign'), 'moonwell ROAD', '{"mode":"standard"}') $$, 'T110: saving under the same name, in any case');
+select is((select count(*)::int || ':' || min(definition ->> 'mode') from path_templates where campaign_id = tests.u('campaign')), '1:standard', 'T110: replaces it');
+select throws_ok($$ select save_path_template(tests.u('campaign'), 'Broken', '{"steps":"many"}') $$, '22023', null, 'T110: a template is checked');
+reset role;
+select tests.act_as('player');
+select is((select count(*)::int from path_templates), 0, 'T110: players read no templates');
+select throws_ok($$ select delete_path_template((select id from path_templates limit 1)) $$, 'P0002', null, 'T110: nor find one to delete');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select delete_path_template((select id from path_templates where campaign_id = tests.u('campaign'))) $$, 'T110: the DM deletes the template');
+select is((select count(*)::int from path_templates where campaign_id = tests.u('campaign')), 0, 'T110: it is gone');
 reset role;
 
 -- T102: combat (P5-4). Players reach combats only through get_combat_view, which masks monsters, hidden combatants,

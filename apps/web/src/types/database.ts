@@ -2642,6 +2642,69 @@ export type Database = {
         };
         Relationships: [];
       };
+      path_templates: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          name: string;
+          definition: Json;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          name: string;
+          definition: Json;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          name?: string;
+          definition?: Json;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      path_notices: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          character_id: string;
+          path_id: string | null;
+          kind: string;
+          message: string;
+          created_at: string;
+          seen_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          character_id: string;
+          path_id?: string | null;
+          kind: string;
+          message: string;
+          created_at?: string;
+          seen_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          character_id?: string;
+          path_id?: string | null;
+          kind?: string;
+          message?: string;
+          created_at?: string;
+          seen_at?: string | null;
+        };
+        Relationships: [];
+      };
       parties: {
         Row: {
           campaign_id: string;
@@ -4428,6 +4491,14 @@ export type Database = {
         Returns: Database['public']['Tables']['downtime_activities']['Row'];
       };
       get_my_paths: { Args: { p_character: string }; Returns: Json };
+      hide_step: { Args: { p_step: string }; Returns: Database['public']['Tables']['path_steps']['Row'] };
+      undo_step: { Args: { p_step: string }; Returns: Database['public']['Tables']['path_steps']['Row'] };
+      save_path_template: {
+        Args: { p_campaign: string; p_name: string; p_definition: Json };
+        Returns: Database['public']['Tables']['path_templates']['Row'];
+      };
+      delete_path_template: { Args: { p_template: string }; Returns: undefined };
+      mark_path_notices_seen: { Args: { p_character: string }; Returns: number };
       get_paths_dm: { Args: { p_campaign: string; p_character?: string }; Returns: Json };
       request_path: {
         Args: { p_character: string; p_goal: Json; p_reason?: string };

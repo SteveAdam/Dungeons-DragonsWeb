@@ -19,6 +19,10 @@ import { AwardCoinsForm, AwardXpForm, DepositForm } from './PartyForms';
 // P6-3, P6-4: the DM's rest and downtime desks load on their own (check:bundle)
 const RestQueue = lazy(() => import('./RestQueue').then(m => ({ default: m.RestQueue })));
 const DowntimeDesk = lazy(() => import('./DowntimeDesk').then(m => ({ default: m.DowntimeDesk })));
+// P6-6: the players' path requests
+const PathRequestQueue = lazy(() =>
+  import('../../characters/paths/dm/PathRequestQueue').then(m => ({ default: m.PathRequestQueue })),
+);
 
 const thousands = (n: number) => n.toLocaleString('en');
 
@@ -129,6 +133,7 @@ export function PartyTab({ campaignId, dmMode }: Props) {
         <Suspense fallback={null}>
           <RestQueue campaignId={campaignId} characters={characters.data} />
           <DowntimeDesk campaignId={campaignId} characters={characters.data} />
+          <PathRequestQueue campaignId={campaignId} characters={characters.data} />
         </Suspense>
       )}
 
