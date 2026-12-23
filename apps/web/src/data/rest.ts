@@ -78,11 +78,10 @@ export interface RestLogEntry {
 
 /** The DM must acknowledge what moving the clock cuts across, or rest without moving it. */
 export class RestWarning extends DataError {
-  constructor(
-    message: string,
-    readonly warnings: string[],
-  ) {
+  readonly warnings: string[];
+  constructor(message: string, warnings: string[]) {
     super('validation', message);
+    this.warnings = warnings;
   }
 }
 

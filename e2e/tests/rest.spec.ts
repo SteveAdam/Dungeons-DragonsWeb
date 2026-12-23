@@ -37,7 +37,8 @@ test('a short rest: request, approve, spend a Hit Point Die, the sheet heals and
       ],
       plus2: 'Strength',
       plus1: 'Constitution',
-      skills: ['Athletics', 'Perception'],
+      // Soldier already gives Athletics and Intimidation, so the Fighter picks two others
+      skills: ['Perception', 'Survival'],
     });
     const token = await dm.token();
     const group = await rpc(token, 'create_group', { p_campaign: campaignId, p_name: 'The Lanterns' });
