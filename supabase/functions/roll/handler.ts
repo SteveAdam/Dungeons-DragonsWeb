@@ -9,6 +9,7 @@
 //   search   { campaignId, characterId }                       -> { roll, found: [{ name, kind }] }   (P3-3)
 //   move-group { campaignId, groupId, mapId, regionId } (DM)   -> { revealed: [name] }                 (P3-3)
 //   weather-here { campaignId, characterId }                   -> { weather | null }                   (P3-8)
+//   travel-day { campaignId, routeId, clock: day | travel | none } (DM) -> the day: clock, encounters, finds, weather (P6-9)
 //   preview / roll with requestId { campaignId, characterId, requestId } (P4-6): a check the DM offered. The kind,
 //     the skill, the DC, the mode and its reason come from the stored request; anything the client sends for them
 //     is ignored. One answer per character. When the DM hid the odds, a player's preview has no chance in it.
@@ -46,6 +47,10 @@ import {
   type WeatherMapLink,
   type ZoneShape,
   absoluteDayFromSeconds,
+  planJourney,
+  type Pace,
+  type TravelPoint,
+  type TravelRegion,
 } from '../_shared/rules-engine/index.ts';
 
 /** P4-10: a spectator reads what a player reads and changes nothing. */
@@ -123,8 +128,10 @@ export interface RollDeps {
   rollD20(args: RollD20Args): Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
   /** P3-3: the group's campaign and the characters in it, or null when there is no such group. */
   loadGroup(groupId: string): Promise<{ campaignId: string; characterIds: string[] } | null>;
-  /** P3-8: where the character's group is, and the zones it could be in. */
-  loadWeatherContext(campaignId: string, characterId: string): Promise<WeatherContext>;
+  /** P3-8: where the character's group is (or, given a group id, that group), and the zones it could be in. */
+  loadWeatherContext(campaignId: string, characterId: string, groupId?: string): Promise<WeatherContext>;
+  /** P6-9: a travel route, with its map's scale and regions, or null when there is no such route. */
+  loadRoute(routeId: string): Promise<TravelRouteRecord | null>;
   /** P3-8: the fixed row of this zone and day, if there is one. */
   weatherDay(zoneId: string, day: number): Promise<WeatherDayRecord | null>;
   /** P3-8: the first time players see a day, it goes into the history. Never replaces a row. */
@@ -137,7 +144,7 @@ export interface RollDeps {
   ): Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
   /** P3-3: calls public.search_region or public.move_group with the service role. */
   rpc(
-    name: 'search_region' | 'move_group',
+    name: 'search_region' | 'move_group' | 'travel_day',
     args: Record<string, unknown>,
   ): Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
 }
@@ -163,6 +170,29 @@ export interface WeatherHereInput {
   action: 'weather-here';
   campaignId: string;
   characterId: string;
+}
+
+/** P6-9: the DM advances a journey by one travel day. How far the clock moves is the DM's choice. */
+export interface TravelDayInput {
+  action: 'travel-day';
+  campaignId: string;
+  routeId: string;
+  clock: 'day' | 'travel' | 'none';
+}
+
+export interface TravelRouteRecord {
+  campaignId: string;
+  mapId: string;
+  groupId: string | null;
+  name: string;
+  points: TravelPoint[];
+  pace: Pace;
+  hoursPerDay: number;
+  dayIndex: number;
+  status: 'planned' | 'active' | 'finished';
+  /** The map's scale; null while it has none. */
+  milesPerPx: number | null;
+  regions: TravelRegion[];
 }
 
 export interface WeatherZoneRecord extends ZoneShape {
@@ -269,8 +299,19 @@ const optionalId = (v: unknown, name: string): string | null => {
 };
 
 /** Reads the request body. Only these fields are read: a `bonus` or `advantage` sent along is never looked at. */
-export function parseInput(body: unknown): RollInput | SearchInput | MoveGroupInput | WeatherHereInput {
+export function parseInput(
+  body: unknown,
+): RollInput | SearchInput | MoveGroupInput | WeatherHereInput | TravelDayInput {
   const b = (body ?? {}) as Record<string, unknown>;
+  if (b.action === 'travel-day') {
+    if (typeof b.campaignId !== 'string' || !UUID.test(b.campaignId)) throw new HttpError(400, 'campaignId is missing');
+    if (typeof b.routeId !== 'string' || !UUID.test(b.routeId)) throw new HttpError(400, 'routeId is missing');
+    const clock = b.clock ?? 'day';
+    if (clock !== 'day' && clock !== 'travel' && clock !== 'none') {
+      throw new HttpError(400, 'clock must be day, travel or none');
+    }
+    return { action: 'travel-day', campaignId: b.campaignId, routeId: b.routeId, clock };
+  }
   if (b.action === 'weather-here') {
     if (typeof b.campaignId !== 'string' || !UUID.test(b.campaignId)) throw new HttpError(400, 'campaignId is missing');
     if (typeof b.characterId !== 'string' || !UUID.test(b.characterId))
@@ -295,7 +336,7 @@ export function parseInput(body: unknown): RollInput | SearchInput | MoveGroupIn
     };
   }
   if (b.action !== 'preview' && b.action !== 'roll') {
-    throw new HttpError(400, 'action must be preview, roll, search, move-group or weather-here');
+    throw new HttpError(400, 'action must be preview, roll, search, move-group, weather-here or travel-day');
   }
   if (typeof b.campaignId !== 'string' || !UUID.test(b.campaignId)) throw new HttpError(400, 'campaignId is missing');
   if (typeof b.characterId !== 'string' || !UUID.test(b.characterId)) {
@@ -545,7 +586,14 @@ export function computePreview(
   };
 }
 
-const ROLL_ERRORS: Record<string, number> = { PT429: 429, '42501': 403, '22023': 422, '23505': 409, P0002: 404 };
+const ROLL_ERRORS: Record<string, number> = {
+  PT429: 429,
+  '42501': 403,
+  '22023': 422,
+  '23505': 409,
+  '40001': 409,
+  P0002: 404,
+};
 
 /**
  * P3-3: every skill's bonus for a d20 test (with the Exhaustion penalty) and its passive score. A passive score is
@@ -597,10 +645,10 @@ async function characterContext(character: CharacterRecord, deps: RollDeps) {
   };
 }
 
-/** P3-3, DM only: works out the members' passive scores, then moves the group with move_group. */
-async function moveGroup(input: MoveGroupInput, userId: string, deps: RollDeps): Promise<Response> {
-  const group = await deps.loadGroup(input.groupId);
-  if (!group || group.campaignId !== input.campaignId) throw new HttpError(404, 'That group is not in this campaign');
+/** The best passive score of each skill among a group's members (P3-3). */
+async function groupPassives(campaignId: string, groupId: string, deps: RollDeps): Promise<Record<string, number>> {
+  const group = await deps.loadGroup(groupId);
+  if (!group || group.campaignId !== campaignId) throw new HttpError(404, 'That group is not in this campaign');
   const passives: Record<string, number>[] = [];
   for (const id of group.characterIds) {
     const character = await deps.loadCharacter(id);
@@ -608,12 +656,18 @@ async function moveGroup(input: MoveGroupInput, userId: string, deps: RollDeps):
     const c = await characterContext(character, deps);
     passives.push(skillScores(c.sheet, c.effects, c.gameSeconds, c.state, c.items, c.injuries).passives);
   }
+  return bestPassives(passives);
+}
+
+/** P3-3, DM only: works out the members' passive scores, then moves the group with move_group. */
+async function moveGroup(input: MoveGroupInput, userId: string, deps: RollDeps): Promise<Response> {
+  const passives = await groupPassives(input.campaignId, input.groupId, deps);
   const { data, error } = await deps.rpc('move_group', {
     p_actor: userId,
     p_group: input.groupId,
     p_map: input.mapId,
     p_region: input.regionId,
-    p_passives: bestPassives(passives),
+    p_passives: passives,
   });
   if (error) throw new HttpError(ROLL_ERRORS[error.code ?? ''] ?? 500, error.message);
   return json(200, { revealed: data ?? [] });
@@ -667,16 +721,16 @@ async function answerRequest(
 
 /** The whole request: CORS, the token, the body, who may roll for whom, then preview or roll. */
 /** Today's weather for the group: a fixed row if the day has one, else the climate's. Players' views become history. */
-async function weatherHere(input: WeatherHereInput, role: MemberRole, deps: RollDeps): Promise<Response> {
-  const context = await deps.loadWeatherContext(input.campaignId, input.characterId);
+/** Today's weather at a position: the fixed row of the day, or what the zone's climate gives (and whether fixed). */
+async function weatherAt(campaignId: string, context: WeatherContext, deps: RollDeps) {
   const here = context.position ? context.maps[context.position.mapId] : undefined;
-  if (!context.position || !here) return json(200, { weather: null });
+  if (!context.position || !here) return null;
   const zone = weatherForMap(here, context.maps, context.zonesByMap, context.links, context.position.point);
-  if (!zone) return json(200, { weather: null });
-  const day = absoluteDayFromSeconds(await deps.gameSeconds(input.campaignId));
+  if (!zone) return null;
+  const day = absoluteDayFromSeconds(await deps.gameSeconds(campaignId));
   const calendar = usableCalendar(context.calendar);
   const generated = weatherFor({
-    campaignId: input.campaignId,
+    campaignId,
     zoneId: zone.id,
     day,
     climate: zone.climate,
@@ -685,15 +739,72 @@ async function weatherHere(input: WeatherHereInput, role: MemberRole, deps: Roll
   const row = await deps.weatherDay(zone.id, day);
   if (row) {
     const { condition, temperature, wind, overridden, note } = row;
-    return json(200, {
+    return {
+      stored: true,
       weather: { zoneId: zone.id, day, condition, temperature, wind, trend: 'steady', overridden, note },
-    });
+    };
   }
-  if (role === 'player') {
-    const { condition, temperature, wind } = generated;
-    await deps.recordWeatherDay(zone.id, day, { condition, temperature, wind });
+  return { stored: false, weather: { zoneId: zone.id, day, ...generated, overridden: false, note: '' } };
+}
+
+async function weatherHere(input: WeatherHereInput, role: MemberRole, deps: RollDeps): Promise<Response> {
+  const found = await weatherAt(
+    input.campaignId,
+    await deps.loadWeatherContext(input.campaignId, input.characterId),
+    deps,
+  );
+  if (!found) return json(200, { weather: null });
+  if (!found.stored && role === 'player') {
+    const { zoneId, day, condition, temperature, wind } = found.weather;
+    await deps.recordWeatherDay(zoneId, day, { condition, temperature, wind });
   }
-  return json(200, { weather: { zoneId: zone.id, day, ...generated, overridden: false, note: '' } });
+  return json(200, { weather: found.weather });
+}
+
+/**
+ * P6-9, DM only: one travel day of a journey. The rules engine plans the day (how far the pace and the terrain allow
+ * in the day's hours, and the regions it passes through); travel_day moves the clock, takes the group through those
+ * regions (encounters rolled, finds noticed by the members' passive scores) and stops it for the night. The answer
+ * has the weather where the group stops, on the new day.
+ */
+async function travelDay(input: TravelDayInput, userId: string, deps: RollDeps): Promise<Response> {
+  const route = await deps.loadRoute(input.routeId);
+  if (!route || route.campaignId !== input.campaignId) throw new HttpError(404, 'That route is not in this campaign');
+  if (route.status !== 'active' || !route.groupId) throw new HttpError(409, 'That journey is not under way');
+  if (!route.milesPerPx) throw new HttpError(422, 'Set the map’s scale first');
+  const plan = planJourney(route.points, route.regions, route.milesPerPx, route.pace, route.hoursPerDay);
+  const day = plan.days[route.dayIndex];
+  if (!day) throw new HttpError(409, 'The journey is over');
+  const passives = await groupPassives(input.campaignId, route.groupId, deps);
+  // hundredths of a mile are plenty, and keep the record free of floating-point tails
+  const miles = (n: number) => Math.round(n * 100) / 100;
+  const hours = Math.round(day.hours * 100) / 100;
+  const seconds =
+    input.clock === 'day' ? 86_400 : input.clock === 'travel' ? Math.max(1, Math.round(day.hours * 3600)) : 0;
+  const { data, error } = await deps.rpc('travel_day', {
+    p_actor: userId,
+    p_route: input.routeId,
+    p_day: day.index,
+    p_from_mile: miles(day.fromMile),
+    p_to_mile: miles(day.toMile),
+    p_point: day.stop,
+    p_regions: day.regionIds,
+    p_seconds: seconds,
+    p_passives: passives,
+    p_last: day.arrives,
+  });
+  if (error) throw new HttpError(ROLL_ERRORS[error.code ?? ''] ?? 500, error.message);
+  const found = await weatherAt(
+    input.campaignId,
+    await deps.loadWeatherContext(input.campaignId, '', route.groupId),
+    deps,
+  );
+  return json(200, {
+    ...(data as Record<string, unknown>),
+    day: { index: day.index, of: plan.days.length, fromMile: miles(day.fromMile), toMile: miles(day.toMile), hours },
+    forcedMarchDcs: plan.forcedMarchDcs,
+    weather: found?.weather ?? null,
+  });
 }
 
 function usableCalendar(value: unknown): CalendarDefinition | null {
@@ -719,6 +830,10 @@ export async function handle(req: Request, deps: RollDeps): Promise<Response> {
     if (input.action === 'move-group') {
       if (role !== 'dm') throw new HttpError(403, 'Only the DM can move a group');
       return await moveGroup(input, userId, deps);
+    }
+    if (input.action === 'travel-day') {
+      if (role !== 'dm') throw new HttpError(403, 'Only the DM can advance a journey');
+      return await travelDay(input, userId, deps);
     }
     const character = await deps.loadCharacter(input.characterId);
     if (!character || character.campaignId !== input.campaignId) {

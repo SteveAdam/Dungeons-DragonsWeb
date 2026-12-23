@@ -24,6 +24,7 @@ export * from './equipment.ts';
 export * from './featureUses.ts';
 export * from './fixtures.ts';
 export * from './injuries.ts';
+export * from './travel.ts';
 export * from './items.ts';
 export * from './legacy.ts';
 export * from './levelup.ts';

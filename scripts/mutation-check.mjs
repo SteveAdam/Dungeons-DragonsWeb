@@ -1639,6 +1639,51 @@ end $m$;`,
     sql: `drop trigger injury_offer_from_path on paths;`,
     fails: ['T112'],
   },
+  {
+    name: 'players read every travel route (P6-9)',
+    why: "a player would see the DM's planned routes, and other groups' journeys, before they are shared",
+    sql: `create policy "mutation: anyone reads routes" on travel_routes for select to authenticated using (true);`,
+    fails: ['T113'],
+  },
+  {
+    name: 'players read the travel days (P6-9)',
+    why: "a player would read each day's encounter rolls and the finds of the regions crossed",
+    sql: `create policy "mutation: anyone reads travel days" on travel_route_days for select to authenticated using (true);`,
+    fails: ['T113'],
+  },
+  {
+    name: 'players start journeys (P6-9)',
+    why: 'a player could set their group out on a route, moving its token',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.travel_route_for_dm(uuid)'::regprocedure),
+                  'perform require_dm(r.campaign_id);', '');
+end $m$;`,
+    fails: ['T113'],
+  },
+  {
+    name: 'a travel day can be travelled twice (P6-9)',
+    why: 'a double click on "Advance a day" would move the clock two days and roll the encounters twice',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.travel_day(uuid, uuid, int, numeric, numeric, jsonb, uuid[], bigint, jsonb, boolean)'::regprocedure),
+                  'if p_day is distinct from r.day_index then', 'if false then');
+end $m$;`,
+    fails: ['T113'],
+  },
+  {
+    name: 'a travel day rolls no encounters (P6-9)',
+    why: 'the regions crossed would never roll their random encounters',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.travel_day(uuid, uuid, int, numeric, numeric, jsonb, uuid[], bigint, jsonb, boolean)'::regprocedure),
+                  'roll := encounter_roll_core(reg.id, p_actor);', 'roll := ''{"results":[]}''::jsonb;');
+end $m$;`,
+    fails: ['T113'],
+  },
+  {
+    name: 'the travel days can be rewritten (P6-9)',
+    why: "the record of each day's clock, rolls and finds could be changed after the fact",
+    sql: `drop trigger travel_route_days_append_only_trg on travel_route_days;`,
+    fails: ['T113'],
+  },
 ];
 
 const dbContainerRunning = () =>

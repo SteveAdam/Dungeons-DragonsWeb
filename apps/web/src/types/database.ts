@@ -2718,6 +2718,45 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      travel_routes: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          map_id: string;
+          group_id: string | null;
+          name: string;
+          points: Json;
+          pace: string;
+          hours_per_day: number;
+          status: string;
+          day_index: number;
+          share_route: boolean;
+          created_by: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      travel_route_days: {
+        Row: {
+          id: string;
+          route_id: string;
+          campaign_id: string;
+          day_index: number;
+          from_mile: number;
+          to_mile: number;
+          clock_from: number;
+          clock_to: number;
+          results: Json;
+          created_by: string;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       path_events: {
         Row: {
           at: string;
@@ -4574,6 +4613,23 @@ export type Database = {
         Args: { p_injury: string; p_note?: string };
         Returns: Database['public']['Tables']['injuries']['Row'];
       };
+      save_route: {
+        Args: {
+          p_route: string | null;
+          p_map: string;
+          p_name: string;
+          p_points: Json;
+          p_pace: string;
+          p_hours: number;
+          p_group?: string | null;
+        };
+        Returns: string;
+      };
+      delete_route: { Args: { p_route: string }; Returns: undefined };
+      set_route_shared: { Args: { p_route: string; p_shared: boolean }; Returns: undefined };
+      start_journey: { Args: { p_route: string; p_group: string }; Returns: undefined };
+      end_journey: { Args: { p_route: string }; Returns: undefined };
+      map_miles_per_px: { Args: { m: string }; Returns: number | null };
       dismiss_cure_offer: {
         Args: { p_offer: string };
         Returns: Database['public']['Tables']['injury_cure_offers']['Row'];

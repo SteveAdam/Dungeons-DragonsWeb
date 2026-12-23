@@ -230,6 +230,12 @@ vi.mock('../../data/characters', async importOriginal => ({
   listCharacters: vi.fn(async () => []),
 }));
 vi.mock('../../data/maps');
+// P6-9: no journeys on these maps
+vi.mock('../../data/travel', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../data/travel')>()),
+  listRoutes: vi.fn(async () => []),
+  listTravelDays: vi.fn(async () => []),
+}));
 vi.mock('../../data/campaigns');
 vi.mock('../../data/members');
 vi.mock('../../data/pings');
@@ -1059,6 +1065,48 @@ describe('map tools', () => {
     expect(screen.getByText('Click the map to start a route; each click adds a point.')).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('button', { name: 'measure from the west edge' })).not.toBeInTheDocument();
+  });
+
+  it('P6-9: the DM calibrates the scale from two points a known distance apart', async () => {
+    signInAs('dm');
+    vi.mocked(mapsApi.setMapTools).mockResolvedValue(scaled);
+    const user = userEvent.setup();
+    renderMap();
+    await user.click(await screen.findByRole('button', { name: 'Calibrate scale' }));
+    const bar = screen.getByRole('form', { name: 'Calibrate the scale' });
+    await user.click(screen.getByRole('button', { name: 'measure from the west edge' }));
+    await user.click(screen.getByRole('button', { name: 'measure to the east edge' }));
+    // the two points span the whole 2000-pixel width: 300 miles apart makes the map 300 miles across
+    expect(within(bar).getByRole('status')).toHaveTextContent('Those points are 2000 pixels apart.');
+    await user.type(within(bar).getByLabelText('Real distance between them'), '300');
+    await user.click(within(bar).getByRole('button', { name: 'Save the scale' }));
+    await waitFor(() =>
+      expect(mapsApi.setMapTools).toHaveBeenCalledWith(
+        'm1',
+        expect.objectContaining({ scaleWidth: 300, scaleUnit: 'mi' }),
+      ),
+    );
+  });
+
+  it('P6-9: the DM opens the travel planner and the journeys; players have neither button', async () => {
+    signInAs('dm');
+    vi.mocked(mapsApi.getMap).mockResolvedValue(scaled);
+    const user = userEvent.setup();
+    renderMap();
+    await user.click(await screen.findByRole('button', { name: 'Travel' }));
+    expect(screen.getByRole('form', { name: 'Plan a journey' })).toBeInTheDocument();
+    expect(await screen.findByText('No routes on this map yet. Draw one above and save it.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'measure from the west edge' }));
+    await user.click(screen.getByRole('button', { name: 'measure to the east edge' }));
+    expect(screen.getByText('400 miles · 17 travel days, 133.3 hours on the move')).toBeInTheDocument();
+  });
+
+  it('P6-9: a player has no calibration or travel tools', async () => {
+    signInAs('player');
+    renderMap();
+    await screen.findByRole('button', { name: 'Measure' });
+    expect(screen.queryByRole('button', { name: 'Calibrate scale' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Travel' })).not.toBeInTheDocument();
   });
 
   it('without a scale, measuring says so (and tells the DM where to set it)', async () => {

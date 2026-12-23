@@ -23,6 +23,7 @@ export * from './equipment';
 export * from './featureUses';
 export * from './fixtures';
 export * from './injuries';
+export * from './travel';
 export * from './items';
 export * from './legacy';
 export * from './levelup';

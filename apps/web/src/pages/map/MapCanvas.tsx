@@ -56,6 +56,17 @@ export interface GroupTokenView {
   y: number;
 }
 
+/** P6-9: a travel route as the map draws it. */
+export interface CanvasTravelRoute {
+  id: string;
+  name: string;
+  points: readonly ImagePoint[];
+  /** Where each travel day stops, in order (the last is the arrival). */
+  stops: readonly ImagePoint[];
+  /** Travel days done: their stops are drawn filled. */
+  daysDone: number;
+}
+
 export interface MapCanvasProps {
   imageUrl: string;
   size: ImageSize;
@@ -90,6 +101,8 @@ export interface MapCanvasProps {
   onMeasurePoint: (point: ImagePoint) => void;
   /** A grid square's side in image pixels, or null for no grid. */
   gridCellPx: number | null;
+  /** P6-9: travel routes to draw, each with its stops for the night (days already travelled are drawn solid). */
+  travelRoutes?: readonly CanvasTravelRoute[];
   /** Pan to this point; a new key pans again even to the same point. */
   focus: { x: number; y: number; key: number } | null;
   /** Accessible name for the map region, e.g. the map's name. */
@@ -627,6 +640,36 @@ function MeasureLayer({
   );
 }
 
+/** P6-9: a planned route as a dotted line, with a marker at each night's stop (filled once the day is travelled). */
+function TravelRouteLayer({ route, size }: { route: CanvasTravelRoute; size: ImageSize }) {
+  const positions = route.points.map(p => toLatLng(p, size));
+  return (
+    <>
+      {positions.length > 1 && (
+        <Polyline
+          positions={positions}
+          interactive={false}
+          pathOptions={{ className: styles.travelRoute, weight: 3 }}
+        />
+      )}
+      {route.stops.map((stop, i) => (
+        <CircleMarker
+          key={i}
+          center={toLatLng(stop, size)}
+          radius={6}
+          pathOptions={{
+            className: i < route.daysDone ? `${styles.travelStop} ${styles.travelStopDone}` : styles.travelStop,
+            weight: 2,
+            fillOpacity: 1,
+          }}
+        >
+          <Tooltip>{`${route.name}: ${i === route.stops.length - 1 ? 'arrival' : `night ${i + 1}`}`}</Tooltip>
+        </CircleMarker>
+      ))}
+    </>
+  );
+}
+
 /** Pans to a point when asked (finding a pin), keeping the zoom. */
 function PanTo({ size, focus }: { size: ImageSize; focus: MapCanvasProps['focus'] }) {
   const map = useMap();
@@ -639,6 +682,7 @@ function PanTo({ size, focus }: { size: ImageSize; focus: MapCanvasProps['focus'
 }
 
 const NO_TOKENS: GroupTokenView[] = [];
+const NO_ROUTES: readonly CanvasTravelRoute[] = [];
 const NO_COUNTS: ReadonlyMap<string, number> = new Map();
 const NO_PINGS: readonly PingView[] = [];
 
@@ -671,6 +715,7 @@ export function MapCanvas({
   onChangeRegion,
   measuring,
   measurePoints,
+  travelRoutes = NO_ROUTES,
   onMeasurePoint,
   gridCellPx,
   focus,
@@ -718,6 +763,9 @@ export function MapCanvas({
       {gridCellPx && <GridOverlay size={size} cell={gridCellPx} />}
       <PlaceOnClick active={addMode} size={size} onPlace={onPlace} />
       <PlaceOnClick active={spawnMode} size={size} onPlace={onPlaceSpawnPin} />
+      {travelRoutes.map(route => (
+        <TravelRouteLayer key={route.id} route={route} size={size} />
+      ))}
       <MeasureLayer active={measuring} size={size} points={measurePoints} onPoint={onMeasurePoint} />
       <PanTo size={size} focus={focus} />
       {regions.map(region => (

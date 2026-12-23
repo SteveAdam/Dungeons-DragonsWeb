@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1589);
+select plan(1627);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -3170,6 +3170,102 @@ select lives_ok($$ select dismiss_cure_offer((select id from injury_cure_offers 
 select is((undo_injury(tests.inj('Lost left arm'))).status, 'undone', 'T112: undoing an active injury takes it back');
 select is(jsonb_array_length(get_my_injuries(tests.u('char:inj:bran'))), 0, 'T112: and it is gone from the sheet');
 select is((select string_agg(action, ',' order by id) from injury_log where injury_id = tests.inj('Lost left arm')), 'applied,offered,cured,undone,offered,dismissed,undone', 'T112: every step is logged');
+reset role;
+
+-- T113: travel routes and travel days (P6-9, 0050). The DM plans a route on a map with a scale and sets a group out
+-- on it; a player reads the route only when it is their group's and the DM shares it, and never the travel days. A
+-- travel day (the roll Edge Function, as the service role, naming the DM) moves the clock, takes the group through the
+-- day's regions (finds and encounter rolls follow) and stops it for the night; the same day cannot be travelled twice.
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into maps (id, campaign_id, name, image_path, width, height, visible_to_players) values
+  (tests.u('map:trv'), tests.u('campaign'), 'The Long Vale', tests.u('campaign') || '/vale.png', 1000, 500, true);
+insert into regions (id, map_id, name, cx, cy, radius, terrain) values
+  (tests.u('reg:trv:fields'), tests.u('map:trv'), 'Barley Fields', 150, 100, 150, 'grassland'),
+  (tests.u('reg:trv:marsh'), tests.u('map:trv'), 'Grey Marsh', 550, 100, 150, 'swamp');
+insert into region_content (region_id, kind, name, state, discovery_dc) values
+  (tests.u('reg:trv:marsh'), 'find', 'Sunken shrine', 'hidden', 5);
+insert into region_content (region_id, kind, name, spawn_rule) values
+  (tests.u('reg:trv:marsh'), 'creature', 'Bog hag', '{"mode":"always","chance":100,"timeOfDay":"any","count":{"min":1,"max":1}}');
+insert into characters (id, campaign_id, owner_id, name, xp, level_applied, sheet) values
+  (tests.u('char:trv'), tests.u('campaign'), tests.u('user:player'), 'Wayfarer', 0, 1, '{"className":"Test Hierophant"}');
+insert into party_groups (id, campaign_id, name) values (tests.u('grp:trv'), tests.u('campaign'), 'The Walkers');
+insert into party_group_members (group_id, character_id, campaign_id) values
+  (tests.u('grp:trv'), tests.u('char:trv'), tests.u('campaign'));
+create function tests.trv() returns uuid language sql stable security definer set search_path = public as $$
+  select id from travel_routes where map_id = tests.u('map:trv') order by created_at limit 1
+$$;
+grant execute on function tests.trv() to authenticated, service_role;
+
+select tests.act_as('dm');
+select throws_ok($$ select save_route(null, tests.u('map:trv'), 'To the marsh', '[{"x":0,"y":100},{"x":700,"y":100}]', 'normal', 8) $$, '22023', null, 'T113: a route needs the map''s scale');
+reset role;
+update maps set scale_width = 100, scale_unit = 'mi' where id = tests.u('map:trv');
+select is(map_miles_per_px(tests.u('map:trv')), 0.1, 'T113: 100 miles across 1000 pixels is 0.1 mile a pixel');
+select is(travel_region_at(tests.u('map:trv'), 600, 100), tests.u('reg:trv:marsh'), 'T113: a point in the marsh is in the marsh');
+select tests.act_as('player');
+select throws_ok($$ select save_route(null, tests.u('map:trv'), 'Mine', '[{"x":0,"y":100},{"x":700,"y":100}]', 'normal', 8) $$, '42501', null, 'T113: players cannot plan routes');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select save_route(null, tests.u('map:trv'), 'To the marsh', '[{"x":0,"y":100},{"x":700,"y":100}]', 'fast', 8) $$, 'T113: the DM plans a route');
+select throws_ok($$ select save_route(null, tests.u('map:trv'), 'Bad', '[{"x":0,"y":100}]', 'normal', 8) $$, '23514', null, 'T113: a route has two points or more');
+select throws_ok($$ select save_route(null, tests.u('map:trv'), 'Bad', '[{"x":0,"y":1},{"x":5,"y":5}]', 'normal', 30) $$, '23514', null, 'T113: and 1 to 24 travel hours a day');
+select throws_ok($$ insert into travel_routes (campaign_id, map_id, name, points, created_by) values (tests.u('campaign'), tests.u('map:trv'), 'Direct', '[{"x":0,"y":1},{"x":5,"y":5}]', tests.u('user:dm')) $$, '42501', null, 'T113: routes are written only through the functions');
+reset role;
+select tests.act_as('player');
+select is((select count(*)::int from travel_routes), 0, 'T113: a player reads no route the DM has not shared');
+select throws_ok($$ select start_journey(tests.trv(), tests.u('grp:trv')) $$, '42501', null, 'T113: players cannot start a journey');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select start_journey(tests.trv(), tests.u('grp:trv')) $$, 'T113: the DM sets the group out');
+select throws_ok($$ select start_journey(tests.trv(), tests.u('grp:trv')) $$, '22023', null, 'T113: a journey sets out once');
+select throws_ok($$ select save_route(tests.trv(), tests.u('map:trv'), 'Redrawn', '[{"x":0,"y":1},{"x":5,"y":5}]', 'normal', 8) $$, '22023', null, 'T113: a journey under way cannot be redrawn');
+select is((select row(map_id, region_id, x, y)::text from party_groups where id = tests.u('grp:trv')), row(tests.u('map:trv'), tests.u('reg:trv:fields'), 0::double precision, 100::double precision)::text, 'T113: the group stands at the route''s start, in the fields');
+reset role;
+select tests.act_as('player');
+select is((select count(*)::int from travel_routes), 0, 'T113: still hidden from the group until shared');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select set_route_shared(tests.trv(), true) $$, 'T113: the DM shares the route');
+reset role;
+select tests.act_as('player');
+select is((select name from travel_routes), 'To the marsh', 'T113: the group''s player now reads it');
+select is((select count(*)::int from travel_route_days), 0, 'T113: but never the travel days');
+reset role;
+select tests.act_as('roller');
+select is((select count(*)::int from travel_routes), 0, 'T113: a player outside the group does not');
+select throws_ok($$ select travel_day(tests.u('user:roller'), tests.trv(), 0, 0, 30, '{"x":300,"y":100}', '{}', 86400, '{}', false) $$, '42501', null, 'T113: nobody signed in calls travel_day directly');
+reset role;
+
+-- day 1 through the fields; day 2 into the marsh
+set local role service_role;
+select is((travel_day(tests.u('user:dm'), tests.trv(), 0, 0, 30, '{"x":300,"y":100}', array[tests.u('reg:trv:fields')], 86400, '{"perception":12}', false)) ->> 'dayIndex', '0', 'T113: the first travel day');
+select throws_ok($$ select travel_day(tests.u('user:dm'), tests.trv(), 0, 0, 30, '{"x":300,"y":100}', '{}', 86400, '{}', false) $$, '40001', null, 'T113: the same day cannot be travelled twice');
+select throws_ok($$ select travel_day(tests.u('user:player'), tests.trv(), 1, 30, 52, '{"x":520,"y":100}', '{}', 86400, '{}', false) $$, '42501', null, 'T113: only for the DM');
+reset role;
+create temp table trv_clock as select game_seconds as before from campaigns where id = tests.u('campaign');
+set local role service_role;
+create temp table trv_day2 as select travel_day(tests.u('user:dm'), tests.trv(), 1, 30, 52, '{"x":520,"y":100}', array[tests.u('reg:trv:marsh')], 86400, '{"perception":12}', false) as r;
+reset role;
+select is((select game_seconds - (select before from trv_clock) from campaigns where id = tests.u('campaign')), 86400::bigint, 'T113: the clock moves a day');
+select is((select r -> 'encounters' -> 0 -> 'results' -> 0 ->> 'name' from trv_day2), 'Bog hag', 'T113: the marsh''s encounters are rolled');
+select is((select r -> 'revealed' from trv_day2), '["Sunken shrine"]'::jsonb, 'T113: and its finds noticed by the group''s passive scores');
+select is((select count(*)::int from encounter_rolls where region_id = tests.u('reg:trv:marsh') and rolled_by = tests.u('user:dm')), 1, 'T113: the roll is logged for the DM');
+select is((select region_id from party_groups where id = tests.u('grp:trv')), tests.u('reg:trv:marsh'), 'T113: the group stops for the night in the marsh');
+select is((select day_index from travel_routes where id = tests.trv()), 2, 'T113: two days travelled');
+select is((select count(*)::int from travel_route_days where route_id = tests.trv()), 2, 'T113: each recorded');
+select tests.act_as('player');
+select is((select count(*)::int from travel_route_days), 0, 'T113: none of them readable by the group''s player');
+reset role;
+select throws_ok($$ update travel_route_days set to_mile = 99 where route_id = tests.trv() $$, 'P0001', null, 'T113: the travel days are append-only');
+select tests.act_as('dm');
+select is((select count(*)::int from travel_route_days), 2, 'T113: the DM reads the travel days');
+select throws_ok($$ select delete_route(tests.trv()) $$, '22023', null, 'T113: a journey under way is not deleted');
+select lives_ok($$ select end_journey(tests.trv()) $$, 'T113: the DM ends the journey');
+select lives_ok($$ select delete_route(tests.trv()) $$, 'T113: and deletes the route');
+reset role;
+select is((select count(*)::int from travel_route_days where campaign_id = tests.u('campaign')), 0, 'T113: its travel days go with it');
+select tests.act_as('dm');
+select ok((roll_random_encounter(tests.u('reg:trv:marsh')) -> 'results') @> '[{"name":"Bog hag"}]', 'T113: the DM''s own encounter roll still works');
 reset role;
 
 -- T102: combat (P5-4). Players reach combats only through get_combat_view, which masks monsters, hidden combatants,

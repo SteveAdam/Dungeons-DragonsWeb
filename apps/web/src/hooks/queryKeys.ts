@@ -75,6 +75,8 @@ export const queryKeys = {
   pathInjuries: (pathId: string) => ['paths', pathId, 'injuries'] as const,
   injuriesDm: (campaignId: string, characterId: string) =>
     ['campaigns', campaignId, 'injuries', 'dm', characterId] as const,
+  travelRoutes: (mapId: string) => ['maps', mapId, 'travel-routes'] as const,
+  travelDays: (routeId: string) => ['travel-routes', routeId, 'days'] as const,
   pinNotes: (pinId: string) => ['pins', pinId, 'notes'] as const,
   mapImage: (path: string) => ['map-image', path] as const,
 };

@@ -1,0 +1,107 @@
+/* P6-9: the calibration bar, the travel planner and the journey panel, on the map's parchment. */
+.panel {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.2rem;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.number {
+  width: 6rem;
+}
+
+.select {
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.2rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.muted {
+  margin: 0;
+  color: var(--ink-faded);
+}
+
+.list {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.summary {
+  margin: 0;
+  font-weight: 600;
+}
+
+.route {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.2rem;
+}
+
+.routeHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.routeName {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1rem;
+}
+
+.clock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.2rem;
+}
+
+.clock legend {
+  padding: 0 0.2rem;
+}
+
+.report {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.5rem 0.6rem;
+  border-left: 3px solid var(--wax-red);
+  background: color-mix(in srgb, var(--paper) 85%, var(--gold));
+}
+
+.error {
+  margin: 0;
+  color: var(--wax-red);
+}

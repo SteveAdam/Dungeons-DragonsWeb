@@ -351,6 +351,22 @@
   stroke: var(--iron);
 }
 
+/* P6-9: a planned journey: a dotted iron line; each night's stop a parchment dot, gold once the day is travelled. */
+.travelRoute {
+  stroke: var(--iron);
+  stroke-dasharray: 2 7;
+  stroke-linecap: round;
+}
+
+.travelStop {
+  fill: var(--paper);
+  stroke: var(--iron);
+}
+
+.travelStopDone {
+  fill: var(--gold);
+}
+
 /* A group token: a shield in the group's colour, with the number of characters on it. */
 .token {
   position: relative;

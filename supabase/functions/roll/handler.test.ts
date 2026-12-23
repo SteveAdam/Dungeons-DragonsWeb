@@ -11,6 +11,7 @@ import {
   type ItemRow,
   type RollD20Args,
   type RollDeps,
+  type TravelRouteRecord,
   type WeatherContext,
   type WeatherDayRecord,
 } from './handler.ts';
@@ -53,6 +54,8 @@ function world(
     answerError?: { code: string; message: string };
     /** P6-8: the character's active injuries. */
     injuries?: Injury[];
+    /** P6-9: the travel route there is. */
+    route?: TravelRouteRecord | null;
   } = {},
 ) {
   const calls: RollD20Args[] = [];
@@ -90,6 +93,7 @@ function world(
       recorded.push({ zoneId, day, ...weather });
       return Promise.resolve();
     },
+    loadRoute: id => Promise.resolve(id === ROUTE_ID ? (over.route ?? null) : null),
     loadGroup: id =>
       Promise.resolve(id === GROUP_ID ? { campaignId: CAMPAIGN, characterIds: [BRANNOC_ID, SERA_ID] } : null),
     rpc: (name, args) => {
@@ -656,4 +660,79 @@ Deno.test('injuries: a save the injury does not name keeps its normal odds', asy
   const { deps } = world({ injuries: [LOST_ARM] });
   const save = await call(deps, 'token-player', { action: 'preview', ...athletics, kind: 'save', key: 'str' });
   assert.equal(save.body.mode, 'normal');
+});
+
+// P6-9: a travel day ----------------------------------------------------------------------------------------------
+
+const ROUTE_ID = '00000000-0000-4000-8000-0000000000c1';
+const FIELDS_ID = '00000000-0000-4000-8000-0000000000d1';
+const MARSH_ID = '00000000-0000-4000-8000-0000000000d2';
+// made-up map, 0.1 mile a pixel: 30 miles of fields, 10 open miles, 30 miles of marsh
+const ROUTE: TravelRouteRecord = {
+  campaignId: CAMPAIGN,
+  mapId: 'vale',
+  groupId: GROUP_ID,
+  name: 'To the marsh',
+  points: [
+    { x: 0, y: 0 },
+    { x: 700, y: 0 },
+  ],
+  pace: 'fast',
+  hoursPerDay: 8,
+  dayIndex: 1,
+  status: 'active',
+  milesPerPx: 0.1,
+  regions: [
+    { id: FIELDS_ID, name: 'Barley Fields', cx: 150, cy: 0, radius: 150, terrain: 'grassland' },
+    { id: MARSH_ID, name: 'Grey Marsh', cx: 550, cy: 0, radius: 150, terrain: 'swamp' },
+  ],
+};
+const travel = (clock?: string) => ({ action: 'travel-day', campaignId: CAMPAIGN, routeId: ROUTE_ID, clock });
+
+Deno.test('travel-day: the DM advances the day the engine plans, with the clock moved a whole day', async () => {
+  const { deps, rpcCalls } = world({
+    route: ROUTE,
+    rpcResult: {
+      data: { dayIndex: 1, arrived: false, encounters: [{ regionName: 'Grey Marsh' }], revealed: [] },
+      error: null,
+    },
+  });
+  assert.equal((await call(deps, 'token-player', travel())).status, 403);
+  assert.equal(rpcCalls.length, 0);
+
+  const { status, body } = await call(deps, 'token-dm', travel());
+  assert.equal(status, 200);
+  const args = rpcCalls[0].args;
+  assert.equal(rpcCalls[0].name, 'travel_day');
+  assert.equal(args.p_actor, 'dm');
+  assert.equal(args.p_day, 1);
+  // day 2: 10 open miles, then the marsh holds the fast pace to slow
+  assert.deepEqual(args.p_regions, [MARSH_ID]);
+  assert.equal(args.p_to_mile, 52);
+  assert.equal(args.p_seconds, 86_400);
+  assert.equal(args.p_last, false);
+  assert.ok((args.p_passives as Record<string, number>).perception > 0);
+  assert.deepEqual(body.day, { index: 1, of: 3, fromMile: 30, toMile: args.p_to_mile, hours: 8 });
+  assert.deepEqual(body.encounters, [{ regionName: 'Grey Marsh' }]);
+});
+
+Deno.test('travel-day: the clock moves the travel hours, or not at all, as the DM chooses', async () => {
+  const { deps, rpcCalls } = world({ route: { ...ROUTE, dayIndex: 2 } });
+  await call(deps, 'token-dm', travel('travel'));
+  assert.equal(rpcCalls[0].args.p_last, true);
+  assert.equal(rpcCalls[0].args.p_seconds, Math.round(((70 - 52) / (18 / 8)) * 3600));
+  await call(deps, 'token-dm', travel('none'));
+  assert.equal(rpcCalls[1].args.p_seconds, 0);
+  assert.equal((await call(deps, 'token-dm', travel('week'))).status, 400);
+});
+
+Deno.test('travel-day: a journey that is over, not started, or in another campaign is refused', async () => {
+  assert.equal((await call(world({ route: { ...ROUTE, dayIndex: 3 } }).deps, 'token-dm', travel())).status, 409);
+  assert.equal((await call(world({ route: { ...ROUTE, status: 'planned' } }).deps, 'token-dm', travel())).status, 409);
+  assert.equal((await call(world({ route: null }).deps, 'token-dm', travel())).status, 404);
+  const twice = world({
+    route: ROUTE,
+    rpcResult: { data: null, error: { code: '40001', message: 'That day has already been travelled' } },
+  });
+  assert.equal((await call(twice.deps, 'token-dm', travel())).status, 409);
 });

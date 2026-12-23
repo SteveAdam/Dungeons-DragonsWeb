@@ -107,12 +107,16 @@ const deps: RollDeps = {
     const members = orThrow(await admin.from('party_group_members').select('character_id').eq('group_id', groupId));
     return { campaignId: group.campaign_id, characterIds: (members ?? []).map(m => m.character_id) };
   },
-  async loadWeatherContext(campaignId, characterId) {
-    const member = orThrow(
-      await admin.from('party_group_members').select('group_id').eq('character_id', characterId).maybeSingle(),
-    );
+  async loadWeatherContext(campaignId, characterId, groupId) {
+    const member = groupId
+      ? { group_id: groupId }
+      : orThrow(
+          await admin.from('party_group_members').select('group_id').eq('character_id', characterId).maybeSingle(),
+        );
     const group = member
-      ? orThrow(await admin.from('party_groups').select('map_id, region_id').eq('id', member.group_id).maybeSingle())
+      ? orThrow(
+          await admin.from('party_groups').select('map_id, region_id, x, y').eq('id', member.group_id).maybeSingle(),
+        )
       : null;
     const maps =
       orThrow(await admin.from('maps').select('id, parent_pin_id, parent_region_id').eq('campaign_id', campaignId)) ??
@@ -158,8 +162,15 @@ const deps: RollDeps = {
       ]),
     );
     const region = group?.region_id ? links[group.region_id] : null;
+    // P6-9: where the group's token stands, when it has a spot; else the middle of its region
+    const point =
+      group && group.x !== null && group.y !== null
+        ? { x: group.x, y: group.y }
+        : region
+          ? { x: region.x, y: region.y }
+          : null;
     return {
-      position: group?.map_id ? { mapId: group.map_id, point: region ? { x: region.x, y: region.y } : null } : null,
+      position: group?.map_id ? { mapId: group.map_id, point } : null,
       maps: mapRecords,
       zonesByMap,
       links,
@@ -185,6 +196,32 @@ const deps: RollDeps = {
           { onConflict: 'zone_id,day', ignoreDuplicates: true },
         ),
     );
+  },
+  async loadRoute(routeId) {
+    const route = orThrow(
+      await admin
+        .from('travel_routes')
+        .select('campaign_id, map_id, group_id, name, points, pace, hours_per_day, day_index, status')
+        .eq('id', routeId)
+        .maybeSingle(),
+    );
+    if (!route) return null;
+    const scale = orThrow(await admin.rpc('map_miles_per_px', { m: route.map_id }));
+    const regions =
+      orThrow(await admin.from('regions').select('id, name, cx, cy, radius, terrain').eq('map_id', route.map_id)) ?? [];
+    return {
+      campaignId: route.campaign_id,
+      mapId: route.map_id,
+      groupId: route.group_id,
+      name: route.name,
+      points: route.points as { x: number; y: number }[],
+      pace: route.pace as 'slow' | 'normal' | 'fast',
+      hoursPerDay: route.hours_per_day,
+      dayIndex: route.day_index,
+      status: route.status as 'planned' | 'active' | 'finished',
+      milesPerPx: scale === null ? null : Number(scale),
+      regions: regions.map(r => ({ id: r.id, name: r.name, cx: r.cx, cy: r.cy, radius: r.radius, terrain: r.terrain })),
+    };
   },
   async rpc(name, args) {
     const { data, error } = await admin.rpc(name, args as never);

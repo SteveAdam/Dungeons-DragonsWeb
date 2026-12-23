@@ -8,8 +8,10 @@ import {
   Map as MapIcon,
   MapPinPlus,
   PawPrint,
+  Footprints,
   Radio,
   Ruler,
+  Scaling,
   Settings2,
   Shield,
   Swords,
@@ -98,6 +100,14 @@ import { useCalendar } from '../../hooks/useCalendar';
 import { useUpdateWeatherZone, useWeatherDays, useWeatherZones } from '../../hooks/useWeather';
 import styles from './MapView.module.css';
 import { MeasureBar } from './MeasureBar';
+import type { CanvasTravelRoute } from './MapCanvas';
+import { CalibrateBar } from './travel/CalibrateBar';
+import { JourneyPanel } from './travel/JourneyPanel';
+import { JourneyProgress } from './travel/JourneyProgress';
+import { TravelPlanner } from './travel/TravelPlanner';
+import { planFor } from './travel/travelText';
+import { useRoutes } from '../../hooks/useTravel';
+import { useSetMapTools } from '../../hooks/useMapView';
 import { PingMenu } from './PingMenu';
 import { PinPanel } from './PinPanel';
 import { PinSearch } from './PinSearch';
@@ -117,6 +127,10 @@ const NO_REGIONS: Region[] = [];
 const NO_PINS: Pin[] = [];
 
 type Selection = { kind: 'pin' | 'region' | 'spawn'; id: string } | { kind: 'settings' } | { kind: 'weather' };
+/** P6-9 adds calibrating the scale and planning a journey: both, like measuring, add points with clicks. */
+type MapTool = 'pin' | 'region' | 'spawn' | 'measure' | 'weather' | 'ping' | 'calibrate' | 'travel';
+const POINT_TOOLS: readonly (MapTool | null)[] = ['measure', 'calibrate', 'travel'];
+const NO_ROUTES: CanvasTravelRoute[] = [];
 const NO_SPAWN_PINS: SpawnPin[] = [];
 const NO_CONTENT: RegionContent[] = [];
 const NO_GROUPS: PartyGroup[] = [];
@@ -231,7 +245,7 @@ function MapView() {
 
   // one thing is open in the side panel at a time: a pin, a region or the map settings
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [tool, setTool] = useState<'pin' | 'region' | 'spawn' | 'measure' | 'weather' | 'ping' | null>(null);
+  const [tool, setTool] = useState<MapTool | null>(null);
   const [zoneDraft, setZoneDraft] = useState<RegionCircle | null>(null);
   const [layers, setLayers] = useState<LayerState>({ pins: true, regions: true, grid: true, compass: true });
   const [route, setRoute] = useState<ImagePoint[]>([]);
@@ -245,6 +259,8 @@ function MapView() {
   const placing = tool === 'pin' && dmMode && !table && layers.pins;
   const drawing = tool === 'region' && dmMode && !table && layers.regions;
   const measuring = tool === 'measure';
+  const calibrating = tool === 'calibrate' && dmMode && !table;
+  const planning = tool === 'travel' && dmMode;
   const spawning = tool === 'spawn' && dmMode && !table;
   const drawingZone = tool === 'weather' && dmMode && !table;
   const selectedSpawn =
@@ -268,8 +284,13 @@ function MapView() {
     setSelection({ kind: 'pin', id: pin.id });
     setFocus({ x: pin.x, y: pin.y, key: Date.now() });
   }, [linkedPin, pins.data]);
-  const toggleTool = (which: 'pin' | 'region' | 'spawn' | 'measure' | 'weather' | 'ping') =>
-    setTool(t => (t === which ? null : which));
+  const toggleTool = (which: MapTool) =>
+    setTool(t => {
+      const next = t === which ? null : which;
+      // the measured, calibrated or planned points belong to the tool that drew them
+      if (POINT_TOOLS.includes(t) || POINT_TOOLS.includes(next)) setRoute([]);
+      return next;
+    });
 
   // Alt+Up goes up one level, as the button does (MAP-2). Not while typing, where Alt+Up may mean something else.
   useEffect(() => {
@@ -341,6 +362,9 @@ function MapView() {
   }, [tool]);
 
   const regionList = regions.data ?? NO_REGIONS;
+  // P6-9: the DM reads every route on the map; a player only their group's shared ones
+  const routes = useRoutes(mapId, !!mapId && (dmMode || !isDm));
+  const setScale = useSetMapTools();
   // saves a group's spot: entering a different map or region moves the group first, so what it notices is revealed
   const commitToken = (group: PartyGroup, point: ImagePoint) => {
     const regionId = regionAt(point, regionList)?.id ?? null;
@@ -577,6 +601,14 @@ function MapView() {
   );
   const size = { width: current.width, height: current.height };
   const cell = gridCellPx(size, current.tools);
+  // P6-9: journeys under way are drawn for the DM, and every route while planning; players see what is shared
+  const canvasRoutes = (routes.data ?? []).flatMap((r): CanvasTravelRoute[] => {
+    if (dmMode && !planning && r.status !== 'active') return [];
+    const plan = planFor(r.points, regionList, size, current.tools, r.pace, r.hoursPerDay);
+    return [
+      { id: r.id, name: r.name, points: r.points, stops: plan?.days.map(d => d.stop) ?? [], daysDone: r.dayIndex },
+    ];
+  });
   const actionError =
     createPin.error ??
     updatePin.error ??
@@ -731,6 +763,28 @@ function MapView() {
             <Ruler {...ICON_PROPS} className={iconClasses.icon} />
             {measuring ? 'Stop measuring' : 'Measure'}
           </Button>
+          {dmMode && !table && (
+            <Button
+              variant={calibrating ? 'primary' : 'ghost'}
+              aria-pressed={calibrating}
+              className={iconClasses.host}
+              onClick={() => toggleTool('calibrate')}
+            >
+              <Scaling {...ICON_PROPS} className={iconClasses.icon} />
+              {calibrating ? 'Stop calibrating' : 'Calibrate scale'}
+            </Button>
+          )}
+          {dmMode && (
+            <Button
+              variant={planning ? 'primary' : 'ghost'}
+              aria-pressed={planning}
+              className={iconClasses.host}
+              onClick={() => toggleTool('travel')}
+            >
+              <Footprints {...ICON_PROPS} className={iconClasses.icon} />
+              {planning ? 'Close travel' : 'Travel'}
+            </Button>
+          )}
           {canPing && !shell && (
             <Button
               variant={pinging ? 'primary' : 'ghost'}
@@ -803,6 +857,59 @@ function MapView() {
             isDm={dmMode}
             onUndo={() => setRoute(r => r.slice(0, -1))}
             onClear={() => setRoute([])}
+          />
+        )}
+        {calibrating && (
+          <CalibrateBar
+            points={route}
+            size={size}
+            tools={current.tools}
+            busy={setScale.isPending}
+            error={setScale.error}
+            onClear={() => setRoute([])}
+            onSave={(scaleWidth, scaleUnit) =>
+              setScale.mutate(
+                { mapId: current.id, tools: { ...current.tools, scaleWidth, scaleUnit } },
+                {
+                  onSuccess: () => {
+                    setRoute([]);
+                    setTool(null);
+                  },
+                },
+              )
+            }
+          />
+        )}
+        {planning && (
+          <>
+            <TravelPlanner
+              campaignId={campaignId}
+              mapId={current.id}
+              points={route}
+              size={size}
+              tools={current.tools}
+              regions={regionList}
+              groups={groupList}
+              onUndo={() => setRoute(r => r.slice(0, -1))}
+              onClear={() => setRoute([])}
+            />
+            <JourneyPanel
+              campaignId={campaignId}
+              mapId={current.id}
+              size={size}
+              tools={current.tools}
+              regions={regionList}
+              groups={groupList}
+            />
+          </>
+        )}
+        {!dmMode && (
+          <JourneyProgress
+            routes={routes.data ?? []}
+            groups={groupList}
+            size={size}
+            tools={current.tools}
+            regions={regionList}
           />
         )}
 
@@ -917,9 +1024,11 @@ function MapView() {
                     },
                   )
                 }
-                measuring={measuring}
+                measuring={measuring || calibrating || planning}
                 measurePoints={route}
-                onMeasurePoint={point => setRoute(r => [...r, point])}
+                // calibrating keeps the last two points: the two a known distance apart
+                onMeasurePoint={point => setRoute(r => (calibrating ? [...r, point].slice(-2) : [...r, point]))}
+                travelRoutes={canvasRoutes.length > 0 ? canvasRoutes : NO_ROUTES}
                 gridCellPx={layers.grid ? cell : null}
                 focus={focus}
                 spawnPins={dmMode && !table ? (spawnPins.data ?? NO_SPAWN_PINS) : NO_SPAWN_PINS}
