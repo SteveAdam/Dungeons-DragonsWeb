@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1354);
+select plan(1415);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -2615,6 +2615,131 @@ insert into rest_requests (campaign_id, group_id, kind, requested_by, members) v
 select throws_ok($$ insert into rest_requests (campaign_id, group_id, kind, requested_by) values (tests.u('campaign'), tests.u('group:rest'), 'long', tests.u('user:player')) $$, '23505', null, 'T107: one open request per group');
 select throws_ok($$ insert into rest_requests (campaign_id, group_id, kind, requested_by) values (tests.u('campaign'), tests.u('p42:foreign'), 'long', tests.u('user:player')) $$, '22023', 'That group is not in this campaign', 'T107: a group of another campaign');
 select throws_ok($$ insert into rest_requests (campaign_id, kind, requested_by) values (tests.u('campaign'), 'long', tests.u('user:player')) $$, '23514', null, 'T107: a request is for a group or a character');
+
+-- T108: downtime (P6-4, 0045). The DM opens a period, which moves the clock by its days (after acknowledging other
+-- groups' business); a player proposes an activity for their own character; the DM approves it with a cost, charged
+-- once through the ledger; the player spends days within the period's budget; the check is a P4-6 check request,
+-- rolled by the service role; completing stores the roll with the outcome. Nobody writes the tables directly.
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into characters (id, campaign_id, owner_id, name, xp, level_applied, sheet) values
+  (tests.u('char:dt:ann'), tests.u('campaign'), tests.u('user:player'), 'Dara', 0, 1, '{"className":"Fighter"}'),
+  (tests.u('char:dt:bo'), tests.u('campaign'), tests.u('user:roller'), 'Bo', 0, 1, '{"className":"Fighter"}');
+update wallets set gp = 60 where owner_type = 'character' and owner_id = tests.u('char:dt:ann');
+insert into combats (id, campaign_id, name, status) values (tests.u('combat:dt'), tests.u('campaign'), 'Ambush at the ford', 'active');
+create table tests.dt_kept (k text primary key, v text);
+grant select on tests.dt_kept to authenticated, service_role;
+insert into tests.dt_kept select 'clock', game_seconds::text from campaigns where id = tests.u('campaign');
+
+-- opening a period
+select tests.act_as('player');
+select throws_ok($$ select open_period(tests.u('campaign'), 'Winter', 10) $$, '42501', 'Only the DM can do that', 'T108: a player cannot open a downtime period');
+reset role;
+select tests.act_as('dm');
+select ok('The combat “Ambush at the ford” is under way.' = any (downtime_clock_warnings(tests.u('campaign'))), 'T108: the DM is warned about a combat under way');
+select throws_like($$ select open_period(tests.u('campaign'), 'Winter', 10) $$, 'Moving the clock now cuts across other groups:%', 'T108: opening a period with others busy needs an acknowledgement');
+select throws_ok($$ select open_period(tests.u('campaign'), 'Winter', 0, true, true) $$, '22023', 'A downtime period lasts from 1 to 365 days', 'T108: a period lasts at least a day');
+select lives_ok($$ select open_period(tests.u('campaign'), 'Winter', 10, true, true) $$, 'T108: the DM acknowledges and opens a 10-day period');
+select is((select game_seconds - (select v::bigint from tests.dt_kept where k = 'clock') from campaigns where id = tests.u('campaign')), 864000::bigint, 'T108: the clock moved 10 days');
+select is((select reason from game_clock_events where campaign_id = tests.u('campaign') and to_seconds = (select game_seconds from campaigns where id = tests.u('campaign'))), 'Downtime: Winter', 'T108: the clock event says why');
+select throws_ok($$ select open_period(tests.u('campaign'), 'Spring', 5, false) $$, '23505', 'Close the open downtime period first', 'T108: one open period at a time');
+reset role;
+insert into tests.dt_kept select 'period', id::text from downtime_periods where campaign_id = tests.u('campaign') and status = 'open';
+
+select tests.act_as('roller');
+select is((select count(*)::int from downtime_periods where id = (select v::uuid from tests.dt_kept where k = 'period')), 1, 'T108: members read the period');
+select is(realtime_can_read('downtime:' || tests.u('campaign')), true, 'T108: and listen on downtime:<campaign>');
+reset role;
+select tests.act_as('outsider');
+select is((select count(*)::int from downtime_periods), 0, 'T108: an outsider reads no periods');
+select is(realtime_can_read('downtime:' || tests.u('campaign')), false, 'T108: nor listens');
+reset role;
+
+-- proposing
+select tests.act_as('player');
+select throws_ok(format($$ select propose_activity(%L, tests.u('char:dt:bo'), 'training', 'Steal Bo''s days') $$, (select v from tests.dt_kept where k = 'period')), '42501', 'You can only propose activities for your own characters', 'T108: a player cannot propose for another player''s character');
+select throws_ok(format($$ select propose_activity(%L, tests.u('char:dt:ann'), 'training', 'Too long', '', 11) $$, (select v from tests.dt_kept where k = 'period')), '22023', 'Propose from 1 to 10 days (the length of the period)', 'T108: nor for more days than the period has');
+select throws_ok(format($$ select propose_activity(%L, tests.u('char:dt:ann'), 'sleeping', 'Nap', '', 1) $$, (select v from tests.dt_kept where k = 'period')), '23514', null, 'T108: the kind is one of the five');
+select lives_ok(format($$ select propose_activity(%L, tests.u('char:dt:ann'), 'training', 'Learn the lute', 'Lessons with Mother Ilse', 7) $$, (select v from tests.dt_kept where k = 'period')), 'T108: Dara proposes 7 days of training');
+select lives_ok(format($$ select propose_activity(%L, tests.u('char:dt:ann'), 'work', 'Odd jobs', '', 4) $$, (select v from tests.dt_kept where k = 'period')), 'T108: and 4 days of work');
+select throws_ok($$ insert into downtime_activities (campaign_id, period_id, character_id, kind, title, days_required) select campaign_id, id, tests.u('char:dt:ann'), 'custom', 'Sneak', 1 from downtime_periods where status = 'open' and campaign_id = tests.u('campaign') $$, '42501', null, 'T108: players cannot write activities directly');
+reset role;
+insert into tests.dt_kept select 'lute', id::text from downtime_activities where title = 'Learn the lute' and character_id = tests.u('char:dt:ann');
+insert into tests.dt_kept select 'jobs', id::text from downtime_activities where title = 'Odd jobs' and character_id = tests.u('char:dt:ann');
+
+select tests.act_as('player');
+select throws_ok(format($$ select approve_activity(%L, 7, '{"gp":50}') $$, (select v from tests.dt_kept where k = 'lute')), '42501', 'Only the DM can do that', 'T108: a player cannot approve an activity');
+select throws_ok(format($$ select spend_days(%L, 1) $$, (select v from tests.dt_kept where k = 'lute')), '22023', 'Days can only be spent on an approved activity', 'T108: nor spend days on one not yet approved');
+select throws_ok(format($$ update downtime_activities set status = 'approved' where id = %L $$, (select v from tests.dt_kept where k = 'lute')), '42501', null, 'T108: nor change it directly');
+reset role;
+select tests.act_as('roller');
+select is((select count(*)::int from downtime_activities where character_id = tests.u('char:dt:ann')), 0, 'T108: another player does not read Dara''s activities');
+select throws_ok(format($$ select spend_days(%L, 1) $$, (select v from tests.dt_kept where k = 'lute')), '42501', 'Only the DM can do that', 'T108: nor touches them');
+select throws_ok(format($$ select cancel_activity(%L) $$, (select v from tests.dt_kept where k = 'lute')), '42501', 'Only the DM can do that', 'T108: nor cancels them');
+reset role;
+
+-- approving: the cost is charged once, through the ledger
+select tests.act_as('dm');
+select is((select count(*)::int from downtime_activities where character_id = tests.u('char:dt:ann')), 2, 'T108: the DM reads every activity');
+select throws_ok(format($$ select approve_activity(%L, 7, '{"gp":500}') $$, (select v from tests.dt_kept where k = 'lute')), '22023', 'Not enough coins: the wallet holds less than that', 'T108: a cost the wallet cannot pay is refused');
+select is((select status from downtime_activities where id = (select v::uuid from tests.dt_kept where k = 'lute')), 'proposed', 'T108: and the activity stays proposed');
+select throws_ok(format($$ select approve_activity(%L, 7, '{"gp":50}', '{"skill":"juggling","dc":12}') $$, (select v from tests.dt_kept where k = 'lute')), '22023', 'Choose a skill or an ability for the check', 'T108: the check is on a real skill');
+select is((approve_activity((select v::uuid from tests.dt_kept where k = 'lute'), 7, '{"gp":50}', '{"skill":"performance","dc":12,"showOdds":true}')).status, 'approved', 'T108: the DM approves the training: 7 days, 50 gp, a DC 12 Performance check');
+select throws_ok(format($$ select approve_activity(%L, 7, '{"gp":50}') $$, (select v from tests.dt_kept where k = 'lute')), '22023', 'Only a proposed activity can be approved', 'T108: approving twice is refused, so the cost is charged once');
+select is((approve_activity((select v::uuid from tests.dt_kept where k = 'jobs'), 4, '{"gp":0}')).cost, '{}'::jsonb, 'T108: work can be free');
+reset role;
+select is((select gp from wallets where owner_type = 'character' and owner_id = tests.u('char:dt:ann')), 10, 'T108: Dara''s wallet paid 50 gp, once');
+select is((select count(*)::int from ledger where target_id = tests.u('char:dt:ann') and note = 'Downtime: Learn the lute'), 1, 'T108: one ledger entry records it');
+select is((select amount ->> 'gp' from ledger where target_id = tests.u('char:dt:ann') and note = 'Downtime: Learn the lute'), '-50', 'T108: for -50 gp');
+
+-- spending days: never more than the activity needs, nor than the period has
+select tests.act_as('player');
+select throws_ok(format($$ select spend_days(%L, 8) $$, (select v from tests.dt_kept where k = 'lute')), '22023', 'That is more days than the activity needs (7 left)', 'T108: no more days than the activity needs');
+select is((spend_days((select v::uuid from tests.dt_kept where k = 'lute'), 7)).days_done, 7, 'T108: Dara spends 7 days on the training');
+select throws_ok(format($$ select spend_days(%L, 4) $$, (select v from tests.dt_kept where k = 'jobs')), '22023', 'Only 3 days of downtime left for this character', 'T108: 7 of 10 days are spent, so 4 more do not fit');
+select is((spend_days((select v::uuid from tests.dt_kept where k = 'jobs'), 3)).status, 'in_progress', 'T108: 3 more do');
+select throws_ok(format($$ select request_activity_check(%L) $$, (select v from tests.dt_kept where k = 'lute')), '42501', 'Only the DM can do that', 'T108: a player cannot ask for the check');
+select throws_ok(format($$ select complete_activity(%L) $$, (select v from tests.dt_kept where k = 'lute')), '42501', 'Only the DM can do that', 'T108: nor complete the activity');
+select throws_ok(format($$ select cancel_activity(%L) $$, (select v from tests.dt_kept where k = 'lute')), '42501', 'Only the DM can cancel an approved activity', 'T108: nor cancel it once approved');
+reset role;
+
+-- the check, through a P4-6 check request, then completing
+select tests.act_as('dm');
+select throws_ok(format($$ select complete_activity(%L) $$, (select v from tests.dt_kept where k = 'jobs')), '22023', 'The days are not done yet (1 left)', 'T108: an activity is completed once its days are done');
+select throws_ok(format($$ select complete_activity(%L) $$, (select v from tests.dt_kept where k = 'lute')), '22023', 'Ask for the check first', 'T108: an activity with a check needs the check');
+select lives_ok(format($$ select request_activity_check(%L) $$, (select v from tests.dt_kept where k = 'lute')), 'T108: the DM asks for the Performance check');
+select throws_ok(format($$ select complete_activity(%L) $$, (select v from tests.dt_kept where k = 'lute')), '22023', 'Waiting for the check to be rolled', 'T108: completing waits for the roll');
+select is((select dc from check_requests where id = (select check_request_id from downtime_activities where id = (select v::uuid from tests.dt_kept where k = 'lute'))), 12, 'T108: the check request has the DC');
+reset role;
+select tests.act_as('player');
+select is((select prompt from my_check_requests(tests.u('campaign')) where id = (select check_request_id from downtime_activities where id = (select v::uuid from tests.dt_kept where k = 'lute'))), 'Downtime: Learn the lute', 'T108: the player sees the check offered to Dara');
+reset role;
+select tests.act_as_service();
+select lives_ok($$ select roll_for_request(tests.u('user:player'), (select check_request_id from downtime_activities where id = (select v::uuid from tests.dt_kept where k = 'lute')), tests.u('char:dt:ann'), 'Performance', 3, 'normal', '[{"label":"Charisma","value":3}]') $$, 'T108: the roll Edge Function rolls it (here, the service role)');
+reset role;
+select tests.act_as('dm');
+select is((complete_activity((select v::uuid from tests.dt_kept where k = 'lute'), 'Dara plays at the Gilded Goose', '{"name":"Lute","quantity":1}')).status, 'completed', 'T108: the DM completes the training');
+reset role;
+select is((select (outcome -> 'check' ->> 'total')::int from downtime_activities where id = (select v::uuid from tests.dt_kept where k = 'lute')),
+          (select r.total from rolls r join check_answers a on a.roll_id = r.id where a.character_id = tests.u('char:dt:ann')), 'T108: the outcome keeps the roll''s total');
+select is((select outcome -> 'check' ->> 'dc' from downtime_activities where id = (select v::uuid from tests.dt_kept where k = 'lute')), '12', 'T108: and the DC');
+select is((select outcome ->> 'note' from downtime_activities where id = (select v::uuid from tests.dt_kept where k = 'lute')), 'Dara plays at the Gilded Goose', 'T108: and the DM''s note');
+select is((select count(*)::int from items i join entities e on e.id = i.entity_id where i.owner_id = tests.u('char:dt:ann') and e.name = 'Lute'), 1, 'T108: the lute is Dara''s');
+select is((select status from check_requests where id = (select check_request_id from downtime_activities where id = (select v::uuid from tests.dt_kept where k = 'lute'))), 'closed', 'T108: the check request is closed');
+
+-- closing
+select tests.act_as('roller');
+select lives_ok(format($$ select propose_activity(%L, tests.u('char:dt:bo'), 'research', 'Old maps') $$, (select v from tests.dt_kept where k = 'period')), 'T108: Bo proposes research');
+reset role;
+select tests.act_as('player');
+select throws_ok(format($$ select close_period(%L) $$, (select v from tests.dt_kept where k = 'period')), '42501', 'Only the DM can do that', 'T108: a player cannot close the period');
+reset role;
+select tests.act_as('dm');
+select is((close_period((select v::uuid from tests.dt_kept where k = 'period'))).status, 'closed', 'T108: the DM closes the period');
+select is((select status from downtime_activities where title = 'Old maps' and character_id = tests.u('char:dt:bo')), 'cancelled', 'T108: Bo''s proposal still waiting is cancelled');
+select throws_ok(format($$ select spend_days(%L, 1) $$, (select v from tests.dt_kept where k = 'jobs')), '22023', 'That downtime period is closed', 'T108: no days are spent after it closes');
+select is((cancel_activity((select v::uuid from tests.dt_kept where k = 'jobs'))).status, 'cancelled', 'T108: the DM cancels the unfinished work');
+select is((select gp from wallets where owner_type = 'character' and owner_id = tests.u('char:dt:ann')), 10, 'T108: cancelling gives no refund (app rule)');
+reset role;
 
 -- T102: combat (P5-4). Players reach combats only through get_combat_view, which masks monsters, hidden combatants,
 -- stat blocks, notes and the DM's log; the log is append-only; combat_commit is the Edge Function's alone and checks

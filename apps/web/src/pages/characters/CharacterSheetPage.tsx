@@ -3,7 +3,7 @@
 // (P2-2) and rolls through the roll Edge Function: the bonus is never sent from here.
 import { computeSheet, withoutRequirements, type ComputedRoll } from '@dnd-manager/rules-engine';
 import { Backpack, BookOpen, ChevronRight, Dices, ScrollText, Swords, TrendingUp, UserRound } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { OddsPopup, type OddsCheck } from '../../components/odds/OddsPopup';
@@ -45,11 +45,14 @@ import { HerePanel } from './here/HerePanel';
 import styles from './CharacterSheetPage.module.css';
 import { EffectsTool } from './EffectsTool';
 import { FeatureUses } from './features/FeatureUses';
-import { RestPanel } from './rest/RestPanel';
 import { ShortRestButton } from './features/ShortRestButton';
 import { PackTab } from './pack/PackTab';
 import { DetailsTab } from './spells/DetailsTab';
 import { SpellsTab } from './spells/SpellsTab';
+
+// P6-3, P6-4: the rest and downtime boxes load on their own, to keep the first download small (check:bundle)
+const RestPanel = lazy(() => import('./rest/RestPanel').then(m => ({ default: m.RestPanel })));
+const DowntimePanel = lazy(() => import('./downtime/DowntimePanel').then(m => ({ default: m.DowntimePanel })));
 
 const TABS = [
   { id: 'sheet', label: 'Sheet', icon: ScrollText },
@@ -390,7 +393,10 @@ export function CharacterSheetPage() {
                   {dmMode && <EffectsTool characterId={characterId} />}
                 </section>
 
-                <RestPanel campaignId={campaignId} characterId={characterId} />
+                <Suspense fallback={null}>
+                  <RestPanel campaignId={campaignId} characterId={characterId} />
+                  <DowntimePanel campaignId={campaignId} characterId={characterId} />
+                </Suspense>
 
                 <FeatureUses
                   characterId={characterId}

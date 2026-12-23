@@ -941,6 +941,111 @@ export type Database = {
           },
         ];
       };
+      downtime_activities: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          period_id: string;
+          character_id: string;
+          kind: string;
+          title: string;
+          description: string;
+          days_required: number;
+          days_done: number;
+          cost: Json;
+          status: string;
+          skill_check: Json | null;
+          outcome: Json | null;
+          linked_item_ref: string | null;
+          check_request_id: string | null;
+          created_by: string | null;
+          created_at: string;
+          approved_at: string | null;
+          completed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          period_id: string;
+          character_id: string;
+          kind: string;
+          title: string;
+          description?: string;
+          days_required: number;
+          days_done?: number;
+          cost?: Json;
+          status?: string;
+          skill_check?: Json | null;
+          outcome?: Json | null;
+          linked_item_ref?: string | null;
+          check_request_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          approved_at?: string | null;
+          completed_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          period_id?: string;
+          character_id?: string;
+          kind?: string;
+          title?: string;
+          description?: string;
+          days_required?: number;
+          days_done?: number;
+          cost?: Json;
+          status?: string;
+          skill_check?: Json | null;
+          outcome?: Json | null;
+          linked_item_ref?: string | null;
+          check_request_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          approved_at?: string | null;
+          completed_at?: string | null;
+        };
+        Relationships: [];
+      };
+      downtime_periods: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          name: string;
+          days: number;
+          opened_at_seconds: number;
+          clock_moved: boolean;
+          status: string;
+          created_by: string | null;
+          created_at: string;
+          closed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          name: string;
+          days: number;
+          opened_at_seconds: number;
+          clock_moved?: boolean;
+          status?: string;
+          created_by?: string | null;
+          created_at?: string;
+          closed_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          name?: string;
+          days?: number;
+          opened_at_seconds?: number;
+          clock_moved?: boolean;
+          status?: string;
+          created_by?: string | null;
+          created_at?: string;
+          closed_at?: string | null;
+        };
+        Relationships: [];
+      };
       dialogue_lines: {
         Row: {
           campaign_id: string;
@@ -4084,6 +4189,46 @@ export type Database = {
       details_ok: { Args: { d: Json }; Returns: boolean };
       dialogue_check_key_valid: { Args: { k: string }; Returns: boolean };
       dialogue_options_valid: { Args: { p: Json }; Returns: boolean };
+      downtime_clock_warnings: { Args: { p_campaign: string }; Returns: string[] };
+      open_period: {
+        Args: { p_acknowledge?: boolean; p_campaign: string; p_days: number; p_move_clock?: boolean; p_name: string };
+        Returns: Database['public']['Tables']['downtime_periods']['Row'];
+      };
+      close_period: { Args: { p_period: string }; Returns: Database['public']['Tables']['downtime_periods']['Row'] };
+      propose_activity: {
+        Args: {
+          p_character: string;
+          p_days?: number;
+          p_description?: string;
+          p_kind: string;
+          p_linked_item_ref?: string;
+          p_period: string;
+          p_title: string;
+        };
+        Returns: Database['public']['Tables']['downtime_activities']['Row'];
+      };
+      approve_activity: {
+        Args: {
+          p_activity: string;
+          p_check?: Json;
+          p_cost?: Json;
+          p_days: number;
+          p_description?: string;
+          p_title?: string;
+        };
+        Returns: Database['public']['Tables']['downtime_activities']['Row'];
+      };
+      edit_activity: {
+        Args: { p_activity: string; p_check?: Json; p_days: number; p_description: string; p_title: string };
+        Returns: Database['public']['Tables']['downtime_activities']['Row'];
+      };
+      spend_days: { Args: { p_activity: string; p_days: number }; Returns: Database['public']['Tables']['downtime_activities']['Row'] };
+      request_activity_check: { Args: { p_activity: string }; Returns: string };
+      complete_activity: {
+        Args: { p_activity: string; p_effect?: Json; p_item?: Json; p_note?: string };
+        Returns: Database['public']['Tables']['downtime_activities']['Row'];
+      };
+      cancel_activity: { Args: { p_activity: string }; Returns: Database['public']['Tables']['downtime_activities']['Row'] };
       entity_campaign: { Args: { e: string }; Returns: string };
       entity_folder_campaign: { Args: { f: string }; Returns: string };
       entity_visible: { Args: { e: string }; Returns: boolean };

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { formatPurse, levelProgress, splitPurse } from '@dnd-manager/rules-engine';
 import { ScrollText } from 'lucide-react';
 import { ErrorNotice } from '../../../components/ErrorNotice';
@@ -12,9 +13,12 @@ import hub from '../hub.module.css';
 import { PartyShortRestButton } from '../../characters/features/ShortRestButton';
 import { LedgerList } from './LedgerList';
 import { PartyGroupsPanel } from './PartyGroupsPanel';
-import { RestQueue } from './RestQueue';
 import styles from './party.module.css';
 import { AwardCoinsForm, AwardXpForm, DepositForm } from './PartyForms';
+
+// P6-3, P6-4: the DM's rest and downtime desks load on their own (check:bundle)
+const RestQueue = lazy(() => import('./RestQueue').then(m => ({ default: m.RestQueue })));
+const DowntimeDesk = lazy(() => import('./DowntimeDesk').then(m => ({ default: m.DowntimeDesk })));
 
 const thousands = (n: number) => n.toLocaleString('en');
 
@@ -121,7 +125,12 @@ export function PartyTab({ campaignId, dmMode }: Props) {
         )
       )}
 
-      {dmMode && <RestQueue campaignId={campaignId} characters={characters.data} />}
+      {dmMode && (
+        <Suspense fallback={null}>
+          <RestQueue campaignId={campaignId} characters={characters.data} />
+          <DowntimeDesk campaignId={campaignId} characters={characters.data} />
+        </Suspense>
+      )}
 
       {dmMode && <PartyGroupsPanel campaignId={campaignId} characters={characters.data} />}
 

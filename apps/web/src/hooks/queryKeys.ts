@@ -61,6 +61,9 @@ export const queryKeys = {
   featureLog: (characterId: string) => ['characters', characterId, 'feature-log'] as const,
   restRequests: (campaignId: string) => ['campaigns', campaignId, 'rest-requests'] as const,
   restLog: (campaignId: string) => ['campaigns', campaignId, 'rest-log'] as const,
+  downtimePeriods: (campaignId: string) => ['campaigns', campaignId, 'downtime', 'periods'] as const,
+  downtimeActivities: (campaignId: string, periodId: string) =>
+    ['campaigns', campaignId, 'downtime', 'activities', periodId] as const,
   details: (characterId: string) => ['characters', characterId, 'details'] as const,
   pinNotes: (pinId: string) => ['pins', pinId, 'notes'] as const,
   mapImage: (path: string) => ['map-image', path] as const,

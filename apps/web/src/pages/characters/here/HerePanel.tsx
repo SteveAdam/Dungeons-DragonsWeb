@@ -11,7 +11,7 @@ import {
   Swords,
   X,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { OddsPopup, type OddsCheck } from '../../../components/odds/OddsPopup';
 import { Button, ICON_PROPS, iconClasses, Paper, Tag } from '../../../components/ui';
 import { WeatherCard } from '../../../components/WeatherCard';
@@ -20,8 +20,10 @@ import type { HereEntry, SearchResult } from '../../../data/here';
 import { useRollPreview } from '../../../hooks/useCharacters';
 import { useDiscoveryNotices, useHere, useSearchHere } from '../../../hooks/useHere';
 import { useHereSheet } from '../../../state/hereSheet';
-import { RestPanel } from '../rest/RestPanel';
 import styles from './HerePanel.module.css';
+
+// P6-3: the group's rest box loads on its own, only where it is shown (check:bundle)
+const RestPanel = lazy(() => import('../rest/RestPanel').then(m => ({ default: m.RestPanel })));
 
 /** The order of the sections, as on the mockup: people first, then danger, then things. */
 const SECTIONS: { kind: ContentKind; label: string }[] = [
@@ -246,7 +248,11 @@ export function HerePanel({
           )}
         </>
       )}
-      {withRest && data?.group && <RestPanel campaignId={campaignId} characterId={characterId} />}
+      {withRest && data?.group && (
+        <Suspense fallback={null}>
+          <RestPanel campaignId={campaignId} characterId={characterId} />
+        </Suspense>
+      )}
     </>
   );
   const searchOdds = searching && (

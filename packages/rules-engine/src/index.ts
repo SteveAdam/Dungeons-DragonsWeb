@@ -14,6 +14,7 @@ export * from './creation';
 export * from './currency';
 export * from './customContent';
 export * from './dialogue';
+export * from './downtime';
 export * from './dice';
 export * from './effects';
 export * from './encounters';

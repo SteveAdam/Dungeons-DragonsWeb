@@ -15,6 +15,7 @@ export * from './creation.ts';
 export * from './currency.ts';
 export * from './customContent.ts';
 export * from './dialogue.ts';
+export * from './downtime.ts';
 export * from './dice.ts';
 export * from './effects.ts';
 export * from './encounters.ts';

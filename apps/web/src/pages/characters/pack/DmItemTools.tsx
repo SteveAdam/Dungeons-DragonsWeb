@@ -2,7 +2,6 @@
 // secrets, and move it to a character, the party or the world. Loaded only in DM mode (it carries the SRD lists).
 import {
   ITEM_KINDS,
-  priceInCopper,
   type ItemDefinition,
   type ItemEffect,
   type ItemKind,
@@ -23,6 +22,7 @@ import {
   useUpdateItemRules,
 } from '../../../hooks/useItems';
 import { useParty } from '../../../hooks/useParty';
+import { srdItem } from '../../../lib/srdItem';
 import styles from './pack.module.css';
 
 const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
@@ -347,51 +347,17 @@ function RulesFields({
 
 /** "w:longsword" or "a:chain-mail" → the SRD record as item fields. */
 function fromSrd(ref: string): { name: string; srdRef: string; rules: RulesState } | null {
-  const [type, id] = ref.split(':');
-  if (type === 'w') {
-    const w = SRD_WEAPONS.find(x => x.id === id);
-    if (!w) return null;
-    return {
-      name: w.name,
-      srdRef: w.id,
-      rules: {
-        ...blankRules(),
-        kind: 'weapon',
-        weight: w.weightLb === null ? '' : String(w.weightLb),
-        valueGp: String(priceInCopper(w.cost) / 100),
-        base: {
-          weapon: {
-            category: w.category,
-            kind: w.kind,
-            damage: w.damage,
-            properties: w.properties,
-            ...(w.versatileDice ? { versatileDice: w.versatileDice } : {}),
-            ...(w.range ? { range: w.range } : {}),
-            ...(w.ammunition ? { ammunition: w.ammunition } : {}),
-            mastery: w.mastery,
-          },
-        },
-      },
-    };
-  }
-  const a = SRD_ARMOR.find(x => x.id === id);
-  if (!a) return null;
+  const item = srdItem(ref, SRD_WEAPONS, SRD_ARMOR);
+  if (!item) return null;
   return {
-    name: a.name,
-    srdRef: a.id,
+    name: item.name,
+    srdRef: item.srdRef,
     rules: {
       ...blankRules(),
-      kind: a.category === 'shield' ? 'shield' : 'armor',
-      weight: a.weightLb === null ? '' : String(a.weightLb),
-      valueGp: String(priceInCopper(a.cost) / 100),
-      base: {
-        armor: {
-          category: a.category,
-          baseAc: a.baseAc,
-          strength: a.strength,
-          stealthDisadvantage: a.stealthDisadvantage,
-        },
-      },
+      kind: item.kind,
+      weight: item.weightLb === null ? '' : String(item.weightLb),
+      valueGp: String(item.priceCp / 100),
+      base: item.base,
     },
   };
 }

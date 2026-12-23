@@ -1432,6 +1432,36 @@ create policy "mutation: anyone reads" on rest_requests for select to authentica
     sql: `drop trigger rest_log_append_only_trg on rest_log;`,
     fails: ['T107'],
   },
+  {
+    name: 'every player reads every downtime activity (P6-4)',
+    why: 'players would see what the others do between adventures, and what the DM charged them',
+    sql: `drop policy "read downtime activities" on downtime_activities;
+create policy "mutation: anyone reads" on downtime_activities for select to authenticated using (true);`,
+    fails: ['T108'],
+  },
+  {
+    name: 'a player can act as the DM on their own activities (P6-4)',
+    why: 'a player could approve their own training for free, ask for their own check and complete it',
+    sql: `create or replace function public.downtime_activity_for(p_activity uuid, p_dm_only boolean)
+returns public.downtime_activities language plpgsql security definer set search_path = public as $$
+declare a downtime_activities;
+begin
+  select * into a from downtime_activities where id = p_activity for update;
+  if a.id is null or not (is_dm(a.campaign_id) or plays_character(a.character_id)) then
+    raise exception 'There is no such activity' using errcode = 'P0002';
+  end if;
+  return a;
+end $$;`,
+    fails: ['T108'],
+  },
+  {
+    name: 'players write downtime activities directly (P6-4)',
+    why: 'a player could mark days done or an activity completed without spending the period’s days',
+    sql: `grant insert, update on downtime_activities to authenticated;
+create policy "mutation: owners write" on downtime_activities for all to authenticated
+  using (owns_character(character_id)) with check (owns_character(character_id));`,
+    fails: ['T108'],
+  },
 ];
 
 const dbContainerRunning = () =>
