@@ -54,6 +54,7 @@ import {
   type TravelPoint,
   type TravelRegion,
 } from '../_shared/rules-engine/index.ts';
+import { rollTrapDamage, trapHit, type TrapEffect, type TrapHit } from '../_shared/rules-engine/traps.ts';
 
 /** P4-10: a spectator reads what a player reads and changes nothing. */
 export type MemberRole = 'dm' | 'player' | 'spectator';
@@ -146,11 +147,34 @@ export interface RollDeps {
   ): Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
   /** P3-3: calls public.search_region or public.move_group with the service role. */
   rpc(
-    name: 'search_region' | 'move_group' | 'travel_day' | 'apply_hazard',
+    name:
+      | 'search_region'
+      | 'move_group'
+      | 'travel_day'
+      | 'apply_hazard'
+      | 'trap_check_group'
+      | 'trap_resolution_context'
+      | 'apply_trap',
     args: Record<string, unknown>,
   ): Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
   /** P6-10: a fair whole number from 1 to sides, for a hazard's damage dice. */
   randomInt(sides: number): number;
+}
+
+/** P6-11, DM only: after a group's token moves, find the traps near it that its passive scores notice. */
+export interface TrapCheckInput {
+  action: 'trap-check';
+  campaignId: string;
+  groupId: string;
+}
+
+/** P6-11, DM only: resolve a triggered trap: the server rolls each save and the damage, then applies them. */
+export interface TrapResolveInput {
+  action: 'trap-resolve';
+  campaignId: string;
+  promptId: string;
+  /** Who is in the area (default: everyone the prompt names). */
+  characterIds: string[] | null;
 }
 
 /** P6-10: the hazards the DM applies from the Hazards panel. */
@@ -325,9 +349,38 @@ const optionalId = (v: unknown, name: string): string | null => {
 /** Reads the request body. Only these fields are read: a `bonus` or `advantage` sent along is never looked at. */
 export function parseInput(
   body: unknown,
-): RollInput | SearchInput | MoveGroupInput | WeatherHereInput | TravelDayInput | HazardInput {
+):
+  | RollInput
+  | SearchInput
+  | MoveGroupInput
+  | WeatherHereInput
+  | TravelDayInput
+  | HazardInput
+  | TrapCheckInput
+  | TrapResolveInput {
   const b = (body ?? {}) as Record<string, unknown>;
   if (b.action === 'hazard') return parseHazard(b);
+  if (b.action === 'trap-check' || b.action === 'trap-resolve') {
+    if (typeof b.campaignId !== 'string' || !UUID.test(b.campaignId)) throw new HttpError(400, 'campaignId is missing');
+    if (b.action === 'trap-check') {
+      if (typeof b.groupId !== 'string' || !UUID.test(b.groupId)) throw new HttpError(400, 'groupId is missing');
+      return { action: 'trap-check', campaignId: b.campaignId, groupId: b.groupId };
+    }
+    if (typeof b.promptId !== 'string' || !UUID.test(b.promptId)) throw new HttpError(400, 'promptId is missing');
+    let characterIds: string[] | null = null;
+    if (b.characterIds !== undefined && b.characterIds !== null) {
+      if (
+        !Array.isArray(b.characterIds) ||
+        b.characterIds.length > 20 ||
+        b.characterIds.some(id => typeof id !== 'string' || !UUID.test(id)) ||
+        new Set(b.characterIds).size !== b.characterIds.length
+      ) {
+        throw new HttpError(400, 'characterIds is up to 20 different character ids');
+      }
+      characterIds = b.characterIds as string[];
+    }
+    return { action: 'trap-resolve', campaignId: b.campaignId, promptId: b.promptId, characterIds };
+  }
   if (b.action === 'travel-day') {
     if (typeof b.campaignId !== 'string' || !UUID.test(b.campaignId)) throw new HttpError(400, 'campaignId is missing');
     if (typeof b.routeId !== 'string' || !UUID.test(b.routeId)) throw new HttpError(400, 'routeId is missing');
@@ -916,6 +969,94 @@ async function applyHazard(input: HazardInput, userId: string, deps: RollDeps): 
   return json(200, { hazard: input.hazard, results });
 }
 
+/** P6-11: the group's best passive scores (P3-3), then trap_check_group finds what they notice and what they set off. */
+async function trapCheck(input: TrapCheckInput, userId: string, deps: RollDeps): Promise<Response> {
+  const passives = await groupPassives(input.campaignId, input.groupId, deps);
+  const { data, error } = await deps.rpc('trap_check_group', {
+    p_actor: userId,
+    p_group: input.groupId,
+    p_passives: passives,
+  });
+  if (error) throw new HttpError(ROLL_ERRORS[error.code ?? ''] ?? 500, error.message);
+  return json(200, data ?? { detected: [], triggered: [] });
+}
+
+/** One d20 save for a trap, rolled here with the character's own bonus and mode (conditions, Exhaustion, injuries). */
+function trapSave(
+  c: Awaited<ReturnType<typeof characterContext>>,
+  save: NonNullable<TrapEffect['save']>,
+  deps: RollDeps,
+) {
+  const preview = computePreview(
+    c.sheet,
+    c.effects,
+    c.gameSeconds,
+    c.state,
+    { kind: 'save', key: save.ability, target: save.dc },
+    undefined,
+    c.items,
+    undefined,
+    c.injuries,
+  );
+  const dice = preview.mode === 'normal' ? [deps.randomInt(20)] : [deps.randomInt(20), deps.randomInt(20)];
+  const kept =
+    preview.mode === 'advantage' ? Math.max(...dice) : preview.mode === 'disadvantage' ? Math.min(...dice) : dice[0];
+  const total = kept + preview.bonus;
+  return {
+    ability: save.ability,
+    dc: save.dc,
+    dice,
+    kept,
+    bonus: preview.bonus,
+    total,
+    mode: preview.mode,
+    autoFail: preview.autoFail,
+    success: !preview.autoFail && total >= save.dc,
+  };
+}
+
+/**
+ * P6-11: resolves a triggered trap. The DM says who is in the area (or takes everyone the prompt names); the damage
+ * is rolled once for all of them (app rule), each saves with their own bonus, and apply_trap applies and logs it.
+ */
+async function trapResolve(input: TrapResolveInput, userId: string, deps: RollDeps): Promise<Response> {
+  const { data: ctx, error } = await deps.rpc('trap_resolution_context', { p_actor: userId, p_prompt: input.promptId });
+  if (error) throw new HttpError(ROLL_ERRORS[error.code ?? ''] ?? 500, error.message);
+  const context = ctx as {
+    campaignId: string;
+    kind: string;
+    status: string;
+    trap: { id: string; name: string };
+    effect: TrapEffect;
+    characterIds: string[];
+  };
+  if (context.campaignId !== input.campaignId) throw new HttpError(404, 'That trap is not in this campaign');
+  if (context.kind !== 'trigger' || context.status !== 'open') {
+    throw new HttpError(409, 'That trap is no longer waiting for you');
+  }
+  const ids = input.characterIds ?? context.characterIds;
+  const rolled = rollTrapDamage(context.effect, sides => deps.randomInt(sides));
+  const results: { characterId: string; damage: number; conditions: string[]; save: unknown; hit: TrapHit }[] = [];
+  for (const id of ids) {
+    const character = await deps.loadCharacter(id);
+    if (!character || character.campaignId !== input.campaignId) {
+      throw new HttpError(404, 'That character is not in this campaign');
+    }
+    const c = await characterContext(character, deps);
+    const save = context.effect.save ? trapSave(c, context.effect.save, deps) : null;
+    const hit = trapHit(context.effect, rolled, save ? save.success : null);
+    results.push({ characterId: id, damage: hit.total, conditions: hit.conditions, save, hit });
+  }
+  const { data, error: applyError } = await deps.rpc('apply_trap', {
+    p_actor: userId,
+    p_prompt: input.promptId,
+    p_results: results.map(({ hit: _hit, ...r }) => r),
+    p_rolled: rolled,
+  });
+  if (applyError) throw new HttpError(ROLL_ERRORS[applyError.code ?? ''] ?? 500, applyError.message);
+  return json(200, { trap: context.trap.name, rolled, results: data ?? [] });
+}
+
 function usableCalendar(value: unknown): CalendarDefinition | null {
   if (!value || typeof value !== 'object') return null;
   try {
@@ -947,6 +1088,14 @@ export async function handle(req: Request, deps: RollDeps): Promise<Response> {
     if (input.action === 'hazard') {
       if (role !== 'dm') throw new HttpError(403, 'Only the DM can apply a hazard');
       return await applyHazard(input, userId, deps);
+    }
+    if (input.action === 'trap-check') {
+      if (role !== 'dm') throw new HttpError(403, 'Only the DM can move a group');
+      return await trapCheck(input, userId, deps);
+    }
+    if (input.action === 'trap-resolve') {
+      if (role !== 'dm') throw new HttpError(403, 'Only the DM can resolve a trap');
+      return await trapResolve(input, userId, deps);
     }
     const character = await deps.loadCharacter(input.characterId);
     if (!character || character.campaignId !== input.campaignId) {

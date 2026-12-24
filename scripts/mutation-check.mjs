@@ -1729,6 +1729,124 @@ end $m$;`,
     sql: `drop trigger hazard_log_append_only on hazard_log;`,
     fails: ['T114'],
   },
+  {
+    name: 'players read traps (P6-11)',
+    why: 'a player could list every hidden trap on the map, where it is and how hard it is to find',
+    sql: `create policy "mutation: anyone reads traps" on traps for select to authenticated using (true);`,
+    fails: ['T115'],
+  },
+  {
+    name: 'players read trap secrets (P6-11)',
+    why: "a player would know each trap's save, damage and the DM's notes before stepping on it",
+    sql: `create policy "mutation: anyone reads trap secrets" on trap_secrets for select to authenticated using (true);`,
+    fails: ['T115'],
+  },
+  {
+    name: 'the player trap view ignores the state (P6-11)',
+    why: 'a trap that has gone off or been disarmed would still be shown to the players as waiting',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.get_traps_for_player(uuid)'::regprocedure),
+                  'and t.state = ''detected''', 'and true');
+end $m$;`,
+    fails: ['T115'],
+  },
+  {
+    name: 'the player trap view ignores who found it (P6-11)',
+    why: "one group's find would show the trap to players whose groups walked past it",
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.get_traps_for_player(uuid)'::regprocedure),
+                  'where d.trap_id = t.id and ch.owner_id = auth.uid())', 'where d.trap_id = t.id)');
+end $m$;`,
+    fails: ['T115'],
+  },
+  {
+    name: 'the player trap view returns the effect (P6-11)',
+    why: "a found trap would tell the player its secret effect and the DM's notes",
+    sql: `do $m$ begin
+  execute replace(replace(pg_get_functiondef('public.get_traps_for_player(uuid)'::regprocedure),
+                  't.disarm ->> ''tool''', '(select effect::text || notes from trap_secrets where trap_id = t.id)'),
+                  'disarm_tool text', 'disarm_tool text');
+end $m$;`,
+    fails: ['T115'],
+  },
+  {
+    name: 'a trap state is set by hand (P6-11)',
+    why: 'the DM, or a bug, could mark a trap disarmed or found without the check that does it',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.traps_guard()'::regprocedure),
+                  'if new.state <> old.state and', 'if false and');
+end $m$;`,
+    fails: ['T115'],
+  },
+  {
+    name: 'passive detection ignores the DC (P6-11)',
+    why: 'every group would find every trap it walks near, whatever its passive Perception',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.trap_check_group(uuid, uuid, jsonb)'::regprocedure),
+                  '>= (t.detect ->> ''dc'')::int', '>= 0');
+end $m$;`,
+    fails: ['T115'],
+  },
+  {
+    name: 'trap checks skip the DM check (P6-11)',
+    why: 'the roll function could run the passive check, and set off traps, for a player',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.trap_check_group(uuid, uuid, jsonb)'::regprocedure),
+                  'and role = ''dm'') then', ') then');
+end $m$;`,
+    fails: ['T115'],
+  },
+  {
+    name: 'applying a trap skips the DM check (P6-11)',
+    why: 'a player could have a trap applied, with its damage and conditions, without the DM',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.apply_trap(uuid, uuid, jsonb, jsonb)'::regprocedure),
+                  'and role = ''dm'') then', ') then');
+end $m$;`,
+    fails: ['T115'],
+  },
+  {
+    name: 'a trap applies twice (P6-11)',
+    why: 'the same prompt could deal its damage again',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.apply_trap(uuid, uuid, jsonb, jsonb)'::regprocedure),
+                  'if p.kind <> ''trigger'' or p.status <> ''open'' then', 'if p.kind <> ''trigger'' then');
+end $m$;`,
+    fails: ['T115'],
+  },
+  {
+    name: 'a failed disarm disarms (P6-11)',
+    why: 'any roll, made or failed, would disarm the trap',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.trap_disarm_answered()'::regprocedure),
+                  'ok := coalesce(r.success, r.total >= r.target, false);', 'ok := true;');
+end $m$;`,
+    fails: ['T115'],
+  },
+  {
+    name: 'anyone in the campaign disarms (P6-11)',
+    why: 'a player whose group never found the trap could try to disarm it, learning it is there',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.request_disarm(uuid, uuid)'::regprocedure),
+                  'if t.state <> ''detected'' or not exists (', 'if t.state <> ''detected'' or false and not exists (');
+end $m$;`,
+    fails: ['T115'],
+  },
+  {
+    name: 'searches skip traps (P6-11)',
+    why: 'an active search would never find a trap, only region content',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.search_region(uuid, uuid, int, jsonb, text, jsonb)'::regprocedure),
+                  'if total >= (t.detect ->> ''dc'')::int then', 'if false then');
+end $m$;`,
+    fails: ['T115'],
+  },
+  {
+    name: 'the trap log can be rewritten (P6-11)',
+    why: 'the record of what the DM and the traps did could be changed after the fact',
+    sql: `drop trigger trap_log_append_only on trap_log;`,
+    fails: ['T115'],
+  },
 ];
 
 const dbContainerRunning = () =>

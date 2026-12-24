@@ -6,7 +6,8 @@
   "description": "D&D 5e rules: modifiers, proficiency, odds, derived character stats.",
   "exports": {
     ".": "./src/index.ts",
-    "./monsters": "./src/monsters.ts"
+    "./monsters": "./src/monsters.ts",
+    "./traps": "./src/traps.ts"
   },
   "scripts": {
     "lint": "eslint .",

@@ -58,6 +58,10 @@ function world(
     route?: TravelRouteRecord | null;
     /** P6-10: the d6s a hazard rolls, in order. */
     d6?: number[];
+    /** P6-11: other dice the server rolls, by number of sides, in order. */
+    dice?: Record<number, number[]>;
+    /** P6-11: what each rpc answers, by name (rpcResult answers the others). */
+    rpcByName?: Record<string, { data: unknown; error: { code?: string; message: string } | null }>;
   } = {},
 ) {
   const calls: RollD20Args[] = [];
@@ -101,11 +105,14 @@ function world(
       Promise.resolve(id === GROUP_ID ? { campaignId: CAMPAIGN, characterIds: [BRANNOC_ID, SERA_ID] } : null),
     rpc: (name, args) => {
       rpcCalls.push({ name, args });
+      if (over.rpcByName?.[name]) return Promise.resolve(over.rpcByName[name]);
       return Promise.resolve(
         over.rpcResult ?? { data: name === 'move_group' ? ['Mossy shrine'] : { roll: {}, found: [] }, error: null },
       );
     },
     randomInt: sides => {
+      const queued = over.dice?.[sides];
+      if (queued?.length) return queued.shift()!;
       if (sides !== 6 || d6.length === 0) throw new Error(`unexpected d${sides}`);
       return d6.shift()!;
     },
@@ -829,6 +836,120 @@ Deno.test('hazard: DM only, and the request is checked', async () => {
   assert.equal(
     (await call(deps, 'token-dm', { ...fall, targets: [{ characterId: BRANNOC_ID }, { characterId: BRANNOC_ID }] }))
       .status,
+    400,
+  );
+});
+
+// P6-11: TRAPS ----------------------------------------------------------------------------------------------------
+
+const PROMPT_ID = '7a1d0b4e-9c2f-4e8a-b6d3-1f5e2c7a9b40';
+// a made-up dart trap: DC 13 Dexterity save, 2d4 Piercing, half on a success, Poisoned on a failure
+const DARTS = {
+  save: { ability: 'dex', dc: 13, onSuccess: 'half' },
+  damage: [{ dice: '2d4', type: 'piercing' }],
+  conditions: ['poisoned'],
+  text: '',
+};
+const context = (over: Record<string, unknown> = {}) => ({
+  data: {
+    promptId: PROMPT_ID,
+    kind: 'trigger',
+    status: 'open',
+    campaignId: CAMPAIGN,
+    trap: { id: 't1', name: 'Dart trap' },
+    effect: DARTS,
+    characterIds: [BRANNOC_ID, SERA_ID],
+    ...over,
+  },
+  error: null,
+});
+
+Deno.test("trap-check: the group's best passive scores go to trap_check_group; only the DM may call it", async () => {
+  const { deps, rpcCalls } = world({
+    rpcByName: {
+      trap_check_group: { data: { detected: [{ id: 't1', name: 'Dart trap' }], triggered: [] }, error: null },
+    },
+  });
+  const res = await call(deps, 'token-dm', { action: 'trap-check', campaignId: CAMPAIGN, groupId: GROUP_ID });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.detected, [{ id: 't1', name: 'Dart trap' }]);
+  assert.equal(rpcCalls[0].name, 'trap_check_group');
+  const passives = rpcCalls[0].args.p_passives as Record<string, number>;
+  assert.equal(typeof passives.perception, 'number');
+  assert.equal(typeof passives.investigation, 'number');
+  const player = await call(world().deps, 'token-player', {
+    action: 'trap-check',
+    campaignId: CAMPAIGN,
+    groupId: GROUP_ID,
+  });
+  assert.equal(player.status, 403);
+});
+
+Deno.test(
+  'trap-resolve: damage rolled once; a made save takes half (rounded down), a failed one all of it and the condition',
+  async () => {
+    const { deps, rpcCalls } = world({
+      // the 2d4 first, then one d20 for each character's save
+      dice: { 4: [3, 4], 20: [20, 1] },
+      rpcByName: { trap_resolution_context: context(), apply_trap: { data: [{ name: 'Brannoc' }], error: null } },
+    });
+    const res = await call(deps, 'token-dm', { action: 'trap-resolve', campaignId: CAMPAIGN, promptId: PROMPT_ID });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.rolled, [{ type: 'piercing', expression: '2d4', rolls: [3, 4], total: 7 }]);
+    const apply = rpcCalls.find(c => c.name === 'apply_trap')!;
+    assert.equal(apply.args.p_actor, 'dm');
+    assert.equal(apply.args.p_prompt, PROMPT_ID);
+    const [brannoc, sera] = apply.args.p_results as {
+      characterId: string;
+      damage: number;
+      conditions: string[];
+      save: { kept: number; bonus: number; total: number; success: boolean; dc: number };
+    }[];
+    assert.equal(brannoc.characterId, BRANNOC_ID);
+    assert.equal(brannoc.save.kept, 20);
+    assert.equal(brannoc.save.total, 20 + brannoc.save.bonus);
+    assert.equal(brannoc.save.success, true);
+    assert.equal(brannoc.damage, 3);
+    assert.deepEqual(brannoc.conditions, []);
+    assert.equal(sera.save.success, false);
+    assert.equal(sera.damage, 7);
+    assert.deepEqual(sera.conditions, ['poisoned']);
+  },
+);
+
+Deno.test('trap-resolve: the DM can narrow who was in it; a resolved prompt and a player are refused', async () => {
+  const only = world({ dice: { 4: [1, 1], 20: [2] }, rpcByName: { trap_resolution_context: context() } });
+  const res = await call(only.deps, 'token-dm', {
+    action: 'trap-resolve',
+    campaignId: CAMPAIGN,
+    promptId: PROMPT_ID,
+    characterIds: [SERA_ID],
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const apply = only.rpcCalls.find(c => c.name === 'apply_trap')!;
+  assert.deepEqual(
+    (apply.args.p_results as { characterId: string }[]).map(r => r.characterId),
+    [SERA_ID],
+  );
+  const done = world({ rpcByName: { trap_resolution_context: context({ status: 'resolved' }) } });
+  assert.equal(
+    (await call(done.deps, 'token-dm', { action: 'trap-resolve', campaignId: CAMPAIGN, promptId: PROMPT_ID })).status,
+    409,
+  );
+  assert.equal(
+    (await call(world().deps, 'token-player', { action: 'trap-resolve', campaignId: CAMPAIGN, promptId: PROMPT_ID }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (
+      await call(world().deps, 'token-dm', {
+        action: 'trap-resolve',
+        campaignId: CAMPAIGN,
+        promptId: PROMPT_ID,
+        characterIds: [SERA_ID, SERA_ID],
+      })
+    ).status,
     400,
   );
 });

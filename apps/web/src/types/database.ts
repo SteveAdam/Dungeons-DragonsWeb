@@ -2784,6 +2784,177 @@ export type Database = {
         };
         Relationships: [];
       };
+      traps: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          map_id: string;
+          name: string;
+          shape: string;
+          x: number;
+          y: number;
+          radius: number;
+          points: Json;
+          detect: Json;
+          trigger: string;
+          state: string;
+          disarm: Json | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          campaign_id?: string;
+          map_id: string;
+          name: string;
+          shape?: string;
+          x: number;
+          y: number;
+          radius?: number;
+          points?: Json;
+          detect: Json;
+          trigger?: string;
+          state?: string;
+          disarm?: Json | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          map_id?: string;
+          name?: string;
+          shape?: string;
+          x?: number;
+          y?: number;
+          radius?: number;
+          points?: Json;
+          detect?: Json;
+          trigger?: string;
+          state?: string;
+          disarm?: Json | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      trap_secrets: {
+        Row: {
+          trap_id: string;
+          campaign_id: string;
+          effect: Json;
+          notes: string;
+        };
+        Insert: {
+          trap_id: string;
+          campaign_id?: string;
+          effect: Json;
+          notes?: string;
+        };
+        Update: {
+          trap_id?: string;
+          campaign_id?: string;
+          effect?: Json;
+          notes?: string;
+        };
+        Relationships: [];
+      };
+      trap_detections: {
+        Row: {
+          trap_id: string;
+          group_id: string;
+          how: string;
+          at: string;
+        };
+        Insert: {
+          trap_id: string;
+          group_id: string;
+          how: string;
+          at?: string;
+        };
+        Update: {
+          trap_id?: string;
+          group_id?: string;
+          how?: string;
+          at?: string;
+        };
+        Relationships: [];
+      };
+      trap_prompts: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          trap_id: string;
+          kind: string;
+          group_id: string | null;
+          character_ids: string[];
+          reason: string;
+          status: string;
+          created_at: string;
+          closed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          trap_id: string;
+          kind: string;
+          group_id?: string | null;
+          character_ids?: string[];
+          reason: string;
+          status?: string;
+          created_at?: string;
+          closed_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          trap_id?: string;
+          kind?: string;
+          group_id?: string | null;
+          character_ids?: string[];
+          reason?: string;
+          status?: string;
+          created_at?: string;
+          closed_at?: string | null;
+        };
+        Relationships: [];
+      };
+      trap_log: {
+        Row: {
+          id: number;
+          campaign_id: string;
+          trap_id: string;
+          trap_name: string;
+          event: string;
+          character_id: string | null;
+          details: Json;
+          actor: string | null;
+          at: string;
+        };
+        Insert: {
+          id?: number;
+          campaign_id: string;
+          trap_id: string;
+          trap_name: string;
+          event: string;
+          character_id?: string | null;
+          details?: Json;
+          actor?: string | null;
+          at?: string;
+        };
+        Update: {
+          id?: number;
+          campaign_id?: string;
+          trap_id?: string;
+          trap_name?: string;
+          event?: string;
+          character_id?: string | null;
+          details?: Json;
+          actor?: string | null;
+          at?: string;
+        };
+        Relationships: [];
+      };
       hazard_log: {
         Row: {
           id: number;
@@ -4812,6 +4983,26 @@ export type Database = {
           summary: string;
         }[];
       };
+      get_traps_for_player: {
+        Args: { p_map: string };
+        Returns: {
+          id: string;
+          name: string;
+          shape: string;
+          x: number;
+          y: number;
+          radius: number;
+          points: Json;
+          disarm_check: string | null;
+          disarm_tool: string | null;
+        }[];
+      };
+      request_disarm: { Args: { p_trap: string; p_character: string }; Returns: string };
+      trigger_trap: { Args: { p_trap: string }; Returns: string };
+      resolve_disarm_failure: { Args: { p_prompt: string; p_trigger: boolean }; Returns: string | null };
+      dismiss_trap_prompt: { Args: { p_prompt: string }; Returns: undefined };
+      reset_trap: { Args: { p_trap: string }; Returns: undefined };
+      duplicate_trap: { Args: { p_trap: string }; Returns: string };
       get_table_pause: { Args: { p_campaign: string }; Returns: Json };
       give_character: { Args: { p_character: string; p_user: string }; Returns: undefined };
       group_campaign: { Args: { g: string }; Returns: string };

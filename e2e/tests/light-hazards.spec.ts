@@ -4,7 +4,7 @@
 // tooltip; an elf with Darkvision within range does not.
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { createCampaignWithPlayers, insert, person, rest, rows, rpc, stack } from './helpers';
+import { createCampaignWithPlayers, insert, person, rest, rows, rpc, stack, visibleMapBox } from './helpers';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -93,9 +93,8 @@ test('light and hazards: a dark map, a torch, a 30-foot fall, and darkness in a 
       .poll(async () => (await rows(await dm.token(), `maps?id=eq.${mapId}&select=ambient_light`))[0].ambient_light)
       .toBe('dark');
     await expect(panel.getByRole('status')).toContainText('Click the map to place it: Torch');
-    const box = await page.locator('.leaflet-container').boundingBox();
-    if (!box) throw new Error('no map on the page');
-    await page.mouse.click(box.x + box.width * 0.95, box.y + box.height * 0.95);
+    const box = await visibleMapBox(page);
+    await page.mouse.click(box.x + box.width * 0.95, box.y + box.height * 0.9);
     await expect(panel.getByRole('list', { name: 'Lights on this map' })).toContainText('Torch: Bright Light 20 ft.');
     const lights = await rows(await dm.token(), `map_lights?map_id=eq.${mapId}&select=label,bright_ft,dim_ft,x,y`);
     expect(lights).toHaveLength(1);

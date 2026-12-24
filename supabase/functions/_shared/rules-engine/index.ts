@@ -41,3 +41,5 @@ export * from './spellcasting.ts';
 export * from './spellTier.ts';
 export * from './weather.ts';
 export * from './weatherData.ts';
+// P6-11: traps are imported from '@dnd-manager/rules-engine/traps' (the Edge Functions: ./traps.ts), not from here,
+// so the web app's main bundle does not carry the templates.

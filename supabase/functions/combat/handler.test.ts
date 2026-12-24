@@ -150,6 +150,7 @@ function world(
   const broken: string[] = [];
   const awards: { token: string; partyId: string; amount: number; note: string }[] = [];
   let ids = 0;
+  const trapChecks: Parameters<NonNullable<CombatDeps['trapCheckPoints']>>[0][] = [];
   const store: Store = { combats: {}, combatants: {}, secrets: {}, log: [], actions: [], features: [] };
   const characters: Record<string, CharacterRecord> = {
     [BRANNOC_ID]: {
@@ -213,6 +214,10 @@ function world(
       });
     },
     speciesSenses: () => Promise.resolve({}),
+    trapCheckPoints: args => {
+      trapChecks.push(args);
+      return Promise.resolve([]);
+    },
     findAction: (combatId, key) => {
       const a = store.actions.find(x => x.combatId === combatId && x.key === key);
       return Promise.resolve(a ? { result: a.result } : null);
@@ -329,7 +334,7 @@ function world(
     newId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
     now: () => '2026-12-21T12:00:00.000Z',
   };
-  return { deps, store, rolls, commits, d20, dice, characters, spent, broken, awards };
+  return { deps, store, rolls, commits, d20, dice, characters, spent, broken, awards, trapChecks };
 }
 
 function structured<T>(v: T): T {
@@ -695,6 +700,39 @@ Deno.test('next_turn: only the current combatant’s player or the DM; rounds ad
   const res = await act(w, 'token-dm', 'next_turn');
   assert.equal(res.body.result.round, 2);
   assert.equal(w.store.combatants[current(w)].name, 'Brannoc');
+});
+
+Deno.test('P6-11: a move on a map checks each square passed through for traps; with no map, none', async () => {
+  const w = await running();
+  const off = await act(w, 'token-player', 'move', { path: [{ x: -1, y: 0 }] });
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  assert.equal(w.trapChecks.length, 0);
+  // the store keeps a new copy of the combat after each change
+  const combat = Object.values(w.store.combats)[0];
+  combat.mapId = 'f2c4b6d8-0000-4000-8000-000000000001';
+  const res = await act(w, 'token-player', 'move', {
+    path: [
+      { x: -2, y: 0 },
+      { x: -3, y: 0 },
+    ],
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const px = combat.grid.pxPerSquare;
+  assert.deepEqual(w.trapChecks, [
+    {
+      actor: 'player',
+      mapId: combat.mapId,
+      points: [
+        { x: -1.5 * px, y: 0.5 * px },
+        { x: -2.5 * px, y: 0.5 * px },
+      ],
+      characterId: BRANNOC_ID,
+      who: 'Brannoc',
+    },
+  ]);
+  // a refused move checks nothing
+  await act(w, 'token-player', 'move', { path: [-4, -5, -6, -7, -8].map(x => ({ x, y: 0 })) });
+  assert.equal(w.trapChecks.length, 1);
 });
 
 // MOVEMENT AND ACTIONS -----------------------------------------------------------------------------------------------

@@ -2,7 +2,17 @@
 // per-group mode two groups see different fog on the same map. What a player is shown is read from the screen-reader
 // summary ("Fog: about 35 percent revealed"), which is worked out from exactly the strokes drawn on their screen.
 import { expect, test, type Page } from '@playwright/test';
-import { createCampaignWithPlayers, createCharacter, insert, person, rest, rows, rpc, stack } from './helpers';
+import {
+  createCampaignWithPlayers,
+  createCharacter,
+  insert,
+  person,
+  rest,
+  rows,
+  rpc,
+  stack,
+  visibleMapBox,
+} from './helpers';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -31,8 +41,7 @@ const summary = (page: Page) => page.getByText(/^Fog: /);
 
 /** Drags across the middle of the map, from a quarter of the way in to three quarters. */
 async function brush(page: Page, row = 0.5) {
-  const box = await page.locator('.leaflet-container').boundingBox();
-  if (!box) throw new Error('no map on the page');
+  const box = await visibleMapBox(page);
   const y = box.y + box.height * row;
   await page.mouse.move(box.x + box.width * 0.25, y);
   await page.mouse.down();

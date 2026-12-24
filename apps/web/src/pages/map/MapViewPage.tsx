@@ -15,6 +15,7 @@ import {
   Scaling,
   Settings2,
   Shield,
+  ShieldAlert,
   Swords,
   Thermometer,
 } from 'lucide-react';
@@ -114,6 +115,24 @@ import { LightSummary } from '../../components/light/LightSummary';
 import { ambientNow, feetPerPixel } from '../../components/light/lightText';
 import type { MapLight } from '../../data/light';
 import { LightPanel } from './light/LightPanel';
+import { FoundTraps } from '../../components/traps/FoundTraps';
+import type { ShapeTrap } from '../../components/traps/TrapShapes';
+import { useCharacters } from '../../hooks/useCharacters';
+import {
+  useFoundTraps,
+  useMapTraps,
+  useRequestDisarm,
+  useResolveTrap,
+  useTrapAction,
+  useTrapCheck,
+  useTrapLog,
+  useTrapPrompts,
+  useTrapUpdates,
+} from '../../hooks/useTraps';
+import type { FoundTrap, MapTrap, TrapLogEntry, TrapPrompt } from '../../data/traps';
+import { clickTrap, newTrapEdit, type TrapEdit } from './traps/trapEdit';
+// P6-11: part of this (lazy) page: a chunk of its own would split the shared chunks and grow the main bundle
+import { TrapPanel } from './traps/TrapPanel';
 import { DEFAULT_LIGHT_FORM, type LightForm } from '../../components/light/lightText';
 import { PingMenu } from './PingMenu';
 import { PinPanel } from './PinPanel';
@@ -135,7 +154,12 @@ const NO_PINS: Pin[] = [];
 
 type Selection = { kind: 'pin' | 'region' | 'spawn'; id: string } | { kind: 'settings' } | { kind: 'weather' };
 /** P6-9 adds calibrating the scale and planning a journey: both, like measuring, add points with clicks. */
-type MapTool = 'pin' | 'region' | 'spawn' | 'measure' | 'weather' | 'ping' | 'calibrate' | 'travel' | 'lights';
+type MapTool =
+  'pin' | 'region' | 'spawn' | 'measure' | 'weather' | 'ping' | 'calibrate' | 'travel' | 'lights' | 'traps';
+const NO_MAP_TRAPS: MapTrap[] = [];
+const NO_FOUND_TRAPS: FoundTrap[] = [];
+const NO_TRAP_PROMPTS: TrapPrompt[] = [];
+const NO_TRAP_LOG: TrapLogEntry[] = [];
 const NO_LIGHTS: MapLight[] = [];
 const POINT_TOOLS: readonly (MapTool | null)[] = ['measure', 'calibrate', 'travel'];
 const NO_ROUTES: CanvasTravelRoute[] = [];
@@ -274,6 +298,32 @@ function MapView() {
   const calibrating = tool === 'calibrate' && dmMode && !table;
   const planning = tool === 'travel' && dmMode;
   const lighting = tool === 'lights' && dmMode;
+  // P6-11: traps. The DM reads every trap on the map; a player only the ones their groups have found
+  const trapping = tool === 'traps' && dmMode;
+  useTrapUpdates();
+  const mapTraps = useMapTraps(mapId, dmMode);
+  const foundTraps = useFoundTraps(mapId, !dmMode);
+  const trapPrompts = useTrapPrompts(campaignId, dmMode);
+  const trapLog = useTrapLog(campaignId, trapping);
+  const trapAction = useTrapAction(campaignId, mapId);
+  const resolveTrap = useResolveTrap(campaignId);
+  const requestDisarm = useRequestDisarm(campaignId);
+  const trapCheck = useTrapCheck(campaignId);
+  const characters = useCharacters(campaignId);
+  const [trapEdit, setTrapEdit] = useState<TrapEdit>(newTrapEdit);
+  const [disarmSent, setDisarmSent] = useState<string | null>(null);
+  const canvasTraps = useMemo((): ShapeTrap[] => {
+    if (!dmMode) return (foundTraps.data ?? NO_FOUND_TRAPS).map(t => ({ ...t, state: null }));
+    const list: ShapeTrap[] = (mapTraps.data ?? NO_MAP_TRAPS).map(t =>
+      trapping && t.id === trapEdit.id ? { ...t, ...trapEdit.draft } : t,
+    );
+    // a drawn area being placed shows once it has its corners
+    if (trapping && !trapEdit.id && trapEdit.draft.shape === 'polygon' && trapEdit.draft.points.length >= 3) {
+      list.push({ ...trapEdit.draft, id: 'trap-draft', state: 'armed' });
+    }
+    return list;
+  }, [dmMode, foundTraps.data, mapTraps.data, trapping, trapEdit]);
+  const waitingTraps = trapPrompts.data?.length ?? 0;
   const spawning = tool === 'spawn' && dmMode && !table;
   const drawingZone = tool === 'weather' && dmMode && !table;
   const selectedSpawn =
@@ -385,6 +435,8 @@ function MapView() {
     placeGroup.mutate(
       { group, point, move },
       {
+        // P6-11: then the passive check for traps near it, and any it walked into
+        onSuccess: () => trapCheck.mutate(group),
         onSettled: () =>
           setMoving(m => {
             const { [group.id]: _done, ...rest } = m;
@@ -605,7 +657,10 @@ function MapView() {
         const region = regionList.find(r => r.id === regionId);
         if (!region) return;
         const move = group.mapId !== mapId || group.regionId !== regionId ? { mapId, regionId } : null;
-        placeGroup.mutate({ group, point: { x: region.cx, y: region.cy }, move });
+        placeGroup.mutate(
+          { group, point: { x: region.cx, y: region.cy }, move },
+          { onSuccess: () => trapCheck.mutate(group) },
+        );
       }}
       onSpotlight={(groupId, summary) => setSpotlight.mutate({ groupId, summary })}
       onNewGroup={() => createGroup.mutate(nextGroup(groupList))}
@@ -818,6 +873,17 @@ function MapView() {
               {lighting ? 'Close light' : 'Light'}
             </Button>
           )}
+          {dmMode && (
+            <Button
+              variant={trapping ? 'primary' : 'ghost'}
+              aria-pressed={trapping}
+              className={iconClasses.host}
+              onClick={() => toggleTool('traps')}
+            >
+              <ShieldAlert {...ICON_PROPS} className={iconClasses.icon} />
+              {trapping ? 'Close traps' : waitingTraps > 0 ? `Traps (${waitingTraps} waiting)` : 'Traps'}
+            </Button>
+          )}
           {canPing && !shell && (
             <Button
               variant={pinging ? 'primary' : 'ghost'}
@@ -949,6 +1015,34 @@ function MapView() {
             busy={lightAction.isPending}
             error={lightAction.error}
             scaleMissing={!ftPerPx}
+          />
+        )}
+        {trapping && (
+          <TrapPanel
+            traps={mapTraps.data ?? NO_MAP_TRAPS}
+            prompts={trapPrompts.data ?? NO_TRAP_PROMPTS}
+            log={trapLog.data ?? NO_TRAP_LOG}
+            characters={characters.data ?? []}
+            edit={trapEdit}
+            onEdit={setTrapEdit}
+            ftPerPx={ftPerPx ?? null}
+            onAction={a => trapAction.mutate(a)}
+            onApply={(promptId, characterIds) => resolveTrap.mutate({ promptId, characterIds })}
+            resolution={resolveTrap.data ?? null}
+            busy={trapAction.isPending || resolveTrap.isPending}
+            error={trapAction.error ?? resolveTrap.error}
+          />
+        )}
+        {!dmMode && (
+          <FoundTraps
+            traps={foundTraps.data ?? NO_FOUND_TRAPS}
+            characters={(characters.data ?? []).filter(c => c.ownerId === myId)}
+            onDisarm={(trapId, characterId) =>
+              requestDisarm.mutate({ trapId, characterId }, { onSuccess: () => setDisarmSent(trapId) })
+            }
+            busy={requestDisarm.isPending}
+            error={requestDisarm.error}
+            sentFor={disarmSent}
           />
         )}
         {showLightSummary && <LightSummary ambientText={ambient.text} lights={lightList} scaleMissing={!ftPerPx} />}
@@ -1093,6 +1187,14 @@ function MapView() {
                     },
                   })
                 }
+                traps={canvasTraps}
+                selectedTrapId={trapping ? trapEdit.id : null}
+                trapMode={trapping}
+                onTrapClick={point => {
+                  const next = clickTrap(trapEdit, point);
+                  setTrapEdit(next.edit);
+                  if (next.place) trapAction.mutate({ kind: 'add', draft: next.edit.draft });
+                }}
                 gridCellPx={layers.grid ? cell : null}
                 focus={focus}
                 spawnPins={dmMode && !table ? (spawnPins.data ?? NO_SPAWN_PINS) : NO_SPAWN_PINS}

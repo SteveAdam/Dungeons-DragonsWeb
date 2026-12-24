@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1654);
+select plan(1714);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -3337,6 +3337,180 @@ create temp table hz_drop as select apply_hazard(tests.u('user:dm'), tests.u('ch
 reset role;
 select is((select row(r ->> 'hpAfter', r ->> 'dead')::text from hz_drop), row('0', 'true')::text, 'T114: damage past 0 by the hit point maximum kills outright');
 select ok((select conditions @> '{unconscious}' from characters where id = tests.u('char:hz')), 'T114: at 0 hit points the character is Unconscious');
+
+-- T115: traps (P6-11, 0052). Only the DM reads or writes traps and their secrets; a player sees a trap only once a
+-- group holding one of their characters has found it, through get_traps_for_player, and never its effect, a DC or the
+-- DM's notes. A group's best passive score finds a trap within 10 feet; a search finds traps in the region; walking
+-- into one asks the DM, who applies it (the roll function, as the service role); disarming goes through a check request.
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+-- 1,400 pixels across 700 feet: half a foot a pixel, so 10 feet is 20 pixels
+insert into maps (id, campaign_id, name, image_path, width, height, visible_to_players, scale_width, scale_unit) values
+  (tests.u('map:trap'), tests.u('campaign'), 'The Corridor', tests.u('campaign') || '/corridor.png', 1400, 1400, true, 700, 'ft');
+insert into regions (id, map_id, name, cx, cy, radius) values (tests.u('region:trap'), tests.u('map:trap'), 'Corridor', 500, 500, 200);
+insert into characters (id, campaign_id, owner_id, name, xp, level_applied, sheet) values
+  (tests.u('char:tr:keen'), tests.u('campaign'), tests.u('user:player'), 'Keen Eye', 0, 1, '{"hp":{"max":20,"current":20,"temp":0}}'),
+  (tests.u('char:tr:dull'), tests.u('campaign'), tests.u('user:roller'), 'Dull Eye', 0, 1, '{"hp":{"max":20,"current":20,"temp":0}}');
+insert into party_groups (id, campaign_id, name, map_id, x, y) values
+  (tests.u('grp:tr:keen'), tests.u('campaign'), 'Scouts', tests.u('map:trap'), 550, 500),
+  (tests.u('grp:tr:dull'), tests.u('campaign'), 'Stragglers', tests.u('map:trap'), 550, 500);
+insert into party_group_members (group_id, character_id, campaign_id) values
+  (tests.u('grp:tr:keen'), tests.u('char:tr:keen'), tests.u('campaign')),
+  (tests.u('grp:tr:dull'), tests.u('char:tr:dull'), tests.u('campaign'));
+
+select tests.act_as('dm');
+select throws_ok($$ insert into traps (map_id, name, x, y, detect) values (tests.u('map:trap'), 'Bad', 1, 1, '{"skill":"perception","dc":31,"passive":true}') $$, '23514', null, 'T115: a detection DC is 1 to 30');
+select throws_ok($$ insert into traps (map_id, name, x, y, detect) values (tests.u('map:trap'), 'Bad', 1, 1, '{"skill":"athletics","dc":12,"passive":true}') $$, '23514', null, 'T115: traps are found with Perception or Investigation');
+select throws_ok($$ insert into traps (map_id, name, x, y, detect, disarm) values (tests.u('map:trap'), 'Bad', 1, 1, '{"skill":"perception","dc":12,"passive":true}', '{"skill":"lockpicking","dc":12,"tool":null,"showOdds":false}') $$, '23514', null, 'T115: a disarm check is an ability or a skill');
+select lives_ok($$ insert into traps (id, campaign_id, map_id, name, shape, x, y, radius, detect, trigger, state, disarm) values
+  (tests.u('trap:darts'), tests.u('campaign:solo'), tests.u('map:trap'), 'Dart trap', 'cell', 500, 500, 35, '{"skill":"perception","dc":15,"passive":true}', 'enter', 'triggered',
+   '{"skill":"sleightOfHand","dc":15,"tool":"Thieves'' Tools","showOdds":false}') $$, 'T115: the DM places a dart trap in the corridor');
+select lives_ok($$ insert into traps (id, map_id, name, x, y, detect) values (tests.u('trap:hidden'), tests.u('map:trap'), 'HIDDEN-TRAP-CANARY', 1300, 1300, '{"skill":"investigation","dc":25,"passive":false}') $$, 'T115: and a second, out of the way');
+select is((select row(state, campaign_id)::text from traps where id = tests.u('trap:darts')), row('armed', tests.u('campaign'))::text, 'T115: a trap is placed armed, in its map''s campaign');
+select throws_ok($$ insert into trap_secrets (trap_id, campaign_id, effect) values (tests.u('trap:darts'), tests.u('campaign'), '{"save":null,"damage":[{"dice":"2d4x","type":"piercing"}],"conditions":[],"text":""}') $$, '23514', null, 'T115: damage dice are like 2d4 or 1d10 + 2');
+select throws_ok($$ insert into trap_secrets (trap_id, campaign_id, effect) values (tests.u('trap:darts'), tests.u('campaign'), '{"save":null,"damage":[],"conditions":["sleepy"],"text":""}') $$, '23514', null, 'T115: conditions are the SRD''s');
+select throws_ok($$ insert into trap_secrets (trap_id, campaign_id, effect) values (tests.u('trap:darts'), tests.u('campaign'), '{"save":{"ability":"dex","dc":13,"onSuccess":"most"},"damage":[],"conditions":[],"text":""}') $$, '23514', null, 'T115: a save on a success takes none or half');
+select lives_ok($$ insert into trap_secrets (trap_id, campaign_id, effect, notes) values (tests.u('trap:darts'), tests.u('campaign'),
+  '{"save":{"ability":"dex","dc":13,"onSuccess":"half"},"damage":[{"dice":"2d4","type":"piercing"}],"conditions":["poisoned"],"text":"SECRET-EFFECT-CANARY"}', 'SECRET-NOTES-CANARY') $$, 'T115: the DM writes its effect');
+select lives_ok($$ insert into trap_secrets (trap_id, campaign_id, effect) values (tests.u('trap:hidden'), tests.u('campaign'), '{"save":null,"damage":[{"dice":"1d6","type":"fire"}],"conditions":[],"text":""}') $$, 'T115: and the other''s');
+select throws_ok($$ update traps set state = 'disarmed' where id = tests.u('trap:darts') $$, '42501', null, 'T115: the DM does not set a state by hand');
+select lives_ok($$ update traps set radius = 34 where id = tests.u('trap:darts') $$, 'T115: but edits the rest');
+reset role;
+
+select tests.act_as('player');
+select is((select count(*)::int from traps), 0, 'T115: a player reads no traps');
+select is((select count(*)::int from trap_secrets), 0, 'T115: nor their secrets');
+select is((select count(*)::int from trap_log) + (select count(*)::int from trap_prompts) + (select count(*)::int from trap_detections), 0, 'T115: nor the log, prompts or detections');
+select throws_ok($$ insert into traps (map_id, name, x, y, detect) values (tests.u('map:trap'), 'Mine', 1, 1, '{"skill":"perception","dc":12,"passive":true}') $$, '42501', null, 'T115: a player places no traps');
+select is((select count(*)::int from get_traps_for_player(tests.u('map:trap'))), 0, 'T115: an unfound trap is not shown');
+select throws_ok($$ select trigger_trap(tests.u('trap:darts')) $$, '42501', null, 'T115: a player sets off nothing by hand');
+select throws_ok($$ select trap_check_group(tests.u('user:dm'), tests.u('grp:tr:keen'), '{"perception":20}') $$, '42501', null, 'T115: nor runs the passive check');
+reset role;
+
+-- passive detection: 15 pixels from the cell's edge is 7.5 feet
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+set local role service_role;
+select throws_ok($$ select trap_check_group(tests.u('user:player'), tests.u('grp:tr:keen'), '{"perception":17}') $$, '42501', null, 'T115: the check runs for the DM only');
+create temp table tr_dull as select trap_check_group(tests.u('user:dm'), tests.u('grp:tr:dull'), '{"perception":12,"investigation":9}') as r;
+create temp table tr_keen as select trap_check_group(tests.u('user:dm'), tests.u('grp:tr:keen'), '{"perception":17,"investigation":9}') as r;
+reset role;
+select is((select r from tr_dull), '{"detected": [], "triggered": []}'::jsonb, 'T115: passive Perception 12 misses the dart trap');
+select is((select r #>> '{detected,0,name}' from tr_keen), 'Dart trap', 'T115: passive Perception 17 finds it from 7.5 feet');
+select is((select jsonb_array_length(r -> 'triggered') from tr_keen), 0, 'T115: near it, nothing goes off');
+select is((select state from traps where id = tests.u('trap:darts')), 'detected', 'T115: the trap is found');
+select is((select count(*)::int from trap_log where trap_id = tests.u('trap:darts') and event = 'detected'), 1, 'T115: and that is logged');
+
+select tests.act_as('player');
+create temp table tr_view as select coalesce(jsonb_agg(to_jsonb(v)), '[]') as j from get_traps_for_player(tests.u('map:trap')) v;
+select is((select j #>> '{0,name}' from tr_view), 'Dart trap', 'T115: the player whose group found it sees it');
+select is((select row(j #>> '{0,disarm_check}', j #>> '{0,disarm_tool}')::text from tr_view), row('sleightOfHand', 'Thieves'' Tools')::text, 'T115: with how to disarm it');
+select ok((select j::text not like '%SECRET-EFFECT-CANARY%' and j::text not like '%SECRET-NOTES-CANARY%' and j::text not like '%piercing%' and j::text not like '%poisoned%' from tr_view), 'T115: never its effect or notes');
+select ok((select j::text not like '%HIDDEN-TRAP-CANARY%' and j::text not like '%"dc"%' and j::text not like '%perception%' and not (j -> 0 ? 'detect') and not (j -> 0 ? 'state') from tr_view), 'T115: nor a DC, how it is found, or a trap nobody found');
+reset role;
+select tests.act_as('roller');
+select is((select count(*)::int from get_traps_for_player(tests.u('map:trap'))), 0, 'T115: a player whose group missed it does not see it');
+select throws_ok($$ select request_disarm(tests.u('trap:darts'), tests.u('char:tr:dull')) $$, '42501', null, 'T115: nor can they try to disarm it');
+reset role;
+
+-- an active search finds traps in the region (a total of at least 41 beats any DC)
+update party_groups set region_id = tests.u('region:trap') where id = tests.u('grp:tr:dull');
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+set local role service_role;
+create temp table tr_search as select search_region(tests.u('user:dm'), tests.u('char:tr:dull'), 0, '[]', 'normal', '{"perception":40}') as r;
+reset role;
+select ok((select r -> 'found' @> '[{"name": "Dart trap", "kind": "trap"}]' from tr_search), 'T115: a search finds the dart trap');
+select ok((select r::text not like '%HIDDEN-TRAP-CANARY%' from tr_search), 'T115: but not a trap outside the region');
+select is((select how from trap_detections where trap_id = tests.u('trap:darts') and group_id = tests.u('grp:tr:dull')), 'search', 'T115: found by searching');
+select tests.act_as('roller');
+select is((select count(*)::int from get_traps_for_player(tests.u('map:trap'))), 1, 'T115: now that player sees it too');
+reset role;
+
+-- walking into it asks the DM; applying it
+update party_groups set x = 500, y = 500 where id = tests.u('grp:tr:keen');
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+set local role service_role;
+create temp table tr_in as select trap_check_group(tests.u('user:dm'), tests.u('grp:tr:keen'), '{"perception":17}') as r;
+create temp table tr_again as select trap_check_group(tests.u('user:dm'), tests.u('grp:tr:keen'), '{"perception":17}') as r;
+reset role;
+select is((select r #>> '{triggered,0,name}' from tr_in), 'Dart trap', 'T115: the group walks into the trap and sets it off');
+select is((select jsonb_array_length(r -> 'triggered') from tr_again), 0, 'T115: one prompt at a time');
+select is((select row(kind, status, character_ids)::text from trap_prompts where trap_id = tests.u('trap:darts')), row('trigger', 'open', array[tests.u('char:tr:keen')])::text, 'T115: the DM is asked "Trap triggered: apply?"');
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+set local role service_role;
+select throws_ok(format($$ select apply_trap(tests.u('user:player'), %L, '[]', '[]') $$, (select id from trap_prompts where trap_id = tests.u('trap:darts'))), '42501', null, 'T115: only the DM applies it');
+create temp table tr_apply as select apply_trap(tests.u('user:dm'), (select id from trap_prompts where trap_id = tests.u('trap:darts')),
+  jsonb_build_array(
+    jsonb_build_object('characterId', tests.u('char:tr:keen'), 'damage', 3, 'conditions', '[]'::jsonb, 'save', '{"total":18,"success":true}'::jsonb),
+    jsonb_build_object('characterId', tests.u('char:tr:dull'), 'damage', 7, 'conditions', '["poisoned"]'::jsonb, 'save', '{"total":6,"success":false}'::jsonb)),
+  '[{"type":"piercing","rolls":[3,4],"total":7}]') as r;
+select throws_ok(format($$ select apply_trap(tests.u('user:dm'), %L, '[]', '[]') $$, (select id from trap_prompts where trap_id = tests.u('trap:darts'))), '22023', null, 'T115: and only once');
+reset role;
+select is((select array_agg(row(name, sheet #>> '{hp,current}', conditions)::text order by name)::text from characters where id in (tests.u('char:tr:keen'), tests.u('char:tr:dull'))),
+          array[row('Dull Eye', '13', '{poisoned}'::text[])::text, row('Keen Eye', '17', '{}'::text[])::text]::text, 'T115: half damage on the made save; all of it and Poisoned on the failed one');
+select is((select row(t.state, p.status)::text from traps t join trap_prompts p on p.trap_id = t.id where t.id = tests.u('trap:darts')), row('triggered', 'resolved')::text, 'T115: the trap has gone off');
+select is((select count(*)::int from trap_log where trap_id = tests.u('trap:darts') and event = 'applied'), 2, 'T115: each character''s result is logged');
+select tests.act_as('player');
+select is((select count(*)::int from get_traps_for_player(tests.u('map:trap'))), 0, 'T115: a trap that went off is no longer shown');
+reset role;
+
+-- disarming: reset, found again, a check request with the secret DC; success disarms it
+select tests.act_as('dm');
+select lives_ok($$ select reset_trap(tests.u('trap:darts')) $$, 'T115: the DM resets it');
+reset role;
+select is((select row(state, (select count(*) from trap_detections where trap_id = tests.u('trap:darts')))::text from traps where id = tests.u('trap:darts')), row('armed', 0)::text, 'T115: armed again, and forgotten');
+update party_groups set x = 550, y = 500 where id = tests.u('grp:tr:keen');
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+set local role service_role;
+select trap_check_group(tests.u('user:dm'), tests.u('grp:tr:keen'), '{"perception":17}');
+reset role;
+select tests.act_as('player');
+create temp table tr_req as select request_disarm(tests.u('trap:darts'), tests.u('char:tr:keen')) as id;
+select throws_ok($$ select request_disarm(tests.u('trap:darts'), tests.u('char:tr:keen')) $$, '23505', null, 'T115: one try at a time');
+reset role;
+select is((select row(skill_or_ability, dc, show_odds, character_ids)::text from check_requests where id = (select id from tr_req)),
+          row('sleightOfHand', 15, false, array[tests.u('char:tr:keen')])::text, 'T115: the request carries the DC from the trap, odds hidden');
+insert into rolls (id, campaign_id, character_id, rolled_by, kind, label, bonus, target, mode, dice, kept, total, success) values
+  (tests.u('roll:disarm:ok'), tests.u('campaign'), tests.u('char:tr:keen'), tests.u('user:player'), 'check', 'Disarm', 5, 15, 'normal', '{14}', 14, 19, true);
+insert into check_answers (request_id, character_id, roll_id) values ((select id from tr_req), tests.u('char:tr:keen'), tests.u('roll:disarm:ok'));
+select is((select state from traps where id = tests.u('trap:darts')), 'disarmed', 'T115: a success disarms it');
+select is((select count(*)::int from trap_log where trap_id = tests.u('trap:darts') and event in ('disarm_tried', 'disarmed')), 2, 'T115: the try and the result are logged');
+
+-- failure: the DM chooses
+select tests.act_as('dm');
+select throws_ok($$ select trigger_trap(tests.u('trap:darts')) $$, '22023', null, 'T115: a disarmed trap does not go off');
+select reset_trap(tests.u('trap:darts'));
+reset role;
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+set local role service_role;
+select trap_check_group(tests.u('user:dm'), tests.u('grp:tr:keen'), '{"perception":17}');
+reset role;
+select tests.act_as('player');
+create temp table tr_req2 as select request_disarm(tests.u('trap:darts'), tests.u('char:tr:keen')) as id;
+reset role;
+insert into rolls (id, campaign_id, character_id, rolled_by, kind, label, bonus, target, mode, dice, kept, total, success) values
+  (tests.u('roll:disarm:no'), tests.u('campaign'), tests.u('char:tr:keen'), tests.u('user:player'), 'check', 'Disarm', 5, 15, 'normal', '{3}', 3, 8, false);
+insert into check_answers (request_id, character_id, roll_id) values ((select id from tr_req2), tests.u('char:tr:keen'), tests.u('roll:disarm:no'));
+select is((select row(t.state, p.kind, p.status)::text from traps t join trap_prompts p on p.trap_id = t.id and p.status = 'open' where t.id = tests.u('trap:darts')),
+          row('detected', 'disarm_failed', 'open')::text, 'T115: a failure leaves it armed and asks the DM');
+select tests.act_as('dm');
+select ok((select resolve_disarm_failure((select id from trap_prompts where trap_id = tests.u('trap:darts') and status = 'open'), true) is not null), 'T115: the DM sets it off');
+reset role;
+select is((select row(kind, character_ids)::text from trap_prompts where trap_id = tests.u('trap:darts') and status = 'open'), row('trigger', array[tests.u('char:tr:keen')])::text, 'T115: on the character who tried');
+
+-- combat moves, duplicates, the log
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+set local role service_role;
+select is(trap_check_points(tests.u('user:player'), tests.u('map:trap'), '[{"x":10,"y":10},{"x":1300,"y":1310}]', tests.u('char:tr:keen'), 'Keen Eye'), '["HIDDEN-TRAP-CANARY"]'::jsonb, 'T115: a combat move through a trap sets it off');
+reset role;
+select tests.act_as('dm');
+create temp table tr_copy as select duplicate_trap(tests.u('trap:darts')) as id;
+reset role;
+select is((select row(t.state, t.name, s.notes)::text from traps t join trap_secrets s on s.trap_id = t.id where t.id = (select id from tr_copy)), row('armed', 'Dart trap (copy)', 'SECRET-NOTES-CANARY')::text, 'T115: a copy is armed, with the same effect');
+select tests.act_as('dm');
+select lives_ok($$ delete from traps where id = tests.u('trap:hidden') $$, 'T115: the DM removes a trap');
+reset role;
+select ok((select array_agg(distinct event) from trap_log where campaign_id = tests.u('campaign'))
+          @> '{applied,changed,detected,disarm_failed,disarm_tried,disarmed,duplicated,placed,removed,reset,triggered}', 'T115: everything is logged');
+select throws_ok($$ update trap_log set event = 'placed' where campaign_id = tests.u('campaign') $$, 'P0001', null, 'T115: the trap log is append-only');
 
 -- T102: combat (P5-4). Players reach combats only through get_combat_view, which masks monsters, hidden combatants,
 -- stat blocks, notes and the DM's log; the log is append-only; combat_commit is the Edge Function's alone and checks

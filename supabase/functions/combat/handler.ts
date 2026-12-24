@@ -397,6 +397,17 @@ export interface CombatDeps {
   loadInjuries(characterId: string): Promise<Injury[]>;
   /** P6-10: a species' senses (Darkvision), for sheets made before senses were recorded on them. */
   speciesSenses?(speciesName: string): Promise<Senses>;
+  /**
+   * P6-11: public.trap_check_points with the service role: traps set off by entering that the path passes through ask
+   * the DM. Returns the names of the traps set off.
+   */
+  trapCheckPoints?(args: {
+    actor: string;
+    mapId: string;
+    points: { x: number; y: number }[];
+    characterId: string | null;
+    who: string;
+  }): Promise<string[]>;
   /** 'srd:<id>' or 'custom:<uuid>' (the DM's own, in this campaign). */
   loadMonster(ref: string, campaignId: string): Promise<MonsterBlock | null>;
   /** public.roll_d20 with the service role: the d20s are rolled and logged by the database. */
@@ -1527,7 +1538,7 @@ async function move(ctx: Ctx): Promise<Response> {
   }
   const end = path[path.length - 1];
   const visible = [...candidates.values()].filter(c => ctx.isDm || !c.hidden);
-  return await commit(ctx, {
+  const response = await commit(ctx, {
     combatants: [{ ...who, x: end.x, y: end.y, resources }],
     log: [
       {
@@ -1556,6 +1567,30 @@ async function move(ctx: Ctx): Promise<Response> {
       opportunityAttacks: visible.map(c => ({ combatantId: c.id, name: c.name })),
     },
   });
+  if (response.status === 200) await trapsOnPath(ctx, who, path);
+  return response;
+}
+
+/**
+ * P6-11: after a move on a map, each square the creature passed through (its centre, in image pixels) is checked for
+ * traps set off by entering; each asks the DM. A failure here never undoes the move: it is reported in the logs.
+ */
+async function trapsOnPath(ctx: Ctx, who: CombatantRecord, path: readonly { x: number; y: number }[]) {
+  const { mapId, grid } = ctx.loaded.combat;
+  if (!mapId || !ctx.deps.trapCheckPoints) return;
+  const span = footprint({ x: 0, y: 0 }, who.size).reduce((n, f) => Math.max(n, f.x + 1), 1);
+  const points = path.map(p => ({ x: (p.x + span / 2) * grid.pxPerSquare, y: (p.y + span / 2) * grid.pxPerSquare }));
+  try {
+    await ctx.deps.trapCheckPoints({
+      actor: ctx.userId,
+      mapId,
+      points,
+      characterId: who.kind === 'character' ? who.characterId : null,
+      who: publicName(who),
+    });
+  } catch (e) {
+    console.error('trap check after a move failed', e);
+  }
 }
 
 const CHOICES = {

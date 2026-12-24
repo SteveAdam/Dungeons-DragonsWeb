@@ -207,3 +207,19 @@ export function tone(seconds: number, pitch: number): Buffer {
   head.writeUInt32LE(samples.length, 40);
   return Buffer.concat([head, samples]);
 }
+
+/**
+ * The part of the map that is on screen, after scrolling it into view. The map can be taller than the window (it
+ * stretches with the tool column beside it), so a point worked out from its whole box can fall below the window,
+ * where no mouse event reaches it.
+ */
+export async function visibleMapBox(page: Page) {
+  const map = page.locator('.leaflet-container');
+  await map.scrollIntoViewIfNeeded();
+  const box = await map.boundingBox();
+  const view = page.viewportSize();
+  if (!box || !view) throw new Error('no map on the page');
+  const top = Math.max(box.y, 0);
+  const bottom = Math.min(box.y + box.height, view.height);
+  return { x: box.x, y: top, width: box.width, height: bottom - top };
+}

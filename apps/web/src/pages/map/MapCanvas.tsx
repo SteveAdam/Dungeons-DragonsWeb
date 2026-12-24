@@ -29,6 +29,7 @@ import { nudgePoint, safeGroupColor } from '../../lib/groupTokens';
 import { BrushLayer, FogLayer } from './fog/FogLayer';
 import { PingInput, PingMarkers } from './PingLayer';
 import { LightShade, type LightShadeProps } from '../../components/light/LightShade';
+import { TrapShapes, type ShapeTrap } from '../../components/traps/TrapShapes';
 import type { PingView } from '../../lib/pings';
 import {
   clampToImage,
@@ -67,6 +68,8 @@ export interface CanvasTravelRoute {
   /** Travel days done: their stops are drawn filled. */
   daysDone: number;
 }
+
+const NO_TRAPS: readonly ShapeTrap[] = [];
 
 /** P6-10: what the light layer draws. */
 export interface CanvasLight {
@@ -117,6 +120,12 @@ export interface MapCanvasProps {
   /** P6-10: the DM is placing a light: a click places it. */
   lightMode?: boolean;
   onPlaceLight?: (point: { x: number; y: number }) => void;
+  /** P6-11: the traps to draw (every trap for the DM, the found ones for a player). */
+  traps?: readonly ShapeTrap[];
+  selectedTrapId?: string | null;
+  /** P6-11: the DM's Traps tool is open: a click places a trap, moves it, or adds a corner. */
+  trapMode?: boolean;
+  onTrapClick?: (point: { x: number; y: number }) => void;
   /** Pan to this point; a new key pans again even to the same point. */
   focus: { x: number; y: number; key: number } | null;
   /** Accessible name for the map region, e.g. the map's name. */
@@ -595,6 +604,28 @@ function DrawRegion({ size, onDraw }: { size: ImageSize; onDraw: (circle: Region
   );
 }
 
+/** P6-11: the traps, in the image's own pixels; they take no clicks (the Traps panel lists them). */
+function TrapOverlay({
+  size,
+  traps,
+  selectedId,
+}: {
+  size: ImageSize;
+  traps: readonly ShapeTrap[];
+  selectedId: string | null;
+}) {
+  const bounds = useMemo(() => imageBounds(size), [size]);
+  return (
+    <SVGOverlay
+      bounds={bounds}
+      interactive={false}
+      attributes={{ viewBox: `0 0 ${size.width} ${size.height}`, preserveAspectRatio: 'none' }}
+    >
+      <TrapShapes traps={traps} selectedId={selectedId} />
+    </SVGOverlay>
+  );
+}
+
 /** P6-10: the light layer, in the image's own pixels. */
 function LightOverlay({ size, light }: { size: ImageSize; light: CanvasLight }) {
   const bounds = useMemo(() => imageBounds(size), [size]);
@@ -751,6 +782,10 @@ export function MapCanvas({
   light = null,
   lightMode = false,
   onPlaceLight,
+  traps = NO_TRAPS,
+  selectedTrapId = null,
+  trapMode = false,
+  onTrapClick,
   onMeasurePoint,
   gridCellPx,
   focus,
@@ -774,10 +809,11 @@ export function MapCanvas({
   pingMode = false,
   onPing,
 }: MapCanvasProps) {
-  const busy = addMode || drawMode || measuring || spawnMode || zoneDrawMode || !!brush || pingMode || lightMode;
+  const busy =
+    addMode || drawMode || measuring || spawnMode || zoneDrawMode || !!brush || pingMode || lightMode || trapMode;
   // holding to ping works whenever no other tool is in hand (a tool's own clicks come first)
   const holdToPing =
-    !!onPing && !(addMode || drawMode || measuring || spawnMode || zoneDrawMode || !!brush || lightMode);
+    !!onPing && !(addMode || drawMode || measuring || spawnMode || zoneDrawMode || !!brush || lightMode || trapMode);
   const bounds = useMemo(() => imageBounds(size), [size]);
   return (
     <MapContainer
@@ -800,6 +836,8 @@ export function MapCanvas({
       {light && <LightOverlay size={size} light={light} />}
       <PlaceOnClick active={addMode} size={size} onPlace={onPlace} />
       {onPlaceLight && <PlaceOnClick active={lightMode} size={size} onPlace={onPlaceLight} />}
+      {traps.length > 0 && <TrapOverlay size={size} traps={traps} selectedId={selectedTrapId} />}
+      {onTrapClick && <PlaceOnClick active={trapMode} size={size} onPlace={onTrapClick} />}
       <PlaceOnClick active={spawnMode} size={size} onPlace={onPlaceSpawnPin} />
       {travelRoutes.map(route => (
         <TravelRouteLayer key={route.id} route={route} size={size} />

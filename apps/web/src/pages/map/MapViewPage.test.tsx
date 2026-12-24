@@ -24,6 +24,7 @@ import * as tokensApi from '../../data/groupTokens';
 import * as fogApi from '../../data/fog';
 import * as pingsApi from '../../data/pings';
 import * as lightApi from '../../data/light';
+import * as trapsApi from '../../data/traps';
 import { AuthContext, type AuthState } from '../../auth/authContext';
 import { openCampaignRealtime, setRealtimeTransport } from '../../lib/realtime';
 import { createFakeCampaign, type FakeCampaign } from '../../test/fakeRealtime';
@@ -83,6 +84,9 @@ vi.mock('./MapCanvas', () => ({
     light,
     lightMode,
     onPlaceLight,
+    traps = [],
+    trapMode,
+    onTrapClick,
   }: MapCanvasProps) => (
     <div
       data-testid="map"
@@ -93,7 +97,9 @@ vi.mock('./MapCanvas', () => ({
       data-spawning={String(spawnMode)}
       data-pinging={String(!!pingMode)}
       data-light={light ? `${light.ambient}:${light.lights.length}` : 'none'}
+      data-traps={traps.map(t => `${t.name}:${t.state ?? 'found'}`).join(',')}
     >
+      {trapMode && onTrapClick && <button onClick={() => onTrapClick({ x: 400, y: 300 })}>place a trap</button>}
       {lightMode && onPlaceLight && <button onClick={() => onPlaceLight({ x: 400, y: 300 })}>place a light</button>}
       {onPing && <button onClick={() => onPing({ x: 120, y: 80 })}>ping the map</button>}
       {pings.map(p => (
@@ -248,6 +254,17 @@ vi.mock('../../data/light', async importOriginal => ({
   listLights: vi.fn(async () => []),
   addLight: vi.fn(async () => ({})),
   setAmbientLight: vi.fn(async () => undefined),
+}));
+// P6-11: no traps unless a test places one
+vi.mock('../../data/traps', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../data/traps')>()),
+  listTraps: vi.fn(async () => []),
+  listFoundTraps: vi.fn(async () => []),
+  listTrapPrompts: vi.fn(async () => []),
+  listTrapLog: vi.fn(async () => []),
+  addTrap: vi.fn(async () => 't1'),
+  requestDisarm: vi.fn(async () => 'r1'),
+  checkTraps: vi.fn(async () => ({ found: ['Dart trap'], triggered: [] })),
 }));
 vi.mock('../../data/campaigns');
 vi.mock('../../data/members');
@@ -1159,6 +1176,64 @@ describe('map tools', () => {
     renderMap();
     await waitFor(() => expect(screen.getByTestId('map')).toHaveAttribute('data-light', 'dark:1'));
     expect(screen.queryByRole('button', { name: 'Light' })).not.toBeInTheDocument();
+  });
+
+  it('P6-11: the DM opens the Traps tool, places a dart trap from a template, and sees what waits', async () => {
+    signInAs('dm');
+    vi.mocked(mapsApi.getMap).mockResolvedValue(scaled);
+    vi.mocked(trapsApi.listTrapPrompts).mockResolvedValue([
+      {
+        id: 'p1',
+        trapId: 't0',
+        trapName: 'Covered pit',
+        kind: 'trigger',
+        groupId: null,
+        characterIds: [],
+        reason: 'The DM set it off',
+        createdAt: 'now',
+      },
+    ]);
+    const user = userEvent.setup();
+    renderMap();
+    await user.click(await screen.findByRole('button', { name: 'Traps (1 waiting)' }));
+    const panel = await screen.findByRole('region', { name: 'Traps' });
+    expect(within(panel).getByText(/Trap triggered: apply\? Covered pit/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'place a trap' }));
+    await waitFor(() =>
+      expect(trapsApi.addTrap).toHaveBeenCalledWith(
+        'c1',
+        'm1',
+        expect.objectContaining({ name: 'Dart trap', x: 400, y: 300, shape: 'cell' }),
+      ),
+    );
+  });
+
+  it('P6-11: a player sees only the traps their groups found, and asks to disarm one', async () => {
+    signInAs('player');
+    vi.mocked(charactersApi.listCharacters).mockResolvedValue([
+      { id: 'ch1', campaignId: 'c1', ownerId: ME, name: 'Keen Eye', xp: 0, levelApplied: 1 } as never,
+    ]);
+    vi.mocked(trapsApi.listFoundTraps).mockResolvedValue([
+      {
+        id: 't1',
+        name: 'Dart trap',
+        shape: 'cell',
+        x: 500,
+        y: 500,
+        radius: 35,
+        points: [],
+        disarmCheck: 'sleightOfHand',
+        disarmTool: "Thieves' Tools",
+      },
+    ]);
+    const user = userEvent.setup();
+    renderMap();
+    await waitFor(() => expect(screen.getByTestId('map')).toHaveAttribute('data-traps', 'Dart trap:found'));
+    expect(screen.queryByRole('button', { name: /^Traps/ })).not.toBeInTheDocument();
+    expect(trapsApi.listTraps).not.toHaveBeenCalled();
+    expect(trapsApi.listTrapPrompts).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Disarm Dart trap' }));
+    await waitFor(() => expect(trapsApi.requestDisarm).toHaveBeenCalledWith('t1', 'ch1'));
   });
 
   it('without a scale, measuring says so (and tells the DM where to set it)', async () => {

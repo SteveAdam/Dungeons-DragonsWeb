@@ -76,6 +76,8 @@ const payloads = {
   combat_updated: z.object({ combatId: id, version: z.number().int().min(1) }).strict(),
   // P5-8: the DM changed a map's terrain or obstacles (0041_battle_features.sql); clients refetch them
   features_updated: z.object({ mapId: id }).strict(),
+  // P6-11: something about traps changed for this person (0052_traps.sql); never a secret, so clients refetch
+  traps_updated: z.object({ mapId: id.optional(), trapId: id.optional(), promptId: id.optional() }).strict(),
 } as const;
 
 const event = <T extends keyof typeof payloads>(type: T) =>
@@ -98,6 +100,7 @@ export const realtimeEventSchema = z.discriminatedUnion('type', [
   event('dialogue_choice'),
   event('combat_updated'),
   event('features_updated'),
+  event('traps_updated'),
 ]);
 
 export type RealtimeEvent = z.infer<typeof realtimeEventSchema>;

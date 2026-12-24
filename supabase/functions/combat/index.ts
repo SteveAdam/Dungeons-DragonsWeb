@@ -239,6 +239,18 @@ const deps: CombatDeps = {
     ) as Row | null;
     return row ? speciesSenses(row.data as { traits?: { name: string; description: string }[] }) : {};
   },
+  async trapCheckPoints({ actor, mapId, points, characterId, who }) {
+    const hit = orThrow(
+      await admin.rpc('trap_check_points', {
+        p_actor: actor,
+        p_map: mapId,
+        p_points: points,
+        p_character: characterId,
+        p_who: who,
+      }),
+    );
+    return (hit ?? []) as string[];
+  },
   async loadCharacter(characterId) {
     const row = orThrow(
       await admin
