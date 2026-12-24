@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { DataError, toDataError } from './errors';
+import { AMBIENT_SETTINGS, type AmbientSetting } from './ambient';
 
 export interface MapSummary {
   id: string;
@@ -21,6 +22,8 @@ export interface CampaignMap extends MapSummary {
   /** The region this map hangs beneath, or null. */
   parentRegionId: string | null;
   tools: MapTools;
+  /** P6-10: the light where no source reaches ('auto' follows the campaign clock). */
+  ambientLight: AmbientSetting;
 }
 
 /** The DM's settings for measuring, the compass and the grid (0006_map_tools.sql). */
@@ -51,11 +54,12 @@ interface MapRow {
   scale_unit: string;
   north_degrees: number;
   grid_size: number | null;
+  ambient_light?: string | null;
 }
 
 const SUMMARY_COLUMNS = 'id, name, image_path, visible_to_players, created_at';
 const MAP_COLUMNS =
-  'id, campaign_id, name, image_path, width, height, visible_to_players, fog_mode, fog_enabled, parent_pin_id, parent_region_id, created_at, scale_width, scale_unit, north_degrees, grid_size';
+  'id, campaign_id, name, image_path, width, height, visible_to_players, fog_mode, fog_enabled, parent_pin_id, parent_region_id, created_at, scale_width, scale_unit, north_degrees, grid_size, ambient_light';
 
 const toSummary = (
   r: Pick<MapRow, 'id' | 'name' | 'image_path' | 'visible_to_players' | 'created_at'>,
@@ -82,6 +86,9 @@ const toMap = (r: MapRow): CampaignMap => ({
     northDegrees: r.north_degrees ?? 0,
     gridSize: r.grid_size == null ? null : Number(r.grid_size),
   },
+  ambientLight: AMBIENT_SETTINGS.includes(r.ambient_light as AmbientSetting)
+    ? (r.ambient_light as AmbientSetting)
+    : 'bright',
 });
 
 /**

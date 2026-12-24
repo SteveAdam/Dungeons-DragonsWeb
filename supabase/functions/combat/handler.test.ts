@@ -10,6 +10,7 @@ import {
   rollDice,
   splitDamage,
   type ActionRecord,
+  type LoadedCombat,
   type CombatDeps,
   type CombatantRecord,
   type CombatRecord,
@@ -126,6 +127,8 @@ interface Store {
   actions: (ActionRecord & { combatId: string; result: unknown })[];
   /** P5-8: the features on the combat's map. */
   features: BattleFeature[];
+  /** P6-10: the map's light, when the test sets one. */
+  light?: LoadedCombat['light'];
 }
 
 function world(
@@ -206,8 +209,10 @@ function world(
         combatants: list,
         statBlocks: Object.fromEntries(list.map(c => [c.id, store.secrets[c.id] ?? null])),
         features: structured(store.features),
+        ...(store.light ? { light: structured(store.light) } : {}),
       });
     },
+    speciesSenses: () => Promise.resolve({}),
     findAction: (combatId, key) => {
       const a = store.actions.find(x => x.combatId === combatId && x.key === key);
       return Promise.resolve(a ? { result: a.result } : null);
@@ -963,6 +968,41 @@ Deno.test('Weapon Mastery: Sera has unlocked Sap, so a hit marks the target unti
   await act(w, 'token-dm', 'next_turn');
   assert.equal(w.store.combats[COMBAT].marks.length, 0);
 });
+
+Deno.test(
+  'P6-10: in darkness, an attacker without Darkvision has Disadvantage, with the reason; a torch ends it',
+  async () => {
+    const w = await running();
+    const raider = byName(w, 'Raider');
+    // the Raider (made up) sees in the dark; Brannoc's sheet has no senses
+    w.store.secrets[raider.id] = { ...RAIDER, senses: ['Darkvision 60 ft.'] };
+    w.store.light = { ambient: 'dark', lights: [] };
+    const preview = () =>
+      call(w.deps, 'token-player', {
+        action: 'preview_attack',
+        campaignId: CAMPAIGN,
+        combatId: COMBAT,
+        attackerId: byName(w, 'Brannoc').id,
+        targetId: raider.id,
+        weaponId: 'longsword',
+      });
+    const dark = await preview();
+    assert.equal(dark.status, 200, JSON.stringify(dark.body));
+    assert.equal(dark.body.mode.mode, 'disadvantage');
+    assert.ok(
+      dark.body.mode.reasons.some((r: { text: string }) => r.text === 'You cannot see the target in darkness'),
+      JSON.stringify(dark.body.mode.reasons),
+    );
+    // a torch in the Raider's square (squares are 70 pixels): both stand in its Bright Light
+    w.store.light = { ambient: 'dark', lights: [{ x: 105, y: 35, brightFt: 20, dimFt: 20 }] };
+    const lit = await preview();
+    assert.equal(lit.body.mode.mode, 'normal');
+    assert.equal(lit.body.mode.reasons.length, 0);
+    // and a map in Bright Light is no different from one without light at all
+    w.store.light = { ambient: 'bright', lights: [] };
+    assert.equal((await preview()).body.mode.mode, 'normal');
+  },
+);
 
 // HEALTH, CONDITIONS AND SAVES -----------------------------------------------------------------------------------
 

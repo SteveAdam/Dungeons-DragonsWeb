@@ -269,7 +269,12 @@ function DayReport({ outcome, campaignId }: { outcome: TravelDayOutcome; campaig
       </p>
       {outcome.forcedMarchDcs.length > 0 && <p className={styles.muted}>{forcedMarchText(outcome.forcedMarchDcs)}</p>}
       {outcome.weather && (
-        <WeatherView weather={outcome.weather} calendar={calendar.data ?? null} label="Weather where they stop" />
+        <WeatherView
+          weather={outcome.weather}
+          calendar={calendar.data ?? null}
+          label="Weather where they stop"
+          suggestFor={campaignId}
+        />
       )}
     </section>
   );

@@ -93,6 +93,7 @@ const map = (over: Partial<CampaignMap> = {}): CampaignMap => ({
   parentPinId: null,
   parentRegionId: null,
   tools: { scaleWidth: null, scaleUnit: 'mi', northDegrees: 0, gridSize: null },
+  ambientLight: 'bright',
   ...over,
 });
 

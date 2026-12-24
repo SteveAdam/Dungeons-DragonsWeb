@@ -1,0 +1,62 @@
+/* P6-10: the light layer over maps and the combat board. Colours come from the theme tokens. */
+.shade {
+  fill: var(--ink);
+  pointer-events: none;
+}
+.shade[data-ambient='dim'] {
+  opacity: 0.35;
+}
+.shade[data-ambient='dark'] {
+  opacity: 0.72;
+}
+
+.source {
+  --light-tint: var(--ember-light);
+  pointer-events: none;
+}
+.source[data-color='moon'] {
+  --light-tint: var(--stone-light);
+}
+.source[data-color='arcane'] {
+  --light-tint: var(--rune-glow);
+}
+.source[data-color='pale'] {
+  --light-tint: var(--paper);
+}
+
+.brightRing,
+.dimRing {
+  fill: none;
+  stroke: var(--light-tint);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.brightRing {
+  fill: var(--light-tint);
+  fill-opacity: 0.12;
+}
+.dimRing {
+  stroke-dasharray: 6 5;
+}
+.flame {
+  fill: var(--light-tint);
+  stroke: var(--ink);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.summary {
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  margin-block: 0.5rem;
+}
+.summary summary {
+  cursor: pointer;
+  min-block-size: var(--tap);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.summary p {
+  margin: 0.25rem 0 0;
+}

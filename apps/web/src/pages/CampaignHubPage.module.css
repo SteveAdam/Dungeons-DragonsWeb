@@ -152,3 +152,17 @@
 .webTab p {
   margin: 0;
 }
+
+/* P6-10: the DM's Hazards panel, folded away until wanted */
+.hazards > summary {
+  cursor: pointer;
+  min-block-size: var(--tap);
+  display: flex;
+  align-items: center;
+  padding: 0.3rem 0.6rem;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-heading);
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.2rem;
+}

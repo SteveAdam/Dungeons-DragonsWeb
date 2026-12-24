@@ -1684,6 +1684,51 @@ end $m$;`,
     sql: `drop trigger travel_route_days_append_only_trg on travel_route_days;`,
     fails: ['T113'],
   },
+  {
+    name: 'players place lights (P6-10)',
+    why: 'a player could light up a dark crypt, or put out the torches the DM placed',
+    sql: `create policy "mutation: anyone writes lights" on map_lights for all to authenticated using (true) with check (true);`,
+    fails: ['T114'],
+  },
+  {
+    name: 'lights of hidden maps are readable (P6-10)',
+    why: "a player would learn of the DM's unrevealed maps from the lights placed on them",
+    sql: `create policy "mutation: anyone reads lights" on map_lights for select to authenticated using (true);`,
+    fails: ['T114'],
+  },
+  {
+    name: 'hazards skip the DM check (P6-10)',
+    why: 'the roll function could apply damage and Exhaustion for a player, not only the DM',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.apply_hazard(uuid, uuid, text, int, int, text[], jsonb)'::regprocedure),
+                  'and user_id = p_actor and role = ''dm'')', 'and user_id = p_actor)');
+end $m$;`,
+    fails: ['T114'],
+  },
+  {
+    name: 'hazard damage ignores temporary hit points (P6-10)',
+    why: 'a fall would take damage straight off hit points while temporary hit points sat untouched',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.apply_hazard(uuid, uuid, text, int, int, text[], jsonb)'::regprocedure),
+                  'absorbed := least(temp, p_damage);', 'absorbed := 0;');
+end $m$;`,
+    fails: ['T114'],
+  },
+  {
+    name: 'hazards reach characters in a fight (P6-10)',
+    why: 'a hazard would change a sheet whose hit points the fight overwrites when it ends',
+    sql: `do $m$ begin
+  execute replace(pg_get_functiondef('public.apply_hazard(uuid, uuid, text, int, int, text[], jsonb)'::regprocedure),
+                  'and cm.status = ''active'')', 'and false)');
+end $m$;`,
+    fails: ['T114'],
+  },
+  {
+    name: 'the hazard log can be rewritten (P6-10)',
+    why: 'the record of what a hazard did to a character could be changed after the fact',
+    sql: `drop trigger hazard_log_append_only on hazard_log;`,
+    fails: ['T114'],
+  },
 ];
 
 const dbContainerRunning = () =>

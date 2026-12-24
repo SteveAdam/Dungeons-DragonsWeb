@@ -47,6 +47,8 @@ import {
   type WeatherMapLink,
   type ZoneShape,
   absoluteDayFromSeconds,
+  fallOutcome,
+  fallPlan,
   planJourney,
   type Pace,
   type TravelPoint,
@@ -144,9 +146,31 @@ export interface RollDeps {
   ): Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
   /** P3-3: calls public.search_region or public.move_group with the service role. */
   rpc(
-    name: 'search_region' | 'move_group' | 'travel_day',
+    name: 'search_region' | 'move_group' | 'travel_day' | 'apply_hazard',
     args: Record<string, unknown>,
   ): Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
+  /** P6-10: a fair whole number from 1 to sides, for a hazard's damage dice. */
+  randomInt(sides: number): number;
+}
+
+/** P6-10: the hazards the DM applies from the Hazards panel. */
+export const HAZARD_KINDS = ['fall', 'suffocation', 'cold', 'heat', 'thirst', 'hunger'] as const;
+export type HazardKind = (typeof HAZARD_KINDS)[number];
+
+/**
+ * P6-10: apply a hazard to characters (DM only). A fall rolls its damage here, 1d6 for every 10 feet, one roll for
+ * each character; `halved` marks a character who made the check for a fall into a liquid. The other hazards apply the
+ * Exhaustion levels the DM gives each character (for a failed save, or for going without water).
+ */
+export interface HazardInput {
+  action: 'hazard';
+  campaignId: string;
+  hazard: HazardKind;
+  targets: { characterId: string; exhaustion: number; halved: boolean }[];
+  heightFt: number | null;
+  intoLiquid: boolean;
+  /** What the panel worked out (the DC, the hours), kept in the log. */
+  note: string;
 }
 
 /** P3-3: search the region the character's group is in. */
@@ -301,8 +325,9 @@ const optionalId = (v: unknown, name: string): string | null => {
 /** Reads the request body. Only these fields are read: a `bonus` or `advantage` sent along is never looked at. */
 export function parseInput(
   body: unknown,
-): RollInput | SearchInput | MoveGroupInput | WeatherHereInput | TravelDayInput {
+): RollInput | SearchInput | MoveGroupInput | WeatherHereInput | TravelDayInput | HazardInput {
   const b = (body ?? {}) as Record<string, unknown>;
+  if (b.action === 'hazard') return parseHazard(b);
   if (b.action === 'travel-day') {
     if (typeof b.campaignId !== 'string' || !UUID.test(b.campaignId)) throw new HttpError(400, 'campaignId is missing');
     if (typeof b.routeId !== 'string' || !UUID.test(b.routeId)) throw new HttpError(400, 'routeId is missing');
@@ -807,6 +832,90 @@ async function travelDay(input: TravelDayInput, userId: string, deps: RollDeps):
   });
 }
 
+function parseHazard(b: Record<string, unknown>): HazardInput {
+  if (typeof b.campaignId !== 'string' || !UUID.test(b.campaignId)) throw new HttpError(400, 'campaignId is missing');
+  if (!HAZARD_KINDS.includes(b.hazard as HazardKind)) {
+    throw new HttpError(400, `hazard must be one of ${HAZARD_KINDS.join(', ')}`);
+  }
+  const hazard = b.hazard as HazardKind;
+  if (!Array.isArray(b.targets) || b.targets.length === 0 || b.targets.length > 20) {
+    throw new HttpError(400, 'targets must list 1 to 20 characters');
+  }
+  const targets = b.targets.map(raw => {
+    const t = (raw ?? {}) as Record<string, unknown>;
+    if (typeof t.characterId !== 'string' || !UUID.test(t.characterId))
+      throw new HttpError(400, 'characterId is missing');
+    const exhaustion = t.exhaustion ?? 0;
+    if (!Number.isInteger(exhaustion) || (exhaustion as number) < 0 || (exhaustion as number) > 6) {
+      throw new HttpError(400, 'exhaustion must be 0 to 6 levels');
+    }
+    return { characterId: t.characterId, exhaustion: exhaustion as number, halved: t.halved === true };
+  });
+  if (new Set(targets.map(t => t.characterId)).size !== targets.length) {
+    throw new HttpError(400, 'Each character is listed once');
+  }
+  let heightFt: number | null = null;
+  if (hazard === 'fall') {
+    if (typeof b.heightFt !== 'number' || !Number.isFinite(b.heightFt) || b.heightFt < 0 || b.heightFt > 10_000) {
+      throw new HttpError(400, 'heightFt must be 0 to 10,000 feet');
+    }
+    heightFt = b.heightFt;
+  } else if (targets.every(t => t.exhaustion === 0)) {
+    throw new HttpError(400, 'Give at least one character an Exhaustion level');
+  }
+  const note = typeof b.note === 'string' ? b.note.slice(0, 300) : '';
+  return {
+    action: 'hazard',
+    campaignId: b.campaignId,
+    hazard,
+    targets,
+    heightFt,
+    intoLiquid: b.intoLiquid === true,
+    note,
+  };
+}
+
+/** P6-10: rolls a fall's damage for each character and applies each hazard through public.apply_hazard. */
+async function applyHazard(input: HazardInput, userId: string, deps: RollDeps): Promise<Response> {
+  const results: unknown[] = [];
+  for (const target of input.targets) {
+    const character = await deps.loadCharacter(target.characterId);
+    if (!character || character.campaignId !== input.campaignId) {
+      throw new HttpError(404, 'That character is not in this campaign');
+    }
+    let damage = 0;
+    const conditions: string[] = [];
+    let details: Record<string, unknown> = { note: input.note };
+    if (input.hazard === 'fall') {
+      const plan = fallPlan(input.heightFt ?? 0, input.intoLiquid);
+      const rolls = Array.from({ length: plan.dice }, () => deps.randomInt(6));
+      const out = fallOutcome(plan, rolls, target.halved && !!plan.waterCheck);
+      damage = out.damage;
+      if (out.prone) conditions.push('prone');
+      details = { ...details, heightFt: plan.heightFt, expression: plan.expression, rolls, halved: out.halved };
+      if (damage === 0 && target.exhaustion === 0) {
+        results.push({ characterId: character.id, name: character.name, damage: 0, rolls, skipped: true });
+        continue;
+      }
+    }
+    const { data, error } = await deps.rpc('apply_hazard', {
+      p_actor: userId,
+      p_character: character.id,
+      p_hazard: input.hazard,
+      p_damage: damage,
+      p_exhaustion: target.exhaustion,
+      p_conditions: conditions,
+      p_details: details,
+    });
+    if (error) throw new HttpError(ROLL_ERRORS[error.code ?? ''] ?? 500, error.message);
+    results.push({
+      ...(data as Record<string, unknown>),
+      ...(input.hazard === 'fall' ? { rolls: details.rolls } : {}),
+    });
+  }
+  return json(200, { hazard: input.hazard, results });
+}
+
 function usableCalendar(value: unknown): CalendarDefinition | null {
   if (!value || typeof value !== 'object') return null;
   try {
@@ -834,6 +943,10 @@ export async function handle(req: Request, deps: RollDeps): Promise<Response> {
     if (input.action === 'travel-day') {
       if (role !== 'dm') throw new HttpError(403, 'Only the DM can advance a journey');
       return await travelDay(input, userId, deps);
+    }
+    if (input.action === 'hazard') {
+      if (role !== 'dm') throw new HttpError(403, 'Only the DM can apply a hazard');
+      return await applyHazard(input, userId, deps);
     }
     const character = await deps.loadCharacter(input.characterId);
     if (!character || character.campaignId !== input.campaignId) {

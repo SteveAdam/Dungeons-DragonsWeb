@@ -23,6 +23,7 @@ import * as groupsApi from '../../data/partyGroups';
 import * as tokensApi from '../../data/groupTokens';
 import * as fogApi from '../../data/fog';
 import * as pingsApi from '../../data/pings';
+import * as lightApi from '../../data/light';
 import { AuthContext, type AuthState } from '../../auth/authContext';
 import { openCampaignRealtime, setRealtimeTransport } from '../../lib/realtime';
 import { createFakeCampaign, type FakeCampaign } from '../../test/fakeRealtime';
@@ -79,6 +80,9 @@ vi.mock('./MapCanvas', () => ({
     pings = [],
     pingMode,
     onPing,
+    light,
+    lightMode,
+    onPlaceLight,
   }: MapCanvasProps) => (
     <div
       data-testid="map"
@@ -88,7 +92,9 @@ vi.mock('./MapCanvas', () => ({
       data-grid={String(gridCellPx)}
       data-spawning={String(spawnMode)}
       data-pinging={String(!!pingMode)}
+      data-light={light ? `${light.ambient}:${light.lights.length}` : 'none'}
     >
+      {lightMode && onPlaceLight && <button onClick={() => onPlaceLight({ x: 400, y: 300 })}>place a light</button>}
       {onPing && <button onClick={() => onPing({ x: 120, y: 80 })}>ping the map</button>}
       {pings.map(p => (
         <span key={p.key}>{`ripple: ${p.name} (${p.colour}) at ${p.x},${p.y}`}</span>
@@ -236,6 +242,13 @@ vi.mock('../../data/travel', async importOriginal => ({
   listRoutes: vi.fn(async () => []),
   listTravelDays: vi.fn(async () => []),
 }));
+// P6-10: no lights on these maps unless a test places one
+vi.mock('../../data/light', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../data/light')>()),
+  listLights: vi.fn(async () => []),
+  addLight: vi.fn(async () => ({})),
+  setAmbientLight: vi.fn(async () => undefined),
+}));
 vi.mock('../../data/campaigns');
 vi.mock('../../data/members');
 vi.mock('../../data/pings');
@@ -254,6 +267,7 @@ const map: CampaignMap = {
   parentRegionId: null,
   createdAt: '',
   tools: { scaleWidth: null, scaleUnit: 'mi', northDegrees: 0, gridSize: null },
+  ambientLight: 'bright',
 };
 const pin = (over: Partial<Pin>): Pin => ({
   id: 'p',
@@ -1107,6 +1121,44 @@ describe('map tools', () => {
     await screen.findByRole('button', { name: 'Measure' });
     expect(screen.queryByRole('button', { name: 'Calibrate scale' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Travel' })).not.toBeInTheDocument();
+  });
+
+  it('P6-10: the DM darkens the map and places a torch; the light is described in words', async () => {
+    signInAs('dm');
+    vi.mocked(mapsApi.getMap).mockResolvedValue({ ...scaled, ambientLight: 'dark' });
+    const user = userEvent.setup();
+    renderMap();
+    await user.click(await screen.findByRole('button', { name: 'Light' }));
+    const panel = screen.getByRole('region', { name: 'Light' });
+    await user.selectOptions(within(panel).getByLabelText('Where no light reaches'), 'dim');
+    await waitFor(() => expect(lightApi.setAmbientLight).toHaveBeenCalledWith('m1', 'dim'));
+    // the Torch preset: Bright Light 20 feet, Dim Light 20 feet more
+    expect(
+      within(panel).getByText(/Click the map to place it: Torch: Bright Light 20 ft., then Dim Light 20 ft. more/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'place a light' }));
+    await waitFor(() =>
+      expect(lightApi.addLight).toHaveBeenCalledWith(
+        'c1',
+        'm1',
+        expect.objectContaining({ x: 400, y: 300, label: 'Torch', brightFt: 20, dimFt: 20, color: 'flame' }),
+      ),
+    );
+    // the map is drawn dark, and says so in words
+    expect(screen.getByTestId('map')).toHaveAttribute('data-light', 'dark:0');
+    await user.click(screen.getByText('Light on this map'));
+    expect(screen.getByText(/Where no light reaches: Darkness. No light sources are placed./)).toBeInTheDocument();
+  });
+
+  it('P6-10: players see the light but have no light tools', async () => {
+    signInAs('player');
+    vi.mocked(mapsApi.getMap).mockResolvedValue({ ...scaled, ambientLight: 'dark' });
+    vi.mocked(lightApi.listLights).mockResolvedValue([
+      { id: 'l1', mapId: 'm1', x: 100, y: 100, brightFt: 20, dimFt: 20, label: 'Brazier', color: 'flame' },
+    ]);
+    renderMap();
+    await waitFor(() => expect(screen.getByTestId('map')).toHaveAttribute('data-light', 'dark:1'));
+    expect(screen.queryByRole('button', { name: 'Light' })).not.toBeInTheDocument();
   });
 
   it('without a scale, measuring says so (and tells the DM where to set it)', async () => {

@@ -2151,6 +2151,7 @@ export type Database = {
           fog_enabled: boolean;
           fog_mode: string;
           grid_size: number | null;
+          ambient_light: string;
           height: number;
           id: string;
           image_path: string;
@@ -2170,6 +2171,7 @@ export type Database = {
           fog_enabled?: boolean;
           fog_mode?: string;
           grid_size?: number | null;
+          ambient_light?: string;
           height: number;
           id?: string;
           image_path: string;
@@ -2188,6 +2190,7 @@ export type Database = {
           fog_enabled?: boolean;
           fog_mode?: string;
           grid_size?: number | null;
+          ambient_light?: string;
           height?: number;
           id?: string;
           image_path?: string;
@@ -2734,6 +2737,69 @@ export type Database = {
           created_by: string;
           created_at: string;
           updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      map_lights: {
+        Row: {
+          id: string;
+          campaign_id: string;
+          map_id: string;
+          x: number;
+          y: number;
+          bright_ft: number;
+          dim_ft: number;
+          label: string;
+          color: string;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          map_id: string;
+          x: number;
+          y: number;
+          bright_ft: number;
+          dim_ft: number;
+          label: string;
+          color?: string;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          map_id?: string;
+          x?: number;
+          y?: number;
+          bright_ft?: number;
+          dim_ft?: number;
+          label?: string;
+          color?: string;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      hazard_log: {
+        Row: {
+          id: number;
+          campaign_id: string;
+          character_id: string;
+          character_name: string;
+          hazard: string;
+          damage: number;
+          hp_before: number;
+          hp_after: number;
+          exhaustion_before: number;
+          exhaustion_after: number;
+          conditions_added: string[];
+          details: Json;
+          actor: string | null;
+          at: string;
         };
         Insert: never;
         Update: never;

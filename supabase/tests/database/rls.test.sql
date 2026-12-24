@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1627);
+select plan(1654);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -3267,6 +3267,76 @@ select is((select count(*)::int from travel_route_days where campaign_id = tests
 select tests.act_as('dm');
 select ok((roll_random_encounter(tests.u('reg:trv:marsh')) -> 'results') @> '[{"name":"Bog hag"}]', 'T113: the DM''s own encounter roll still works');
 reset role;
+
+-- T114: light and hazards (P6-10, 0051). The DM places lights on a map and sets its ambient light; whoever can read
+-- the map reads its lights, and only the DM writes them. A hazard (the roll Edge Function, as the service role, naming
+-- the DM) takes damage off temporary hit points first, adds Exhaustion and Prone, and logs it for the DM and the
+-- character's player; a character in a fight under way is refused.
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+insert into maps (id, campaign_id, name, image_path, width, height, visible_to_players) values
+  (tests.u('map:lit'), tests.u('campaign'), 'The Crypt', tests.u('campaign') || '/crypt.png', 1400, 1400, true),
+  (tests.u('map:lit:hidden'), tests.u('campaign'), 'The Vault', tests.u('campaign') || '/vault.png', 700, 700, false);
+insert into characters (id, campaign_id, owner_id, name, xp, level_applied, sheet) values
+  (tests.u('char:hz'), tests.u('campaign'), tests.u('user:player'), 'Faller', 0, 1,
+   '{"className":"Test Hierophant","hp":{"max":20,"current":20,"temp":3}}'),
+  (tests.u('char:hz:fight'), tests.u('campaign'), tests.u('user:player'), 'Brawler', 0, 1,
+   '{"className":"Test Hierophant","hp":{"max":20,"current":20,"temp":0}}');
+insert into combats (id, campaign_id, name, status) values (tests.u('combat:hz'), tests.u('campaign'), 'Hazard fight', 'active');
+insert into combatants (combat_id, kind, character_id, name, side, hp_current, hp_max, ac) values
+  (tests.u('combat:hz'), 'character', tests.u('char:hz:fight'), 'Brawler', 'party', 20, 20, 12);
+
+select is((select ambient_light from maps where id = tests.u('map:lit')), 'bright', 'T114: maps keep Bright Light until the DM changes it');
+select throws_ok($$ update maps set ambient_light = 'gloomy' where id = tests.u('map:lit') $$, '23514', null, 'T114: ambient light is bright, dim, dark or auto');
+select tests.act_as('dm');
+select lives_ok($$ update maps set ambient_light = 'dark' where id = tests.u('map:lit') $$, 'T114: the DM darkens the map');
+select lives_ok($$ insert into map_lights (campaign_id, map_id, x, y, bright_ft, dim_ft, label) values (tests.u('campaign'), tests.u('map:lit'), 700, 700, 20, 20, 'Torch') $$, 'T114: the DM places a torch');
+select lives_ok($$ insert into map_lights (campaign_id, map_id, x, y, bright_ft, dim_ft, label, color) values (tests.u('campaign'), tests.u('map:lit:hidden'), 10, 10, 15, 30, 'Lamp', 'moon') $$, 'T114: and a lamp on a hidden map');
+select throws_ok($$ insert into map_lights (campaign_id, map_id, x, y, bright_ft, dim_ft, label) values (tests.u('campaign'), tests.u('map:lit'), 1, 1, 0, 0, 'Nothing') $$, '23514', null, 'T114: a light sheds some light');
+select throws_ok($$ insert into map_lights (campaign_id, map_id, x, y, bright_ft, dim_ft, label, color) values (tests.u('campaign'), tests.u('map:lit'), 1, 1, 5, 5, 'Odd', '#ff0000') $$, '23514', null, 'T114: colours are names from the list');
+select is((select count(*)::int from map_lights where campaign_id = tests.u('campaign')), 2, 'T114: the DM reads every light');
+reset role;
+select tests.act_as('player');
+select is((select array_agg(label)::text from map_lights where campaign_id = tests.u('campaign')), '{Torch}', 'T114: a player reads the lights of the maps they can see, not hidden ones');
+select throws_ok($$ insert into map_lights (campaign_id, map_id, x, y, bright_ft, dim_ft, label) values (tests.u('campaign'), tests.u('map:lit'), 1, 1, 20, 20, 'Mine') $$, '42501', null, 'T114: players place no lights');
+update map_lights set bright_ft = 500 where campaign_id = tests.u('campaign');
+delete from map_lights where campaign_id = tests.u('campaign');
+reset role;
+select is((select array_agg(bright_ft order by bright_ft)::text from map_lights where campaign_id = tests.u('campaign')), '{15,20}', 'T114: nor change or remove them');
+select tests.act_as('outsider');
+select is((select count(*)::int from map_lights where map_id = tests.u('map:lit')), 0, 'T114: people outside the campaign read none');
+reset role;
+select is((select campaign_id from map_lights where label = 'Torch' and map_id = tests.u('map:lit')), tests.u('campaign'), 'T114: a light belongs to its map''s campaign');
+
+select tests.act_as('dm');
+select throws_ok($$ select apply_hazard(tests.u('user:dm'), tests.u('char:hz'), 'fall', 12, 0, '{prone}', '{}') $$, '42501', null, 'T114: nobody signed in applies a hazard directly');
+reset role;
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+set local role service_role;
+create temp table hz_fall as select apply_hazard(tests.u('user:dm'), tests.u('char:hz'), 'fall', 12, 0, '{prone}', '{"heightFt":30,"rolls":[4,2,6]}') as r;
+select throws_ok($$ select apply_hazard(tests.u('user:player'), tests.u('char:hz'), 'fall', 5, 0, '{}', '{}') $$, '42501', null, 'T114: only for the DM');
+select throws_ok($$ select apply_hazard(tests.u('user:dm'), tests.u('char:hz:fight'), 'fall', 5, 0, '{}', '{}') $$, '22023', null, 'T114: not to a character in a fight under way');
+select throws_ok($$ select apply_hazard(tests.u('user:dm'), tests.u('char:hz'), 'cold', 0, 0, '{}', '{}') $$, '22023', null, 'T114: a hazard must do something');
+select throws_ok($$ select apply_hazard(tests.u('user:dm'), tests.u('char:hz'), 'fall', 1, 0, '{blinded}', '{}') $$, '22023', null, 'T114: a hazard adds only Prone or Unconscious');
+select lives_ok($$ select apply_hazard(tests.u('user:dm'), tests.u('char:hz'), 'cold', 0, 1, '{}', '{"dc":10}') $$, 'T114: a failed cold save adds Exhaustion');
+reset role;
+select is((select (r ->> 'hpAfter')::int from hz_fall), 11, 'T114: 12 damage: 3 off temporary hit points, 9 off 20');
+select is((select row(sheet #>> '{hp,current}', sheet #>> '{hp,temp}', exhaustion, conditions)::text from characters where id = tests.u('char:hz')),
+          row('11', '0', 1, '{prone}'::text[])::text, 'T114: the sheet holds the damage, the Exhaustion and Prone');
+select is((select array_agg(hazard || ':' || damage || ':' || exhaustion_after order by id)::text from hazard_log where campaign_id = tests.u('campaign')),
+          '{fall:12:0,cold:0:1}', 'T114: each hazard is logged');
+select tests.act_as('player');
+select is((select count(*)::int from hazard_log where character_id = tests.u('char:hz')), 2, 'T114: the character''s player reads its hazard log');
+reset role;
+select tests.act_as('roller');
+select is((select count(*)::int from hazard_log where campaign_id = tests.u('campaign')), 0, 'T114: other players do not');
+reset role;
+select throws_ok($$ update hazard_log set damage = 0 where campaign_id = tests.u('campaign') $$, 'P0001', null, 'T114: the hazard log is append-only');
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+set local role service_role;
+create temp table hz_drop as select apply_hazard(tests.u('user:dm'), tests.u('char:hz'), 'fall', 40, 0, '{prone}', '{}') as r;
+reset role;
+select is((select row(r ->> 'hpAfter', r ->> 'dead')::text from hz_drop), row('0', 'true')::text, 'T114: damage past 0 by the hit point maximum kills outright');
+select ok((select conditions @> '{unconscious}' from characters where id = tests.u('char:hz')), 'T114: at 0 hit points the character is Unconscious');
 
 -- T102: combat (P5-4). Players reach combats only through get_combat_view, which masks monsters, hidden combatants,
 -- stat blocks, notes and the DM's log; the log is append-only; combat_commit is the Edge Function's alone and checks

@@ -3,6 +3,7 @@
 // This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast
 // LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons
 // Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+import { unseenAttackerReason, unseenTargetReason, type Sight } from '../senses';
 import { conditionEffects, type Condition } from '../conditions';
 import { critChance, rangeBand, resolveRollMode, type RangeBand, type ResolvedRollMode } from '../core';
 import { successChanceWithDice, type BonusDie } from '../dice';
@@ -113,6 +114,11 @@ export interface AttackInput {
   cover?: CoverLevel;
   /** Bless, Bane and the like. */
   bonusDice?: readonly BonusDie[];
+  /**
+   * P6-10: what light and senses allow (vision.ts canSee). An unseen target gives Disadvantage and an attacker the
+   * target cannot see gives Advantage, each with the reason in words.
+   */
+  vision?: { attackerSees: Sight; targetSees: Sight };
 }
 
 export interface AttackSetup {
@@ -183,9 +189,13 @@ export function attackSetup(input: AttackInput): AttackSetup {
   if (attacker.hidden) {
     advantage.push('Hidden: the target cannot see the attacker');
     notes.push('Attacking gives away the attacker’s position, hit or miss.');
-  } else if (target.canSeeAttacker === false) advantage.push('Unseen attacker');
-  if (target.seenByAttacker === false) disadvantage.push('Unseen target');
-  if (target.dodging && target.canSeeAttacker !== false && !attacker.hidden) disadvantage.push('Dodging target');
+  } else if (input.vision && !input.vision.targetSees.sees)
+    advantage.push(unseenAttackerReason(input.vision.targetSees));
+  else if (target.canSeeAttacker === false) advantage.push('Unseen attacker');
+  if (input.vision && !input.vision.attackerSees.sees) disadvantage.push(unseenTargetReason(input.vision.attackerSees));
+  else if (target.seenByAttacker === false) disadvantage.push('Unseen target');
+  const targetSeesAttacker = target.canSeeAttacker !== false && input.vision?.targetSees.sees !== false;
+  if (target.dodging && targetSeesAttacker && !attacker.hidden) disadvantage.push('Dodging target');
   if (target.helped) advantage.push('Help: an ally distracts the target');
   if (attacker.vexing?.includes(target.id)) advantage.push('Vex: advantage on this attack');
   if (attacker.sapped) disadvantage.push('Sap: disadvantage on the next attack');

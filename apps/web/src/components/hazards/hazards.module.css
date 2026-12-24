@@ -1,0 +1,98 @@
+/* P6-10: the DM's Hazards panel, on parchment. */
+.panel {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.2rem;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.number {
+  width: 6rem;
+}
+
+.select {
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.2rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-block-size: var(--tap);
+}
+
+.who {
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.2rem;
+}
+
+.list {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.subject {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.detail {
+  padding-left: 1.6rem;
+}
+
+.detail p {
+  margin: 0;
+}
+
+.muted {
+  margin: 0;
+  color: var(--ink-faded);
+}
+
+.error {
+  margin: 0;
+  color: var(--wax-red-dark);
+}
+
+.log summary {
+  cursor: pointer;
+  min-block-size: var(--tap);
+}
+
+.suggest {
+  justify-self: start;
+}

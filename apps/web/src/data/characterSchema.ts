@@ -63,6 +63,15 @@ export const characterSheetSchema = z.object({
   // P2-7, P2-9, P2-10: zod drops keys it does not list, so every optional field of the sheet is listed here
   weaponProficiencies: z.array(z.enum(['simple', 'martial', 'martial-light', 'martial-finesse'])).optional(),
   size: z.enum(['tiny', 'small', 'medium', 'large']).optional(),
+  // P6-10: special senses, in feet
+  senses: z
+    .object({
+      darkvision: z.number().int().min(0).optional(),
+      blindsight: z.number().int().min(0).optional(),
+      truesight: z.number().int().min(0).optional(),
+      tremorsense: z.number().int().min(0).optional(),
+    })
+    .optional(),
   originFeat: z.string().max(80).optional(),
   subclass: z.string().max(80).optional(),
   spellcastingAbility: ability.optional(),

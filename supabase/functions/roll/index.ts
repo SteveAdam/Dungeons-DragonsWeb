@@ -223,6 +223,14 @@ const deps: RollDeps = {
       regions: regions.map(r => ({ id: r.id, name: r.name, cx: r.cx, cy: r.cy, radius: r.radius, terrain: r.terrain })),
     };
   },
+  randomInt(sides) {
+    const limit = Math.floor(0x100000000 / sides) * sides;
+    const buf = new Uint32Array(1);
+    for (;;) {
+      crypto.getRandomValues(buf);
+      if (buf[0] < limit) return (buf[0] % sides) + 1;
+    }
+  },
   async rpc(name, args) {
     const { data, error } = await admin.rpc(name, args as never);
     return { data, error: error ? { code: error.code, message: error.message } : null };

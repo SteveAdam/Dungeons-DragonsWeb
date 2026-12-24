@@ -12,6 +12,7 @@ import type { ViewCombatant } from '../../data/combat';
 import { cellKey, TOKEN_SHAPE, tokenLabel, type Cell } from './combatGrid';
 import { initials } from './encounterDraft';
 import { FeatureLayer } from './FeatureLayer';
+import { LightShade, type LightShadeProps } from '../../components/light/LightShade';
 import type { FeatureDraft } from './FeatureTools';
 import styles from './Combat.module.css';
 
@@ -47,6 +48,8 @@ export interface CombatBoardProps {
   /** P5-9: the squares the area covers, and the combatants it reaches. */
   aimCells?: ReadonlySet<string>;
   affectedIds?: ReadonlySet<string>;
+  /** P6-10: the map's light (feet per image pixel from the grid); none in Bright Light. */
+  light?: Omit<LightShadeProps, 'width' | 'height' | 'showSources'> | null;
 }
 
 const KEYS: Record<string, Cell> = {
@@ -263,6 +266,22 @@ export function CombatBoard(props: CombatBoardProps) {
             height={height}
             scale={cell / props.pxPerSquare}
           />
+        )}
+        {props.light && (
+          <svg
+            className={styles.featureLayer}
+            width={width}
+            height={height}
+            viewBox={`0 0 ${(width * props.pxPerSquare) / cell} ${(height * props.pxPerSquare) / cell}`}
+            data-testid="light-layer"
+            aria-hidden="true"
+          >
+            <LightShade
+              width={(width * props.pxPerSquare) / cell}
+              height={(height * props.pxPerSquare) / cell}
+              {...props.light}
+            />
+          </svg>
         )}
         {[...reachable].map(k => {
           const [x, y] = k.split(',').map(Number);

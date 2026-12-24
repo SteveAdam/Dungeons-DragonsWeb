@@ -9,6 +9,7 @@ import {
   MapPinPlus,
   PawPrint,
   Footprints,
+  Lightbulb,
   Radio,
   Ruler,
   Scaling,
@@ -108,6 +109,12 @@ import { TravelPlanner } from './travel/TravelPlanner';
 import { planFor } from './travel/travelText';
 import { useRoutes } from '../../hooks/useTravel';
 import { useSetMapTools } from '../../hooks/useMapView';
+import { useLightAction, useLights } from '../../hooks/useLight';
+import { LightSummary } from '../../components/light/LightSummary';
+import { ambientNow, feetPerPixel } from '../../components/light/lightText';
+import type { MapLight } from '../../data/light';
+import { LightPanel } from './light/LightPanel';
+import { DEFAULT_LIGHT_FORM, type LightForm } from '../../components/light/lightText';
 import { PingMenu } from './PingMenu';
 import { PinPanel } from './PinPanel';
 import { PinSearch } from './PinSearch';
@@ -128,7 +135,8 @@ const NO_PINS: Pin[] = [];
 
 type Selection = { kind: 'pin' | 'region' | 'spawn'; id: string } | { kind: 'settings' } | { kind: 'weather' };
 /** P6-9 adds calibrating the scale and planning a journey: both, like measuring, add points with clicks. */
-type MapTool = 'pin' | 'region' | 'spawn' | 'measure' | 'weather' | 'ping' | 'calibrate' | 'travel';
+type MapTool = 'pin' | 'region' | 'spawn' | 'measure' | 'weather' | 'ping' | 'calibrate' | 'travel' | 'lights';
+const NO_LIGHTS: MapLight[] = [];
 const POINT_TOOLS: readonly (MapTool | null)[] = ['measure', 'calibrate', 'travel'];
 const NO_ROUTES: CanvasTravelRoute[] = [];
 const NO_SPAWN_PINS: SpawnPin[] = [];
@@ -174,6 +182,9 @@ function MapView() {
   const pinIds = useMemo(() => (pins.data ?? []).map(p => p.id), [pins.data]);
   const trail = useMapTrail(map.data, dmMode);
   const image = useMapImageUrl(map.data?.imagePath);
+  // P6-10: the map's light sources (everyone who can see the map sees them)
+  const lights = useLights(mapId);
+  const lightAction = useLightAction(campaignId, mapId);
   const createPin = useCreatePin(mapId);
   const updatePin = useUpdatePin(mapId);
   const setVisible = useSetMapVisible(campaignId);
@@ -249,6 +260,7 @@ function MapView() {
   const [zoneDraft, setZoneDraft] = useState<RegionCircle | null>(null);
   const [layers, setLayers] = useState<LayerState>({ pins: true, regions: true, grid: true, compass: true });
   const [route, setRoute] = useState<ImagePoint[]>([]);
+  const [lightForm, setLightForm] = useState<LightForm>(DEFAULT_LIGHT_FORM);
   const [focus, setFocus] = useState<{ x: number; y: number; key: number } | null>(null);
   const selected =
     !table && layers.pins && selection?.kind === 'pin' ? (pins.data?.find(p => p.id === selection.id) ?? null) : null;
@@ -261,6 +273,7 @@ function MapView() {
   const measuring = tool === 'measure';
   const calibrating = tool === 'calibrate' && dmMode && !table;
   const planning = tool === 'travel' && dmMode;
+  const lighting = tool === 'lights' && dmMode;
   const spawning = tool === 'spawn' && dmMode && !table;
   const drawingZone = tool === 'weather' && dmMode && !table;
   const selectedSpawn =
@@ -601,6 +614,15 @@ function MapView() {
   );
   const size = { width: current.width, height: current.height };
   const cell = gridCellPx(size, current.tools);
+  // P6-10: the light layer, drawn once the map has a scale; described in words either way
+  const lightList = lights.data ?? NO_LIGHTS;
+  const ambient = ambientNow(current.ambientLight, campaign.data?.gameSeconds ?? 0);
+  const ftPerPx = feetPerPixel(current.tools, current.width);
+  const canvasLight =
+    ftPerPx && (ambient.level !== 'bright' || (lighting && lightList.length > 0))
+      ? { lights: lightList, ambient: ambient.level, ftPerPx, showSources: lighting }
+      : null;
+  const showLightSummary = lightList.length > 0 || current.ambientLight !== 'bright';
   // P6-9: journeys under way are drawn for the DM, and every route while planning; players see what is shared
   const canvasRoutes = (routes.data ?? []).flatMap((r): CanvasTravelRoute[] => {
     if (dmMode && !planning && r.status !== 'active') return [];
@@ -785,6 +807,17 @@ function MapView() {
               {planning ? 'Close travel' : 'Travel'}
             </Button>
           )}
+          {dmMode && (
+            <Button
+              variant={lighting ? 'primary' : 'ghost'}
+              aria-pressed={lighting}
+              className={iconClasses.host}
+              onClick={() => toggleTool('lights')}
+            >
+              <Lightbulb {...ICON_PROPS} className={iconClasses.icon} />
+              {lighting ? 'Close light' : 'Light'}
+            </Button>
+          )}
           {canPing && !shell && (
             <Button
               variant={pinging ? 'primary' : 'ghost'}
@@ -903,6 +936,22 @@ function MapView() {
             />
           </>
         )}
+        {lighting && (
+          <LightPanel
+            ambient={current.ambientLight}
+            ambientText={ambient.text}
+            lights={lightList}
+            form={lightForm}
+            onForm={setLightForm}
+            onAmbient={value => lightAction.mutate({ kind: 'ambient', ambient: value })}
+            onUpdate={(lightId, changes) => lightAction.mutate({ kind: 'update', lightId, changes })}
+            onRemove={lightId => lightAction.mutate({ kind: 'remove', lightId })}
+            busy={lightAction.isPending}
+            error={lightAction.error}
+            scaleMissing={!ftPerPx}
+          />
+        )}
+        {showLightSummary && <LightSummary ambientText={ambient.text} lights={lightList} scaleMissing={!ftPerPx} />}
         {!dmMode && (
           <JourneyProgress
             routes={routes.data ?? []}
@@ -1029,6 +1078,21 @@ function MapView() {
                 // calibrating keeps the last two points: the two a known distance apart
                 onMeasurePoint={point => setRoute(r => (calibrating ? [...r, point].slice(-2) : [...r, point]))}
                 travelRoutes={canvasRoutes.length > 0 ? canvasRoutes : NO_ROUTES}
+                light={canvasLight}
+                lightMode={lighting}
+                onPlaceLight={point =>
+                  lightAction.mutate({
+                    kind: 'add',
+                    draft: {
+                      x: point.x,
+                      y: point.y,
+                      label: lightForm.label,
+                      brightFt: lightForm.brightFt,
+                      dimFt: lightForm.dimFt,
+                      color: lightForm.color,
+                    },
+                  })
+                }
                 gridCellPx={layers.grid ? cell : null}
                 focus={focus}
                 spawnPins={dmMode && !table ? (spawnPins.data ?? NO_SPAWN_PINS) : NO_SPAWN_PINS}

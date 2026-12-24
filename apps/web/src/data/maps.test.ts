@@ -74,6 +74,7 @@ describe('getMap', () => {
       parentPinId: null,
       createdAt: '2026-10-18T10:00:00Z',
       tools: { scaleWidth: null, scaleUnit: 'mi', northDegrees: 0, gridSize: null },
+      ambientLight: 'bright',
     });
     expect(q.eq).not.toHaveBeenCalledWith('visible_to_players', true);
   });

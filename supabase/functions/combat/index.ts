@@ -14,7 +14,12 @@ import {
   type MonsterBlock,
   type Snapshot,
 } from './handler.ts';
-import type { BattleFeature, CombatSpell } from '../_shared/rules-engine/index.ts';
+import {
+  speciesSenses,
+  type AmbientSetting,
+  type BattleFeature,
+  type CombatSpell,
+} from '../_shared/rules-engine/index.ts';
 import type { MemberRole } from '../roll/handler.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -145,6 +150,15 @@ const deps: CombatDeps = {
     const features = mapId
       ? (orThrow(await admin.from('battle_features').select('kind, points, cover_level').eq('map_id', mapId)) as Row[])
       : [];
+    // P6-10: the map's ambient light and its light sources
+    const [mapRow, lightRows] = mapId
+      ? await Promise.all([
+          admin.from('maps').select('ambient_light').eq('id', mapId).maybeSingle(),
+          admin.from('map_lights').select('x, y, bright_ft, dim_ft').eq('map_id', mapId),
+        ])
+      : [null, null];
+    const map = mapRow ? (orThrow(mapRow) as Row | null) : null;
+    const lights = lightRows ? (orThrow(lightRows) as Row[]) : [];
     return {
       combat: combatOf(combat as Row),
       combatants: rows.map(combatantOf),
@@ -154,6 +168,19 @@ const deps: CombatDeps = {
         points: f.points as BattleFeature['points'],
         cover: (f.cover_level as BattleFeature['cover']) ?? null,
       })),
+      ...(map
+        ? {
+            light: {
+              ambient: map.ambient_light as AmbientSetting,
+              lights: lights.map(l => ({
+                x: Number(l.x),
+                y: Number(l.y),
+                brightFt: Number(l.bright_ft),
+                dimFt: Number(l.dim_ft),
+              })),
+            },
+          }
+        : {}),
     };
   },
   async findAction(combatId, key) {
@@ -205,6 +232,12 @@ const deps: CombatDeps = {
       }),
     ) as { status: string; version?: number; result?: unknown };
     return data as Awaited<ReturnType<CombatDeps['commit']>>;
+  },
+  async speciesSenses(speciesName) {
+    const row = orThrow(
+      await admin.from('srd_species').select('data').eq('name', speciesName).maybeSingle(),
+    ) as Row | null;
+    return row ? speciesSenses(row.data as { traits?: { name: string; description: string }[] }) : {};
   },
   async loadCharacter(characterId) {
     const row = orThrow(

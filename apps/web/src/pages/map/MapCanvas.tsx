@@ -28,6 +28,7 @@ import type { FogPoint, FogStroke } from '../../lib/fog';
 import { nudgePoint, safeGroupColor } from '../../lib/groupTokens';
 import { BrushLayer, FogLayer } from './fog/FogLayer';
 import { PingInput, PingMarkers } from './PingLayer';
+import { LightShade, type LightShadeProps } from '../../components/light/LightShade';
 import type { PingView } from '../../lib/pings';
 import {
   clampToImage,
@@ -67,6 +68,14 @@ export interface CanvasTravelRoute {
   daysDone: number;
 }
 
+/** P6-10: what the light layer draws. */
+export interface CanvasLight {
+  lights: LightShadeProps['lights'];
+  ambient: LightShadeProps['ambient'];
+  ftPerPx: number;
+  showSources: boolean;
+}
+
 export interface MapCanvasProps {
   imageUrl: string;
   size: ImageSize;
@@ -103,6 +112,11 @@ export interface MapCanvasProps {
   gridCellPx: number | null;
   /** P6-9: travel routes to draw, each with its stops for the night (days already travelled are drawn solid). */
   travelRoutes?: readonly CanvasTravelRoute[];
+  /** P6-10: the map's light (needs the map's scale to draw radii). */
+  light?: CanvasLight | null;
+  /** P6-10: the DM is placing a light: a click places it. */
+  lightMode?: boolean;
+  onPlaceLight?: (point: { x: number; y: number }) => void;
   /** Pan to this point; a new key pans again even to the same point. */
   focus: { x: number; y: number; key: number } | null;
   /** Accessible name for the map region, e.g. the map's name. */
@@ -581,6 +595,24 @@ function DrawRegion({ size, onDraw }: { size: ImageSize; onDraw: (circle: Region
   );
 }
 
+/** P6-10: the light layer, in the image's own pixels. */
+function LightOverlay({ size, light }: { size: ImageSize; light: CanvasLight }) {
+  const bounds = useMemo(() => imageBounds(size), [size]);
+  return (
+    <SVGOverlay
+      bounds={bounds}
+      interactive={false}
+      attributes={{
+        viewBox: `0 0 ${size.width} ${size.height}`,
+        preserveAspectRatio: 'none',
+        'data-testid': 'light-layer',
+      }}
+    >
+      <LightShade width={size.width} height={size.height} {...light} />
+    </SVGOverlay>
+  );
+}
+
 /** Square grid lines over the whole image, one square every `cell` image pixels; lines stay 1 px at any zoom. */
 function GridOverlay({ size, cell }: { size: ImageSize; cell: number }) {
   const bounds = useMemo(() => imageBounds(size), [size]);
@@ -716,6 +748,9 @@ export function MapCanvas({
   measuring,
   measurePoints,
   travelRoutes = NO_ROUTES,
+  light = null,
+  lightMode = false,
+  onPlaceLight,
   onMeasurePoint,
   gridCellPx,
   focus,
@@ -739,9 +774,10 @@ export function MapCanvas({
   pingMode = false,
   onPing,
 }: MapCanvasProps) {
-  const busy = addMode || drawMode || measuring || spawnMode || zoneDrawMode || !!brush || pingMode;
+  const busy = addMode || drawMode || measuring || spawnMode || zoneDrawMode || !!brush || pingMode || lightMode;
   // holding to ping works whenever no other tool is in hand (a tool's own clicks come first)
-  const holdToPing = !!onPing && !(addMode || drawMode || measuring || spawnMode || zoneDrawMode || !!brush);
+  const holdToPing =
+    !!onPing && !(addMode || drawMode || measuring || spawnMode || zoneDrawMode || !!brush || lightMode);
   const bounds = useMemo(() => imageBounds(size), [size]);
   return (
     <MapContainer
@@ -761,7 +797,9 @@ export function MapCanvas({
       <ImageOverlay url={imageUrl} bounds={bounds} />
       <KeepImageFilled width={size.width} height={size.height} />
       {gridCellPx && <GridOverlay size={size} cell={gridCellPx} />}
+      {light && <LightOverlay size={size} light={light} />}
       <PlaceOnClick active={addMode} size={size} onPlace={onPlace} />
+      {onPlaceLight && <PlaceOnClick active={lightMode} size={size} onPlace={onPlaceLight} />}
       <PlaceOnClick active={spawnMode} size={size} onPlace={onPlaceSpawnPin} />
       {travelRoutes.map(route => (
         <TravelRouteLayer key={route.id} route={route} size={size} />

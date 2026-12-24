@@ -60,6 +60,11 @@
 //
 // Everything that touches the database, the token or randomness is in CombatDeps, so the tests run without a server.
 import {
+  footprint,
+  ambientAt,
+  canSee,
+  lightLevelAt,
+  parseSenses,
   applyDamage,
   attackPreview,
   injuryRollReasons,
@@ -147,11 +152,14 @@ import {
   type DamageTally,
   type DamageType,
   type DeathState,
+  type AmbientSetting,
   type DiagonalRule,
   type Health,
   type HealthEvent,
+  type LightSource,
   type MasteryOutcome,
   type RollMode,
+  type Senses,
   type Side,
   type TurnResources,
   type WeaponMastery,
@@ -278,6 +286,8 @@ export interface MonsterBlock {
   reactions?: { name: string; description: string }[];
   legendaryActions?: { name: string; description: string }[];
   traits?: { name: string; description: string }[];
+  /** P6-10: the stat block's senses, as written ("Darkvision 60 ft."). */
+  senses?: string[];
   /** P5-10: the XP the monster is worth (the SRD stat block's XP). */
   xp?: number;
   attacks?: {
@@ -298,6 +308,8 @@ export interface LoadedCombat {
   statBlocks: Record<string, MonsterBlock | null>;
   /** P5-8: the terrain and obstacles drawn on the combat's map (none without a map). */
   features?: BattleFeature[];
+  /** P6-10: the map's ambient light and light sources (in image pixels); none without a map. */
+  light?: { ambient: AmbientSetting; lights: LightSource[] };
 }
 
 export interface ActionRecord {
@@ -383,6 +395,8 @@ export interface CombatDeps {
   itemRequirements(campaignId: string): Promise<boolean>;
   /** P6-8: the character's active injuries. */
   loadInjuries(characterId: string): Promise<Injury[]>;
+  /** P6-10: a species' senses (Darkvision), for sheets made before senses were recorded on them. */
+  speciesSenses?(speciesName: string): Promise<Senses>;
   /** 'srd:<id>' or 'custom:<uuid>' (the DM's own, in this campaign). */
   loadMonster(ref: string, campaignId: string): Promise<MonsterBlock | null>;
   /** public.roll_d20 with the service role: the d20s are rolled and logged by the database. */
@@ -1630,6 +1644,54 @@ async function doAction(ctx: Ctx): Promise<Response> {
   });
 }
 
+/** P6-10: a combatant's senses: a monster's stat block, or a character's sheet (or, for older sheets, its species). */
+async function sensesOf(ctx: Ctx, c: CombatantRecord, known: CharacterContext | null): Promise<Senses> {
+  if (c.kind !== 'character') return parseSenses(ctx.loaded.statBlocks[c.id]?.senses ?? []);
+  const record = known?.record ?? (c.characterId ? await ctx.deps.loadCharacter(c.characterId) : null);
+  const sheet = (record?.sheet ?? {}) as { senses?: Senses; species?: string };
+  if (sheet.senses && typeof sheet.senses === 'object') return sheet.senses;
+  return sheet.species && ctx.deps.speciesSenses ? await ctx.deps.speciesSenses(sheet.species) : {};
+}
+
+/**
+ * P6-10: whether each side of an attack can see the other, from the light where each stands and their senses. The
+ * light is measured from the middle of each creature's space, in the map image's pixels.
+ */
+async function attackVision(
+  ctx: Ctx,
+  attacker: CombatantRecord,
+  target: CombatantRecord,
+  distanceFt: number,
+  attackerCtx: CharacterContext | null,
+) {
+  const light = ctx.loaded.light;
+  if (!light || attacker.x === null || attacker.y === null || target.x === null || target.y === null) return null;
+  const { grid, campaignId } = ctx.loaded.combat;
+  const ambient = ambientAt(light.ambient, light.ambient === 'auto' ? await ctx.deps.gameSeconds(campaignId) : 0);
+  if (ambient === 'bright' && light.lights.length === 0) return null;
+  const middle = (c: CombatantRecord) => {
+    const span = footprint({ x: 0, y: 0 }, c.size).reduce((n, f) => Math.max(n, f.x + 1), 1);
+    return { x: (c.x! + span / 2) * grid.pxPerSquare, y: (c.y! + span / 2) * grid.pxPerSquare };
+  };
+  const ftPerPx = grid.squareFt / grid.pxPerSquare;
+  const [attackerSenses, targetSenses] = await Promise.all([
+    sensesOf(ctx, attacker, attackerCtx),
+    sensesOf(ctx, target, null),
+  ]);
+  return {
+    attackerSees: canSee({
+      senses: attackerSenses,
+      distanceFt,
+      light: lightLevelAt(middle(target), light.lights, ambient, ftPerPx),
+    }),
+    targetSees: canSee({
+      senses: targetSenses,
+      distanceFt,
+      light: lightLevelAt(middle(attacker), light.lights, ambient, ftPerPx),
+    }),
+  };
+}
+
 /** Everything an attack needs from the database and the engine, before any dice. */
 async function attackInput(
   ctx: Ctx,
@@ -1669,6 +1731,7 @@ async function attackInput(
         c.y !== null &&
         distanceBetween({ x: c.x, y: c.y }, c.size, a, attacker.size) <= 5,
     );
+  const vision = await attackVision(ctx, attacker, target, distanceFt, attackerCtx);
   const marks = combat.marks;
   const helper = combatants.find(c => {
     const h = fullResources(c.resources).flags.helping;
@@ -1704,6 +1767,7 @@ async function attackInput(
     distanceFt,
     hostileWithin5ft,
     cover,
+    ...(vision ? { vision } : {}),
   };
   return { input, distanceFt, profile, helper: helper ?? null, attackerCtx };
 }

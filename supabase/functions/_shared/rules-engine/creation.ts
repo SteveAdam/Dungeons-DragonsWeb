@@ -12,6 +12,7 @@ import type { ArmorCategory, WeaponMastery, WeaponProperty } from './equipment.t
 import { trainedWith, type InventoryItem, type ItemDefinition, type ItemKind } from './items.ts';
 import { applyBackground, hitPointsAtLevel1, type BackgroundChoice, type HitDie } from './progression.ts';
 import type { AbilityScores } from './requirements.ts';
+import { parseSenses, type Senses } from './senses.ts';
 import { SKILL_KEYS, type CharacterDetails, type CharacterSheet, type SkillKey, type WeaponTraining } from './sheet.ts';
 
 // THE SRD RECORDS IT READS ---------------------------------------------------------
@@ -21,6 +22,8 @@ export interface CreationSpecies {
   name: string;
   sizeOptions: ('tiny' | 'small' | 'medium' | 'large')[];
   speed: number;
+  /** P6-10: the species traits (Darkvision's range is read from its text). */
+  traits?: { name: string; description: string }[];
 }
 
 export interface CreationClass {
@@ -545,6 +548,7 @@ export function buildCharacter(choices: CreationChoices, srd: CreationSrd): Buil
     equipment: [],
     inspiration: false,
     size: choices.size ?? species.sizeOptions[0],
+    senses: speciesSenses(species),
     originFeat: background.originFeat.name,
     toolProficiency: background.toolProficiency,
     ...(cls.spellcasting
@@ -575,4 +579,9 @@ export function previewItems(built: BuiltCharacter): InventoryItem[] {
     equipped: i.equipped,
     attuned: false,
   }));
+}
+
+/** P6-10: a species' senses, read from its traits (the SRD species give Darkvision 60 or 120 feet). */
+export function speciesSenses(species: Pick<CreationSpecies, 'traits'>): Senses {
+  return parseSenses((species.traits ?? []).filter(t => /sight|vision|sense/i.test(t.name)).map(t => t.description));
 }

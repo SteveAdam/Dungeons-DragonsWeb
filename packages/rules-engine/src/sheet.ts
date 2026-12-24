@@ -16,6 +16,7 @@ import { injuryEffects, lockedItems, type Injury } from './injuries';
 import { spellAttackBonus, spellSaveDc } from './spellcasting';
 import { checkRequirements, type AbilityScores, type Requirement, type RequirementResult } from './requirements';
 import type { WeaponMastery } from './equipment';
+import type { Senses } from './senses';
 
 export type SkillKey =
   | 'acrobatics'
@@ -126,6 +127,8 @@ export interface CharacterSheet {
   // P2-9: what the creation wizard records besides the numbers (shown on the Details and Spells tabs, P2-11)
   /** Size chosen from the species' options. */
   size?: 'tiny' | 'small' | 'medium' | 'large';
+  /** P6-10: special senses (Darkvision from the species). Older sheets have none: read the species instead. */
+  senses?: Senses;
   originFeat?: string;
   /** The subclass's SRD id, once chosen (P2-10). */
   subclass?: string;

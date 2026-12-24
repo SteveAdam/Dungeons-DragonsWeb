@@ -13,13 +13,17 @@ import {
   Users,
   Waypoints,
 } from 'lucide-react';
-import { useEffect } from 'react';
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { Band, Cell, Dice, IconLink, PageGrid, Paper, RibbonTabs, Toggle } from '../components/ui';
 import { toDataError } from '../data/errors';
 import { ClockWidget } from '../components/ClockWidget';
 import { WeatherCard } from '../components/WeatherCard';
+import { HAZARDS, type HazardKind } from '../data/hazardKinds';
+
+// P6-10: the DM's Hazards panel loads only when it is opened, keeping it out of the main bundle
+const HazardsPanel = lazy(() => import('../components/hazards/HazardsPanel').then(m => ({ default: m.HazardsPanel })));
 import { useAuth } from '../auth/authContext';
 import { useCharacters } from '../hooks/useCharacters';
 import { useCampaign, useInviteCode } from '../hooks/useCampaigns';
@@ -73,6 +77,15 @@ export function CampaignHubPage() {
   useShowDmIndicator(dmMode);
   // P4-11: coming from the list of campaigns, open the tab this person left; a plain address opens what it says
   const resuming = isResume(useLocation().state) && tab === undefined;
+  // P6-10: a weather card's "Suggested hazard" link opens the Hazards panel with that hazard chosen
+  const [search] = useSearchParams();
+  const suggested = HAZARDS.find(h => h === search.get('hazard')) as HazardKind | undefined;
+  const [hazardsOpen, setHazardsOpen] = useState(!!suggested);
+  const [lastSuggested, setLastSuggested] = useState(suggested);
+  if (suggested !== lastSuggested) {
+    setLastSuggested(suggested);
+    if (suggested) setHazardsOpen(true);
+  }
   const { shell, pending: shellPending } = usePlayerShell(campaignId);
   const lastTab = useLastTabStore(s => (campaignId ? s.tabs[campaignId]?.hub : undefined));
   const remember = useLastTabStore(s => s.remember);
@@ -215,7 +228,20 @@ export function CampaignHubPage() {
 
         {myCharacter && !compact && (
           <Cell>
-            <WeatherCard campaignId={campaignId} characterId={myCharacter.id} />
+            <WeatherCard campaignId={campaignId} characterId={myCharacter.id} suggestHazards={dmMode} />
+          </Cell>
+        )}
+
+        {dmMode && (
+          <Cell>
+            <details className={styles.hazards} open={hazardsOpen} onToggle={e => setHazardsOpen(e.currentTarget.open)}>
+              <summary>Hazards: falls, suffocation, cold, heat, thirst and hunger</summary>
+              {hazardsOpen && (
+                <Suspense fallback={<p>Loading the hazards…</p>}>
+                  <HazardsPanel campaignId={campaignId} initial={suggested ?? 'fall'} />
+                </Suspense>
+              )}
+            </details>
           </Cell>
         )}
 

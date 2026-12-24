@@ -56,12 +56,15 @@ function world(
     injuries?: Injury[];
     /** P6-9: the travel route there is. */
     route?: TravelRouteRecord | null;
+    /** P6-10: the d6s a hazard rolls, in order. */
+    d6?: number[];
   } = {},
 ) {
   const calls: RollD20Args[] = [];
   const answers: RollForRequestArgs[] = [];
   const recorded: Record<string, unknown>[] = [];
   const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
+  const d6 = [...(over.d6 ?? [])];
   const characters: Record<string, CharacterRecord> = {
     [BRANNOC_ID]: {
       id: BRANNOC_ID,
@@ -101,6 +104,10 @@ function world(
       return Promise.resolve(
         over.rpcResult ?? { data: name === 'move_group' ? ['Mossy shrine'] : { roll: {}, found: [] }, error: null },
       );
+    },
+    randomInt: sides => {
+      if (sides !== 6 || d6.length === 0) throw new Error(`unexpected d${sides}`);
+      return d6.shift()!;
     },
     loadRequest: id => Promise.resolve(over.requests?.find(r => r.id === id) ?? null),
     rollForRequest: args => {
@@ -735,4 +742,93 @@ Deno.test('travel-day: a journey that is over, not started, or in another campai
     rpcResult: { data: null, error: { code: '40001', message: 'That day has already been travelled' } },
   });
   assert.equal((await call(twice.deps, 'token-dm', travel())).status, 409);
+});
+
+// P6-10: HAZARDS -------------------------------------------------------------------------------------------------
+
+Deno.test(
+  'hazard: a 30-foot fall rolls 3d6 for each character and applies it, Prone, through apply_hazard',
+  async () => {
+    const { deps, rpcCalls } = world({ d6: [4, 2, 6], rpcResult: { data: { hpAfter: 32 }, error: null } });
+    const res = await call(deps, 'token-dm', {
+      action: 'hazard',
+      campaignId: CAMPAIGN,
+      hazard: 'fall',
+      heightFt: 30,
+      targets: [{ characterId: BRANNOC_ID }],
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(rpcCalls.length, 1);
+    assert.equal(rpcCalls[0].name, 'apply_hazard');
+    assert.deepEqual(rpcCalls[0].args.p_conditions, ['prone']);
+    assert.equal(rpcCalls[0].args.p_damage, 12);
+    assert.equal(rpcCalls[0].args.p_actor, 'dm');
+    assert.deepEqual((rpcCalls[0].args.p_details as { rolls: number[] }).rolls, [4, 2, 6]);
+    assert.deepEqual(res.body.results[0].rolls, [4, 2, 6]);
+  },
+);
+
+Deno.test('hazard: into water, a character who made the check takes half, rounded down', async () => {
+  const { deps, rpcCalls } = world({ d6: [4, 2, 5] });
+  const res = await call(deps, 'token-dm', {
+    action: 'hazard',
+    campaignId: CAMPAIGN,
+    hazard: 'fall',
+    heightFt: 30,
+    intoLiquid: true,
+    targets: [{ characterId: BRANNOC_ID, halved: true }],
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(rpcCalls[0].args.p_damage, 5);
+});
+
+Deno.test('hazard: a failed cold save applies the Exhaustion the DM gives; a short fall does nothing', async () => {
+  const cold = world();
+  const res = await call(cold.deps, 'token-dm', {
+    action: 'hazard',
+    campaignId: CAMPAIGN,
+    hazard: 'cold',
+    note: 'DC 10 Constitution, hour 1',
+    targets: [
+      { characterId: BRANNOC_ID, exhaustion: 1 },
+      { characterId: SERA_ID, exhaustion: 0 },
+    ],
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(cold.rpcCalls.length, 2);
+  assert.equal(cold.rpcCalls[0].args.p_exhaustion, 1);
+  assert.equal(cold.rpcCalls[0].args.p_damage, 0);
+  const short = world();
+  const fell = await call(short.deps, 'token-dm', {
+    action: 'hazard',
+    campaignId: CAMPAIGN,
+    hazard: 'fall',
+    heightFt: 8,
+    targets: [{ characterId: BRANNOC_ID }],
+  });
+  assert.equal(fell.body.results[0].skipped, true);
+  assert.equal(short.rpcCalls.length, 0);
+});
+
+Deno.test('hazard: DM only, and the request is checked', async () => {
+  const { deps } = world({ d6: [1, 1, 1] });
+  const fall = {
+    action: 'hazard',
+    campaignId: CAMPAIGN,
+    hazard: 'fall',
+    heightFt: 30,
+    targets: [{ characterId: BRANNOC_ID }],
+  };
+  assert.equal((await call(deps, 'token-player', fall)).status, 403);
+  assert.equal((await call(deps, 'token-dm', { ...fall, hazard: 'lava' })).status, 400);
+  assert.equal((await call(deps, 'token-dm', { ...fall, heightFt: -5 })).status, 400);
+  assert.equal(
+    (await call(deps, 'token-dm', { ...fall, hazard: 'heat', targets: [{ characterId: BRANNOC_ID }] })).status,
+    400,
+  );
+  assert.equal(
+    (await call(deps, 'token-dm', { ...fall, targets: [{ characterId: BRANNOC_ID }, { characterId: BRANNOC_ID }] }))
+      .status,
+    400,
+  );
 });

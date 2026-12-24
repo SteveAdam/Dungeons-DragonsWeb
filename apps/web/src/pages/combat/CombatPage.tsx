@@ -30,6 +30,11 @@ import { useBattleFeatureActions, useBattleFeatures } from '../../hooks/useBattl
 import { useCasterSpells, useSavePreview, useSpellPreview } from '../../hooks/useCombatSpells';
 import { queryKeys } from '../../hooks/queryKeys';
 import { useMap, useMapImageUrl } from '../../hooks/useMapView';
+import { useLights } from '../../hooks/useLight';
+import { useCampaign } from '../../hooks/useCampaigns';
+import { LightSummary } from '../../components/light/LightSummary';
+import { ambientNow } from '../../components/light/lightText';
+import type { MapLight } from '../../data/light';
 import { emitCombatCue } from '../../state/combatCues';
 import { ActionPanel, type PendingMove } from './ActionPanel';
 import { AttackTooltip } from './AttackTooltip';
@@ -47,6 +52,7 @@ import { InitiativeStrip } from './InitiativeStrip';
 import styles from './Combat.module.css';
 
 const TOOLTIP_ID = 'attack-tooltip';
+const NO_LIGHTS: MapLight[] = [];
 
 /** Words for what an action did, from the function's answer. */
 function resultText(request: CombatActionRequest, result: Record<string, unknown>): string {
@@ -124,6 +130,15 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
   const dice3d = useDice3d();
   const features = useBattleFeatures(combat.mapId);
   const featureList = features.data ?? [];
+  // P6-10: the map's light: shaded on the board and described in words beside it
+  const lights = useLights(combat.mapId);
+  const campaign = useCampaign(campaignId);
+  const lightList = lights.data ?? NO_LIGHTS;
+  const ambient = map.data ? ambientNow(map.data.ambientLight, campaign.data?.gameSeconds ?? 0) : null;
+  const boardLight =
+    ambient && ambient.level !== 'bright'
+      ? { lights: lightList, ambient: ambient.level, ftPerPx: combat.grid.squareFt / combat.grid.pxPerSquare }
+      : null;
   const [draft, setDraft] = useState<FeatureDraft | null>(null);
   const client = useQueryClient();
   // P5-9: the spell being cast, and what the last one did
@@ -328,6 +343,7 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
             }
             aimCells={cells}
             affectedIds={affected}
+            light={boardLight}
           />
         )}
         {movable && (
@@ -342,6 +358,9 @@ function Screen({ campaignId, view, dm }: { campaignId: string; view: CombatView
         {combat.mapId && (
           <Paper texture="flat" className={styles.panelCard}>
             <FeatureList features={featureList} pxPerSquare={combat.grid.pxPerSquare} />
+            {ambient && (lightList.length > 0 || ambient.level !== 'bright') && (
+              <LightSummary ambientText={ambient.text} lights={lightList} />
+            )}
           </Paper>
         )}
         <Paper texture="flat" className={styles.panelCard}>
