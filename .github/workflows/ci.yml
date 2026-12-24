@@ -50,7 +50,7 @@ jobs:
   # P5-4: the specs together outgrew one 25-minute run (Phase 4 alone takes 7.6 minutes), so they run in three shards side
   # by side, each against its own stack. Playwright splits the files in order: 1 is audio to groups, 2 is layouts to
   # phase3, 3 is phase4 to settings. P5-12: the Phase 5 test (tagged @phase5-e2e, up to 12 minutes) runs as a fourth part
-  # of its own, so no shard grows past its limit.
+  # of its own, so no shard grows past its limit. P6-12: the Phase 6 test (@phase6-e2e, up to 12 minutes) is a fifth.
   e2e:
     runs-on: ubuntu-latest
     strategy:
@@ -58,13 +58,15 @@ jobs:
       matrix:
         include:
           - part: '1'
-            args: --shard=1/3 --grep-invert @phase5-e2e
+            args: --shard=1/3 --grep-invert '@phase5-e2e|@phase6-e2e'
           - part: '2'
-            args: --shard=2/3 --grep-invert @phase5-e2e
+            args: --shard=2/3 --grep-invert '@phase5-e2e|@phase6-e2e'
           - part: '3'
-            args: --shard=3/3 --grep-invert @phase5-e2e
+            args: --shard=3/3 --grep-invert '@phase5-e2e|@phase6-e2e'
           - part: phase5
             args: --grep @phase5-e2e
+          - part: phase6
+            args: --grep @phase6-e2e
     # the step limit below fires first, so a hang fails the step and the report is still uploaded
     timeout-minutes: 35
     steps:
