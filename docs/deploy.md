@@ -80,6 +80,15 @@ engine copy check, function checks and tests, the build and bundle budget, the d
 When a PR with a migration is still open, staging is ahead of production and verify:config says so (`migrations: only in
 staging`). Merge or revert that PR's migration on staging before you rely on the comparison.
 
+### Why not connect the repository in the Pages dashboard
+
+Pages can build from GitHub by itself (Git integration), but then Cloudflare builds and publishes every push on its own.
+It would not wait for the tests, the migrations, the Edge Functions or the production approval. So a site could go live
+calling a function or a column that isn't deployed yet. Cloudflare's docs also say a Git-integrated project
+[cannot switch to Direct Upload later](https://developers.cloudflare.com/pages/configuration/git-integration/). So the
+Pages project is a **Direct Upload** project, and only the jobs above publish to it. When you create it, pick "Upload
+assets", not "Connect to Git".
+
 ## Expand, then contract
 
 The web app, the Edge Functions and the database are deployed one after another, and a browser can hold an old copy of

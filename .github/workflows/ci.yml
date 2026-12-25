@@ -48,6 +48,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Starting the stack applies every migration and the seed. Auth and storage must stay on:
       # they create the schemas the policies depend on.
+      # The stack's ports (54321-54329) sit inside Linux's range for outgoing connections, so one of the many parallel
+      # image pulls can hold 54322 just as the database binds it ("address already in use"). Keep them out of that range.
+      - run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - run: pnpm exec supabase start -x studio,edge-runtime,logflare,vector,imgproxy,mailpit
       - run: pnpm db:test
       - run: pnpm db:test:mutations
@@ -88,6 +91,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -C e2e exec playwright install --with-deps chromium
       # the stack without the parts the scenario does not use; the Edge Functions are served on their own below
+      # The stack's ports (54321-54329) sit inside Linux's range for outgoing connections, so one of the many parallel
+      # image pulls can hold 54322 just as the database binds it ("address already in use"). Keep them out of that range.
+      - run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - run: pnpm exec supabase start -x studio,edge-runtime,logflare,vector,imgproxy,mailpit
       - name: Serve the Edge Functions
         run: |

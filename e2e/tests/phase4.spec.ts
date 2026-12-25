@@ -9,7 +9,18 @@ import { join as path } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { admin, createPeople, join, localEnv, trySubscribe, type SimClient } from '../../scripts/load-sim-client.mjs';
 import { percentile, summary, TARGET_P95_MS } from '../../scripts/load-sim-stats.mjs';
-import { createCampaignWithPlayers, createCharacter, insert, person, rows, rpc, run, stack, tone } from './helpers';
+import {
+  createCampaignWithPlayers,
+  createCharacter,
+  insert,
+  person,
+  rows,
+  rpc,
+  run,
+  stack,
+  tone,
+  visibleMapBox,
+} from './helpers';
 
 const MAX_MINUTES = 10;
 const SIMULATED = 6;
@@ -46,12 +57,10 @@ const fogSummary = (page: Page) => page.getByText(/^Fog: /);
 const pingWords = (page: Page) => page.locator('[aria-live="polite"]', { hasText: 'pinged' });
 const connected = (page: Page) => expect(page.getByText('Connected')).toBeVisible({ timeout: 20_000 });
 
+/** The on-screen part of the map: the map can be taller than the window, and a drag below it never reaches the map. */
 async function mapBox(page: Page) {
-  const map = page.locator('.leaflet-container');
-  await expect(map).toBeVisible();
-  const box = await map.boundingBox();
-  if (!box) throw new Error('no map on the page');
-  return box;
+  await expect(page.locator('.leaflet-container')).toBeVisible();
+  return visibleMapBox(page);
 }
 
 /** Remembers when the person last clicked, by the same clock the other page's arrival is read from. */
