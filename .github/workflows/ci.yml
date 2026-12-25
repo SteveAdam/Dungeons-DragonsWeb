@@ -195,7 +195,7 @@ jobs:
             --branch=pr-${{ github.event.pull_request.number }} --commit-hash=${{ github.event.pull_request.head.sha }}
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
       - id: deployed
-        run: echo "url=https://pr-${{ github.event.pull_request.number }}.${{ vars.PAGES_PROJECT }}.pages.dev" >> "$GITHUB_OUTPUT"
+        run: echo "url=https://pr-${{ github.event.pull_request.number }}.${{ vars.PAGES_DOMAIN }}" >> "$GITHUB_OUTPUT"
       - name: Smoke test the preview
         run: >-
           pnpm smoke "${{ steps.deployed.outputs.url }}" --supabase "${{ vars.SUPABASE_URL }}"
@@ -208,7 +208,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: staging
-      url: https://staging.${{ vars.PAGES_PROJECT }}.pages.dev
+      url: https://staging.${{ vars.PAGES_DOMAIN }}
     concurrency:
       group: staging
       cancel-in-progress: false
@@ -237,7 +237,7 @@ jobs:
         run: pnpm auth:apply
         env:
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-          SITE_URL: https://staging.${{ vars.PAGES_PROJECT }}.pages.dev
+          SITE_URL: https://staging.${{ vars.PAGES_DOMAIN }}
           REDIRECT_URLS: ${{ vars.REDIRECT_URLS }}
           OPEN_SIGNUPS: ${{ vars.OPEN_SIGNUPS || 'true' }}
           DISCORD_CLIENT_ID: ${{ vars.DISCORD_CLIENT_ID }}
@@ -259,7 +259,7 @@ jobs:
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
       - name: Smoke test staging
         run: >-
-          pnpm smoke "https://staging.${{ vars.PAGES_PROJECT }}.pages.dev" --supabase "${{ vars.SUPABASE_URL }}"
+          pnpm smoke "https://staging.${{ vars.PAGES_DOMAIN }}" --supabase "${{ vars.SUPABASE_URL }}"
           --key "${{ vars.SUPABASE_PUBLISHABLE_KEY }}" --csp "${{ vars.CSP_MODE || 'enforce' }}"
 
   # main, then to production, once a required reviewer approves this job (Settings → Environments → production).

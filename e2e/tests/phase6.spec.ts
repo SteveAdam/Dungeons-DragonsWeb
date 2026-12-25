@@ -463,8 +463,11 @@ test('Phase 6: paths, injuries, rests, resources, downtime, travel, light, hazar
     expect(result.perDie).toHaveLength(1);
     expect((await sheetOf(brannoc)).sheet.hp.current).toBe(result.hp);
     // Second Wind healed him on the server first, so the rest starts where the log says
-    expect(result.hp).toBe(Math.min((await sheetOf(brannoc)).sheet.hp.max, result.hpBefore + result.healed));
-    expect(result.healed).toBeGreaterThanOrEqual(1);
+    const max = (await sheetOf(brannoc)).sheet.hp.max;
+    expect(result.hp).toBe(Math.min(max, result.hpBefore + result.healed));
+    // two Second Winds can roll him back to full; a die then heals nothing, and otherwise at least 1
+    if (result.hpBefore < max) expect(result.healed).toBeGreaterThanOrEqual(1);
+    else expect(result.healed).toBe(0);
     // step 5 reads the resources here, after the short rest
     expect(await spent('Second Wind')).toBe(1);
     expect(await spent('Action Surge')).toBe(0);

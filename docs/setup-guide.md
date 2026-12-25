@@ -35,21 +35,30 @@ values. The names in `CAPITALS` are the names they get in GitHub.
 
 1. Sign up at dash.cloudflare.com (Free plan).
 2. On the dashboard's account home, copy the **Account ID**: `CLOUDFLARE_ACCOUNT_ID`.
-3. My Profile → **API Tokens** → Create Token → **Custom token** → Get started. Name `github-pages-deploy`. Permissions:
-   **Account → Cloudflare Pages → Edit**. Continue → Create. Copy it: `CLOUDFLARE_API_TOKEN`. It is shown only once.
-4. Create the Pages project once, from your own computer, in the repository folder. The CI then uploads to it.
+3. My Profile → **API Tokens** → Create Token. Name `github-pages-deploy`. Under Policies pick **Start from scratch**
+   (not one of the ready-made sets, which grant far more), then add the one permission **Cloudflare Pages → Edit**
+   (type `Pages` in the permission search box; it sits under Developer Platform), for your own account. Expiration:
+   1 year (set a reminder to make a new one). Create, then copy it: `CLOUDFLARE_API_TOKEN`. It is shown only once.
+4. Create the Pages project once, from your own computer, in the repository folder. The CI then uploads to it. Use the
+   token from step 3 rather than `wrangler login`: that sign-in asks for access to most of your account, and its
+   callback on `localhost:8976` can fail in some browsers. Paste the token and Account ID in place of the placeholders
+   (they stay in this PowerShell window only; close it afterwards).
 
    ```powershell
-   pnpm dlx wrangler login
+   $env:CLOUDFLARE_API_TOKEN = '<the token>'; $env:CLOUDFLARE_ACCOUNT_ID = '<the account id>'
    ```
 
    ```powershell
    pnpm dlx wrangler pages project create dnd-manager --production-branch=main
    ```
 
-   If the name is taken, pick another. That name is `PAGES_PROJECT`. Your production address will be
-   `https://<PAGES_PROJECT>.pages.dev`: that is `SITE_URL`, unless you add your own domain later (Pages project → Custom
-   domains).
+   If it asks to build esbuild or workerd, select neither and press Enter; neither is needed here.
+
+   The name you gave is `PAGES_PROJECT` (here `dnd-manager`). Wrangler then prints the address, which can differ from
+   the name: when `dnd-manager.pages.dev` is taken, Cloudflare adds a few letters (`dnd-manager-cnm.pages.dev`). That
+   host, without `https://`, is `PAGES_DOMAIN`. Production lives at `https://<PAGES_DOMAIN>` (that is `SITE_URL`, unless
+   you add your own domain later: Pages project → Custom domains), staging at `https://staging.<PAGES_DOMAIN>` and each
+   pull request at `https://pr-<number>.<PAGES_DOMAIN>`.
 
 ## 3. Two Discord applications
 
@@ -76,15 +85,16 @@ Add these under **Environment secrets**:
 
 Add these under **Environment variables**:
 
-| Variable                   | Value                                                                                                                           |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `SUPABASE_PROJECT_REF`     | staging's project ID                                                                                                            |
-| `SUPABASE_URL`             | `https://<staging id>.supabase.co`                                                                                              |
-| `SUPABASE_PUBLISHABLE_KEY` | staging's publishable key                                                                                                       |
-| `PAGES_PROJECT`            | e.g. `dnd-manager`                                                                                                              |
-| `DISCORD_CLIENT_ID`        | the staging Discord app's client ID                                                                                             |
-| `REDIRECT_URLS`            | `https://staging.dnd-manager.pages.dev/**,https://*.dnd-manager.pages.dev/**,http://localhost:5173/**` (with your project name) |
-| `CSP_MODE`                 | `enforce`                                                                                                                       |
+| Variable                   | Value                                                                                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `SUPABASE_PROJECT_REF`     | staging's project ID                                                                                                                      |
+| `SUPABASE_URL`             | `https://<staging id>.supabase.co`                                                                                                        |
+| `SUPABASE_PUBLISHABLE_KEY` | staging's publishable key                                                                                                                 |
+| `PAGES_PROJECT`            | e.g. `dnd-manager`                                                                                                                        |
+| `PAGES_DOMAIN`             | e.g. `dnd-manager-cnm.pages.dev` (the address Wrangler printed, without `https://`)                                                       |
+| `DISCORD_CLIENT_ID`        | the staging Discord app's client ID                                                                                                       |
+| `REDIRECT_URLS`            | `https://staging.dnd-manager-cnm.pages.dev/**,https://*.dnd-manager-cnm.pages.dev/**,http://localhost:5173/**` (with your `PAGES_DOMAIN`) |
+| `CSP_MODE`                 | `enforce`                                                                                                                                 |
 
 Leave **Deployment branches** at "No restriction": previews come from PR branches.
 
@@ -104,9 +114,10 @@ Leave **Deployment branches** at "No restriction": previews come from PR branche
 | `SUPABASE_URL`             | `https://<production id>.supabase.co`                 |
 | `SUPABASE_PUBLISHABLE_KEY` | production's publishable key                          |
 | `PAGES_PROJECT`            | the same name                                         |
-| `SITE_URL`                 | `https://dnd-manager.pages.dev` (or your domain)      |
+| `PAGES_DOMAIN`             | the same address                                      |
+| `SITE_URL`                 | `https://dnd-manager-cnm.pages.dev` (or your domain)  |
 | `DISCORD_CLIENT_ID`        | the production Discord app's client ID                |
-| `REDIRECT_URLS`            | `https://dnd-manager.pages.dev/**`                    |
+| `REDIRECT_URLS`            | `https://dnd-manager-cnm.pages.dev/**`                |
 | `STAGING_PROJECT_REF`      | staging's project ID (verify:config compares the two) |
 | `CSP_MODE`                 | `report-only` for now (step 7 switches it)            |
 | `OPEN_SIGNUPS`             | `true` (set `false` to close sign-ups)                |
@@ -127,7 +138,7 @@ Do this after the first deploy has created the tables (step 6), then close the t
 
 1. **A preview.** Make a branch, change something small, push it, and open a pull request. When the checks are green,
    the `preview` job applies the migrations to staging, deploys the functions, deploys the site and smoke-tests it. Its
-   address shows on the PR as a deployment: `https://pr-<number>.<PAGES_PROJECT>.pages.dev`. Open it, create an account
+   address shows on the PR as a deployment: `https://pr-<number>.<PAGES_DOMAIN>`. Open it, create an account
    and confirm the email. Staging's built-in email sends only 2 emails an hour, so space your test sign-ups.
 2. Run step 5 for staging now, so the preview has SRD content.
 3. **Production.** Merge the PR. On main, the `staging` job runs, then `production` waits with **Review deployments**.
@@ -152,8 +163,8 @@ Do this after the first deploy has created the tables (step 6), then close the t
 - A PR shows a preview address, and the preview signs in against staging.
 - Production does not deploy until you approve it, and its job ends with "Smoke test … passed" and "verify:config
   passed".
-- `pnpm smoke https://<PAGES_PROJECT>.pages.dev --supabase <production SUPABASE_URL> --key <publishable key> --csp
+- `pnpm smoke https://<PAGES_DOMAIN> --supabase <production SUPABASE_URL> --key <publishable key> --csp
 report-only` passes from your own machine. Use `--csp enforce` after step 7.
 
 If something fails, the step's log names the problem. The usual causes are a missing GitHub value (the build lists
-them all), a database password that was not percent-encoded, or a Pages project name that doesn't match `PAGES_PROJECT`.
+them all), a database password that was not percent-encoded, or a Pages project name or address that doesn't match `PAGES_PROJECT` or `PAGES_DOMAIN`.
