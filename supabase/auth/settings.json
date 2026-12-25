@@ -1,0 +1,14 @@
+{
+  "mailer_autoconfirm": false,
+  "mailer_secure_email_change_enabled": true,
+  "external_email_enabled": true,
+  "external_phone_enabled": false,
+  "external_anonymous_users_enabled": false,
+  "security_manual_linking_enabled": false,
+  "password_min_length": 10,
+  "password_required_characters": "abcdefghijklmnopqrstuvwxyz:ABCDEFGHIJKLMNOPQRSTUVWXYZ:0123456789",
+  "rate_limit_otp": 30,
+  "rate_limit_verify": 30,
+  "rate_limit_token_refresh": 150,
+  "rate_limit_anonymous_users": 30
+}

@@ -445,3 +445,11 @@ enabled = true
 verify_jwt = true
 import_map = "./functions/deno.json"
 entrypoint = "./functions/apply-level-up/index.ts"
+
+# P7-1: browsers post Content-Security-Policy violation reports here without signing in, so the JWT is not checked.
+# The function only writes a scrubbed log line (see csp-report/handler.ts).
+[functions.csp-report]
+enabled = true
+verify_jwt = false
+import_map = "./functions/deno.json"
+entrypoint = "./functions/csp-report/index.ts"

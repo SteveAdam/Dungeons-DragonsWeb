@@ -39,3 +39,6 @@ functions.log
 
 # latency numbers the Phase 4 test saves (P4-13)
 e2e/latency/
+
+# the production build the CSP test serves (P7-1)
+e2e/csp-dist/

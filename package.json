@@ -23,14 +23,19 @@
     "format:check": "prettier --check .",
     "db:seed:dev": "node scripts/seed-dev.mjs",
     "load:sim": "node scripts/load-sim.mjs",
-    "test:scripts": "node --test scripts/load-sim-stats.test.mjs scripts/bundle-size.test.mjs",
+    "test:scripts": "node --test scripts/load-sim-stats.test.mjs scripts/bundle-size.test.mjs scripts/serve-dist.test.mjs scripts/verify-config.test.mjs scripts/smoke.test.mjs",
     "engine:sync": "node scripts/sync-engine.mjs",
     "engine:check": "node scripts/sync-engine.mjs --check",
-    "functions:check": "deno check --config supabase/functions/deno.json supabase/functions/roll supabase/functions/create-character supabase/functions/apply-level-up supabase/functions/combat supabase/functions/rest && deno lint --config supabase/functions/deno.json supabase/functions/roll supabase/functions/create-character supabase/functions/apply-level-up supabase/functions/combat supabase/functions/rest",
+    "functions:check": "deno check --config supabase/functions/deno.json supabase/functions/roll supabase/functions/create-character supabase/functions/apply-level-up supabase/functions/combat supabase/functions/rest supabase/functions/csp-report && deno lint --config supabase/functions/deno.json supabase/functions/roll supabase/functions/create-character supabase/functions/apply-level-up supabase/functions/combat supabase/functions/rest supabase/functions/csp-report",
     "functions:serve": "supabase functions serve",
     "test:functions": "deno test --no-prompt --config supabase/functions/deno.json supabase/functions",
     "srd:import": "node packages/srd-data/scripts/import.ts",
-    "test:e2e": "pnpm -C e2e test:e2e"
+    "test:e2e": "pnpm -C e2e test:e2e",
+    "test:csp": "pnpm -C e2e exec playwright test -c playwright.csp.config.ts",
+    "verify:config": "node scripts/verify-config.mjs",
+    "auth:apply": "node scripts/auth-config.mjs apply",
+    "auth:check": "node scripts/auth-config.mjs check",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "prettier": "^3.9.10",

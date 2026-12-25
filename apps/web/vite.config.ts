@@ -1,5 +1,7 @@
 import react from '@vitejs/plugin-react';
+import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { headersFile, readBuildConfig } from './build/deployConfig.ts';
 import { resolveMedia } from './src/styles/breakpoints.ts';
 
 // P4-11: `@media (--phone)` in a CSS file becomes the real query from src/styles/breakpoints.ts
@@ -12,8 +14,27 @@ const namedBreakpoints = {
   },
 };
 
+/**
+ * P7-1: a build checks its settings before bundling (it fails with the names of anything missing) and writes the
+ * security headers for Cloudflare Pages to dist/_headers. `vite dev` and the tests are not checked.
+ */
+function deployConfig(): Plugin {
+  let headers = '';
+  return {
+    name: 'dnd-deploy-config',
+    apply: 'build',
+    configResolved(config) {
+      const env = { ...loadEnv(config.mode, config.envDir || process.cwd(), ''), ...process.env };
+      headers = headersFile(readBuildConfig(env));
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: '_headers', source: headers });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), deployConfig()],
   css: { postcss: { plugins: [namedBreakpoints] } },
   test: {
     environment: 'jsdom',

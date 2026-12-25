@@ -4,6 +4,7 @@ import { Button, Input, Paper } from '../components/ui';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './authContext';
 import styles from './LoginPage.module.css';
+import { signUpErrorText } from './signUpError';
 
 type Mode = 'sign-in' | 'sign-up';
 
@@ -62,7 +63,7 @@ export function LoginPage() {
       setError(
         mode === 'sign-in'
           ? 'That email and password do not match. Try again, or create an account.'
-          : 'Could not create the account. Use a valid email and a password of at least 6 characters.',
+          : signUpErrorText(authError),
       );
       return;
     }

@@ -26,7 +26,13 @@ jobs:
       - run: pnpm engine:check
       - run: pnpm functions:check
       - run: pnpm test:functions
+      # P7-1: a build checks its settings (apps/web/build/deployConfig.ts); this one only proves the app builds, so it
+      # names the local stack. The deploy jobs below build again with each environment's own settings.
       - run: pnpm build
+        env:
+          VITE_APP_ENV: local
+          VITE_SUPABASE_URL: http://127.0.0.1:54321
+          VITE_SUPABASE_PUBLISHABLE_KEY: ci-build-only
       # P5-11: the main bundle stays within its budget, and the 3D dice library stays out of it
       - run: pnpm check:bundle
 
@@ -67,6 +73,9 @@ jobs:
             args: --grep @phase5-e2e
           - part: phase6
             args: --grep @phase6-e2e
+          # P7-1: the production build served with its _headers, the policy enforced, every main screen walked
+          - part: csp
+            args: -c playwright.csp.config.ts
     # the step limit below fires first, so a hang fails the step and the report is still uploaded
     timeout-minutes: 35
     steps:
@@ -121,3 +130,219 @@ jobs:
             functions.log
             vite.log
           retention-days: 7
+
+  # ---------------------------------------------------------------------------------------------------------------
+  # P7-1: deployments (docs/deploy.md). Nothing below runs unless every job above has passed. Keys come from GitHub
+  # environments: "staging" (PR previews and main) and "production" (main only, after a reviewer approves the run).
+  # Staging migrations, functions and the preview are applied without a click; production waits for the approval.
+  # ---------------------------------------------------------------------------------------------------------------
+
+  # A pull request from this repository (forks get no secrets) is deployed as a preview against staging.
+  preview:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [checks, db-tests, e2e]
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ steps.deployed.outputs.url }}
+    # one job at a time touches the staging database
+    concurrency:
+      group: staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      deployments: write
+    timeout-minutes: 20
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # the Edge Functions carry a copy of the rules engine; a stale copy is never deployed
+      - run: pnpm engine:check
+      - name: Apply the migrations to staging
+        run: pnpm exec supabase db push --db-url "$SUPABASE_DB_URL"
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Deploy the Edge Functions to staging
+        run: pnpm exec supabase functions deploy --use-api --project-ref "${{ vars.SUPABASE_PROJECT_REF }}"
+      - name: Build for staging
+        run: pnpm -C apps/web build
+        env:
+          VITE_APP_ENV: staging
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          VITE_RELEASE: ${{ github.event.pull_request.head.sha }}
+          CSP_MODE: ${{ vars.CSP_MODE || 'enforce' }}
+      - name: Deploy the preview
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: >-
+            pages deploy apps/web/dist --project-name=${{ vars.PAGES_PROJECT }}
+            --branch=pr-${{ github.event.pull_request.number }} --commit-hash=${{ github.event.pull_request.head.sha }}
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+      - id: deployed
+        run: echo "url=https://pr-${{ github.event.pull_request.number }}.${{ vars.PAGES_PROJECT }}.pages.dev" >> "$GITHUB_OUTPUT"
+      - name: Smoke test the preview
+        run: >-
+          pnpm smoke "${{ steps.deployed.outputs.url }}" --supabase "${{ vars.SUPABASE_URL }}"
+          --key "${{ vars.SUPABASE_PUBLISHABLE_KEY }}" --csp "${{ vars.CSP_MODE || 'enforce' }}"
+
+  # main, first to staging: its migrations, functions, Auth settings and the staging site.
+  staging:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [checks, db-tests, e2e]
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging.${{ vars.PAGES_PROJECT }}.pages.dev
+    concurrency:
+      group: staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      deployments: write
+    timeout-minutes: 20
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm engine:check
+      - name: Apply the migrations to staging
+        run: pnpm exec supabase db push --db-url "$SUPABASE_DB_URL"
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Deploy the Edge Functions to staging
+        run: pnpm exec supabase functions deploy --use-api --project-ref "${{ vars.SUPABASE_PROJECT_REF }}"
+      - name: Apply the Auth settings to staging
+        run: pnpm auth:apply
+        env:
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SITE_URL: https://staging.${{ vars.PAGES_PROJECT }}.pages.dev
+          REDIRECT_URLS: ${{ vars.REDIRECT_URLS }}
+          OPEN_SIGNUPS: ${{ vars.OPEN_SIGNUPS || 'true' }}
+          DISCORD_CLIENT_ID: ${{ vars.DISCORD_CLIENT_ID }}
+          DISCORD_CLIENT_SECRET: ${{ secrets.DISCORD_CLIENT_SECRET }}
+      - name: Build for staging
+        run: pnpm -C apps/web build
+        env:
+          VITE_APP_ENV: staging
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          VITE_RELEASE: ${{ github.sha }}
+          CSP_MODE: ${{ vars.CSP_MODE || 'enforce' }}
+      - name: Deploy the staging site
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy apps/web/dist --project-name=${{ vars.PAGES_PROJECT }} --branch=staging --commit-hash=${{ github.sha }}
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+      - name: Smoke test staging
+        run: >-
+          pnpm smoke "https://staging.${{ vars.PAGES_PROJECT }}.pages.dev" --supabase "${{ vars.SUPABASE_URL }}"
+          --key "${{ vars.SUPABASE_PUBLISHABLE_KEY }}" --csp "${{ vars.CSP_MODE || 'enforce' }}"
+
+  # main, then to production, once a required reviewer approves this job (Settings → Environments → production).
+  production:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [staging]
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.SITE_URL }}
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      deployments: write
+    timeout-minutes: 30
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm engine:check
+      # docs/deploy.md, "Rollback": a backup of production taken before every migration, encrypted with a passphrase
+      # only the owner has, kept 30 days as a workflow artifact
+      - name: Back up the production database
+        run: |
+          mkdir -p backup
+          pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" --role-only -f backup/roles.sql
+          pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/schema.sql
+          pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" --data-only --use-copy -f backup/data.sql
+          tar -czf backup.tar.gz backup
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+            --symmetric --cipher-algo AES256 -o "backup-${{ github.sha }}.tar.gz.gpg" backup.tar.gz
+          rm -rf backup backup.tar.gz
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-backup-${{ github.sha }}
+          path: backup-${{ github.sha }}.tar.gz.gpg
+          if-no-files-found: error
+          retention-days: 30
+      - name: Show the migrations that will run
+        run: pnpm exec supabase db push --db-url "$SUPABASE_DB_URL" --dry-run
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Apply the migrations to production
+        run: pnpm exec supabase db push --db-url "$SUPABASE_DB_URL"
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Deploy the Edge Functions to production
+        run: pnpm exec supabase functions deploy --use-api --project-ref "${{ vars.SUPABASE_PROJECT_REF }}"
+      - name: Apply the Auth settings to production
+        run: pnpm auth:apply
+        env:
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          REDIRECT_URLS: ${{ vars.REDIRECT_URLS }}
+          OPEN_SIGNUPS: ${{ vars.OPEN_SIGNUPS || 'true' }}
+          DISCORD_CLIENT_ID: ${{ vars.DISCORD_CLIENT_ID }}
+          DISCORD_CLIENT_SECRET: ${{ secrets.DISCORD_CLIENT_SECRET }}
+      - name: Build for production
+        run: pnpm -C apps/web build
+        env:
+          VITE_APP_ENV: production
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          VITE_RELEASE: ${{ github.sha }}
+          CSP_MODE: ${{ vars.CSP_MODE || 'report-only' }}
+      - name: Deploy the production site
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy apps/web/dist --project-name=${{ vars.PAGES_PROJECT }} --branch=main --commit-hash=${{ github.sha }}
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+      - name: Smoke test production
+        run: >-
+          pnpm smoke "${{ vars.SITE_URL }}" --supabase "${{ vars.SUPABASE_URL }}"
+          --key "${{ vars.SUPABASE_PUBLISHABLE_KEY }}" --csp "${{ vars.CSP_MODE || 'report-only' }}"
+      - name: Compare staging and production (verify:config)
+        run: pnpm verify:config
+        env:
+          STAGING_PROJECT_REF: ${{ vars.STAGING_PROJECT_REF }}
+          PRODUCTION_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
