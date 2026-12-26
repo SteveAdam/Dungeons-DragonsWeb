@@ -8,3 +8,7 @@ onlyBuiltDependencies:
   - supabase
 allowBuilds:
   supabase: true
+  # Wrangler (Pages deploys, P7-1) brings these; their install scripts only check or fetch platform binaries, which
+  # come as optional packages anyway, and `pages deploy` of a static folder needs neither.
+  esbuild: false
+  workerd: false

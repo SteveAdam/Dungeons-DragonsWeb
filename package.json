@@ -39,7 +39,8 @@
   },
   "devDependencies": {
     "prettier": "^3.9.10",
-    "supabase": "^2.0.0"
+    "supabase": "^2.0.0",
+    "wrangler": "4.177.0"
   },
   "devEngines": {
     "runtime": {

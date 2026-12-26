@@ -186,14 +186,14 @@ jobs:
           VITE_RELEASE: ${{ github.event.pull_request.head.sha }}
           CSP_MODE: ${{ vars.CSP_MODE || 'enforce' }}
       - name: Deploy the preview
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: >-
-            pages deploy apps/web/dist --project-name=${{ vars.PAGES_PROJECT }}
-            --branch=pr-${{ github.event.pull_request.number }} --commit-hash=${{ github.event.pull_request.head.sha }}
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+        # Wrangler is a pinned dev dependency (root package.json), run like the Supabase CLI. wrangler-action installed
+        # its own copy with pnpm, which fails in a workspace root.
+        run: >-
+          pnpm exec wrangler pages deploy apps/web/dist --project-name=${{ vars.PAGES_PROJECT }}
+          --branch=pr-${{ github.event.pull_request.number }} --commit-hash=${{ github.event.pull_request.head.sha }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - id: deployed
         run: echo "url=https://pr-${{ github.event.pull_request.number }}.${{ vars.PAGES_DOMAIN }}" >> "$GITHUB_OUTPUT"
       - name: Smoke test the preview
@@ -251,12 +251,12 @@ jobs:
           VITE_RELEASE: ${{ github.sha }}
           CSP_MODE: ${{ vars.CSP_MODE || 'enforce' }}
       - name: Deploy the staging site
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy apps/web/dist --project-name=${{ vars.PAGES_PROJECT }} --branch=staging --commit-hash=${{ github.sha }}
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          pnpm exec wrangler pages deploy apps/web/dist --project-name=${{ vars.PAGES_PROJECT }} --branch=staging
+          --commit-hash=${{ github.sha }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Smoke test staging
         run: >-
           pnpm smoke "https://staging.${{ vars.PAGES_DOMAIN }}" --supabase "${{ vars.SUPABASE_URL }}"
@@ -337,12 +337,12 @@ jobs:
           VITE_RELEASE: ${{ github.sha }}
           CSP_MODE: ${{ vars.CSP_MODE || 'report-only' }}
       - name: Deploy the production site
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy apps/web/dist --project-name=${{ vars.PAGES_PROJECT }} --branch=main --commit-hash=${{ github.sha }}
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          pnpm exec wrangler pages deploy apps/web/dist --project-name=${{ vars.PAGES_PROJECT }} --branch=main
+          --commit-hash=${{ github.sha }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Smoke test production
         run: >-
           pnpm smoke "${{ vars.SITE_URL }}" --supabase "${{ vars.SUPABASE_URL }}"
