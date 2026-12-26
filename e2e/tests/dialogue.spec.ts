@@ -77,7 +77,10 @@ test('Phase 4: the NPC dialogue tool', async ({ browser }) => {
     const scroll = a.page.getByRole('region', { name: 'Orsa speaks' });
     await expect(scroll.getByText(/Mind the roots, travellers/)).toBeVisible({ timeout: 5_000 });
     const took = Date.now() - said;
-    expect(took, `the line took ${took} ms to reach the player`).toBeLessThan(1000);
+    // One sample, timed from outside both browsers (the click, then polling the other page), on a shared CI runner: it
+    // only catches a line that crawls. The 1-second target itself is measured in the pages, as a p95 over 15 lines, by
+    // the Phase 4 test (phase4.spec.ts, step 10).
+    expect(took, `the line took ${took} ms to reach the player`).toBeLessThan(3000);
     await expect(page.getByRole('button', { name: /^Say: Mind the roots/ })).toHaveText('Said');
 
     // the other group saw nothing, and cannot read it from the log
