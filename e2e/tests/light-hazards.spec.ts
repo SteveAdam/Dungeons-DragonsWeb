@@ -133,17 +133,19 @@ test('light and hazards: a dark map, a torch, a 30-foot fall, and darkness in a 
     expect(entry.damage).toBe(rolls.reduce((n, r) => n + r, 0));
     expect(entry.hp_before).toBe(hp.hp.current);
     expect(entry.hp_after).toBe(Math.max(0, hp.hp.current - Math.max(0, (entry.damage as number) - hp.hp.temp)));
-    expect(entry.conditions_added).toEqual(['prone']);
+    // a fall that takes the last Hit Point also leaves him Unconscious
+    expect(entry.conditions_added).toEqual(entry.hp_after === 0 ? ['prone', 'unconscious'] : ['prone']);
     const [after] = await rows(await dm.token(), `characters?id=eq.${chars.Lamplighter}&select=sheet,conditions`);
     expect((after.sheet as { hp: { current: number } }).hp.current).toBe(entry.hp_after);
     expect(after.conditions).toContain('prone');
     // the player reads their own character's hazard log; the other player does not
     expect(await rows(await human.token(), `hazard_log?campaign_id=eq.${campaignId}&select=id`)).toHaveLength(1);
     expect(await rows(await elf.token(), `hazard_log?campaign_id=eq.${campaignId}&select=id`)).toHaveLength(0);
-    // the DM helps Lamplighter up before the fight, so Prone plays no part in it
+    // the DM helps Lamplighter up and heals him before the fight, so the fall plays no part in it
+    const sheet = after.sheet as { hp: { current: number; max: number } };
     const up = await rest(await dm.token(), `characters?id=eq.${chars.Lamplighter}`, {
       method: 'PATCH',
-      body: JSON.stringify({ conditions: [] }),
+      body: JSON.stringify({ conditions: [], sheet: { ...sheet, hp: { ...sheet.hp, current: sheet.hp.max } } }),
     });
     expect(up.status, JSON.stringify(up.body)).toBe(200);
   });

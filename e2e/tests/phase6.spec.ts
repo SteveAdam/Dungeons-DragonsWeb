@@ -299,7 +299,8 @@ test('Phase 6: paths, injuries, rests, resources, downtime, travel, light, hazar
         p_activity: activityId,
         p_days: 3,
         p_cost: { gp: 5 },
-        p_check: { skill: 'history', dc: 1, showOdds: true },
+        // Athletics on Strength 17 (+3): even a natural 1 makes DC 1, which History on Intelligence 8 (-1) would not
+        p_check: { skill: 'athletics', dc: 1, showOdds: true },
       });
       const spentDays = await as(a, t => rpc(t, 'spend_days', { p_activity: activityId, p_days: 3 }));
       expect(spentDays.status, JSON.stringify(spentDays.body)).toBe(200);
