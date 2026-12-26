@@ -223,9 +223,16 @@ test('Phase 3: layered maps, region content, the library, groups, discovery, cal
   });
 
   await test.step('6. Player A searches: the server rolls, and the shrine is noticed by group 1 only', async () => {
-    // The roll stays the server's; a towering Wisdom means even a natural 1 beats DC 14, so the outcome is certain
-    // without any test switch in the game itself.
+    // The roll stays the server's. Wisdom is set high, but scores stop at 30 (+10), so with Perception (+2) a natural 1
+    // totals 13 and misses DC 14. On a miss the player searches again, with the campaign's search cooldown at 0; five
+    // misses in a row is about 1 in 3 million.
     const dmToken = await dm.token();
+    const noCooldown = await rpc(dmToken, 'set_campaign_setting', {
+      p_campaign: campaignId,
+      p_key: 'searchCooldownMinutes',
+      p_value: 0,
+    });
+    expect(noCooldown.status, JSON.stringify(noCooldown.body)).toBe(204);
     const effect = await rpc(dmToken, 'apply_effect', {
       p_character: aldric,
       p_name: 'Trance of the Seer',
@@ -238,18 +245,25 @@ test('Phase 3: layered maps, region content, the library, groups, discovery, cal
     expect(effect.status, JSON.stringify(effect.body)).toBe(200);
 
     const token = await a.token();
-    // a forged bonus in the request changes nothing
-    const search = await rollFunction(token, { action: 'search', campaignId, characterId: aldric, bonus: -99 });
-    expect(search.status, JSON.stringify(search.body)).toBe(200);
-    const { roll, found } = search.body;
-    // A local worker restarted mid-request is tried again (rollFunction), and the first try may already have noticed
-    // the shrine: then the second finds nothing new. Either way the shrine is noticed once, by group 1 (checked below).
-    const names = found.map((f: { name: string }) => f.name);
-    if (names.length > 0) expect(names).toEqual(['Mossy shrine']);
-    const [logged] = await rows(token, `rolls?id=eq.${roll.id}&select=kept,bonus,total`);
-    expect(logged.kept).toBe(roll.kept);
-    expect(logged.total).toBe((logged.kept as number) + (logged.bonus as number));
-    expect(logged.total as number).toBeGreaterThanOrEqual(14);
+    for (let attempt = 1; ; attempt++) {
+      // a forged bonus in the request changes nothing
+      const search = await rollFunction(token, { action: 'search', campaignId, characterId: aldric, bonus: -99 });
+      expect(search.status, JSON.stringify(search.body)).toBe(200);
+      const { roll, found } = search.body;
+      // A local worker restarted mid-request is tried again (rollFunction), and the first try may already have noticed
+      // the shrine: then the second finds nothing new. Either way the shrine is noticed once, by group 1 (checked below).
+      const names = found.map((f: { name: string }) => f.name);
+      if (names.length > 0) expect(names).toEqual(['Mossy shrine']);
+      const [logged] = await rows(token, `rolls?id=eq.${roll.id}&select=kept,bonus,total`);
+      expect(logged.kept).toBe(roll.kept);
+      expect(logged.total).toBe((logged.kept as number) + (logged.bonus as number));
+      // the server's bonus, not the forged -99: Wisdom 30 and Perception
+      expect(logged.bonus).toBeGreaterThanOrEqual(12);
+      if ((logged.total as number) >= 14) break;
+      // a miss finds nothing
+      expect(names).toEqual([]);
+      expect(attempt, 'five searches in a row missed DC 14').toBeLessThan(5);
+    }
 
     const discovered = await rows(dmToken, `content_discoveries?content_id=eq.${content.shrine}&select=group_id,state`);
     expect(discovered).toEqual([{ group_id: group1, state: 'noticed' }]);
