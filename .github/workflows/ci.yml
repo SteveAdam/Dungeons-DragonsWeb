@@ -292,6 +292,11 @@ jobs:
       # only the owner has, kept 30 days as a workflow artifact
       - name: Back up the production database
         run: |
+          # gpg answers an empty passphrase with "Invalid passphrase", after all three dumps: say what is missing first
+          if [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::BACKUP_PASSPHRASE is empty: add it as a secret of the production environment (docs/setup-guide.md)"
+            exit 1
+          fi
           mkdir -p backup
           pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" --role-only -f backup/roles.sql
           pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/schema.sql

@@ -26,11 +26,18 @@ select json_build_object(
       'roles', roles, 'permissive', permissive, 'using', qual, 'check', with_check)
       order by schemaname, tablename, policyname), '[]')
     from pg_policies where schemaname in ('public', 'storage')),
+  -- read from the catalog, like the function grants below: information_schema.role_table_grants only lists grants that
+  -- involve the role asking, and the hosted check asks as a read-only role, so it saw none at all
   'grants', (
-    select coalesce(json_agg(json_build_object('table', table_schema || '.' || table_name, 'grantee', grantee,
-      'privilege', privilege_type) order by table_schema, table_name, grantee, privilege_type), '[]')
-    from information_schema.role_table_grants
-    where table_schema = 'public' and grantee in ('anon', 'authenticated', 'PUBLIC')),
+    select coalesce(json_agg(json_build_object('table', 'public.' || t.relname, 'grantee', t.g, 'privilege', t.privilege)
+      order by t.relname, t.g, t.privilege), '[]')
+    from (
+      select distinct c.relname, case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end as g,
+        a.privilege_type as privilege
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace,
+        aclexplode(coalesce(c.relacl, acldefault((case c.relkind when 'S' then 's' else 'r' end)::"char", c.relowner))) a
+      where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'S')) t
+    where t.g in ('anon', 'authenticated', 'PUBLIC')),
   'functions', (
     select coalesce(json_agg(f order by f->>'fn'), '[]') from (
       select json_build_object('fn', p.oid::regprocedure::text, 'definer', p.prosecdef, 'execute', (
@@ -69,6 +76,9 @@ export function judge({ staging, production, stagingAuth, productionAuth, shared
     ['production', production],
   ]) {
     for (const t of tablesWithoutRls(s)) problems.push(`${name}: public.${t} has row level security off`);
+    // an empty section means the check could not read it, not that the project is clean
+    for (const section of ['tables', 'policies', 'grants', 'functions', 'migrations'])
+      if (s[section].length === 0) problems.push(`${name}: read no ${section} (the check cannot see them)`);
   }
   problems.push(...compareSnapshots(staging, production));
   if (stagingAuth) problems.push(...diffAuth(shared, stagingAuth).map(d => `staging auth: ${d}`));
