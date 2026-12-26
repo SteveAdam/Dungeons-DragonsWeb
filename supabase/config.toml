@@ -453,3 +453,18 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/deno.json"
 entrypoint = "./functions/csp-report/index.ts"
+
+# P5: combat actions, worked out on the server. Each function needs its own section here: without one, a deploy does
+# not attach functions/deno.json and the bundle cannot resolve @supabase/supabase-js (scripts/functions-config.test.mjs).
+[functions.combat]
+enabled = true
+verify_jwt = true
+import_map = "./functions/deno.json"
+entrypoint = "./functions/combat/index.ts"
+
+# P6: short and long rests.
+[functions.rest]
+enabled = true
+verify_jwt = true
+import_map = "./functions/deno.json"
+entrypoint = "./functions/rest/index.ts"

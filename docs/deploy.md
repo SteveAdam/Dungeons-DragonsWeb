@@ -46,8 +46,9 @@ these values:
 
 The `production` environment has **Required reviewers** set (you), and only the `main` branch may deploy to it.
 
-A Supabase access token reaches every project in your account, so a staging job could in principle touch production.
-The approval gate is a process control. Hard isolation would need a separate Supabase account for production.
+Each environment has its own Supabase access token, limited to chosen projects: staging's reaches only the staging
+project, so a staging or preview job cannot touch production. Production's reaches production and staging, because
+verify:config reads both. The approval gate guards the production token.
 
 ## The pipeline (`.github/workflows/ci.yml`)
 

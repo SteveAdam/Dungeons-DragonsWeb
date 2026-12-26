@@ -23,7 +23,7 @@
     "format:check": "prettier --check .",
     "db:seed:dev": "node scripts/seed-dev.mjs",
     "load:sim": "node scripts/load-sim.mjs",
-    "test:scripts": "node --test scripts/load-sim-stats.test.mjs scripts/bundle-size.test.mjs scripts/serve-dist.test.mjs scripts/verify-config.test.mjs scripts/smoke.test.mjs",
+    "test:scripts": "node --test scripts/load-sim-stats.test.mjs scripts/bundle-size.test.mjs scripts/serve-dist.test.mjs scripts/verify-config.test.mjs scripts/smoke.test.mjs scripts/functions-config.test.mjs",
     "engine:sync": "node scripts/sync-engine.mjs",
     "engine:check": "node scripts/sync-engine.mjs --check",
     "functions:check": "deno check --config supabase/functions/deno.json supabase/functions/roll supabase/functions/create-character supabase/functions/apply-level-up supabase/functions/combat supabase/functions/rest supabase/functions/csp-report && deno lint --config supabase/functions/deno.json supabase/functions/roll supabase/functions/create-character supabase/functions/apply-level-up supabase/functions/combat supabase/functions/rest supabase/functions/csp-report",

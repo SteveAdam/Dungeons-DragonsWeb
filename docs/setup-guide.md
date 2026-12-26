@@ -28,8 +28,15 @@ values. The names in `CAPITALS` are the names they get in GitHub.
      database password. If the password has characters like `@`, `#` or `/`, percent-encode them (for example `@`
      becomes `%40`). This is `SUPABASE_DB_URL`. Use the session pooler: GitHub's runners cannot reach the direct
      address, which is IPv6.
-4. Once only: supabase.com → your avatar → **Account** → **Access Tokens** → Generate new token, named `github-deploy`:
-   `SUPABASE_ACCESS_TOKEN`.
+4. Two access tokens (supabase.com → your avatar → **Account** → **Access Tokens** → Generate new token). A token can be
+   limited to chosen projects, and a token without a project answers that project's function and Auth calls with
+   `403 … necessary privileges`. So:
+   - `github-deploy-staging`: the staging project only. This is staging's `SUPABASE_ACCESS_TOKEN`.
+   - `github-deploy-production`: the production project **and** the staging project (verify:config reads staging to
+     compare). This is production's `SUPABASE_ACCESS_TOKEN`.
+
+   Check a token with `pnpm exec supabase projects list` after setting `$env:SUPABASE_ACCESS_TOKEN`: it lists the
+   projects the token reaches.
 
 ## 2. Cloudflare Pages
 
@@ -123,6 +130,9 @@ Leave **Deployment branches** at "No restriction": previews come from PR branche
 | `OPEN_SIGNUPS`             | `true` (set `false` to close sign-ups)                |
 
 ## 5. Load the SRD into both projects
+
+**Not yet: wait until step 6 has deployed to that project.** Before that, the project has no tables and the import stops
+with `Could not find the table 'public.srd_weapons'` (nothing is written).
 
 The migrations create the tables, and the SRD rows come from `pnpm srd:import`. For each project, run this on your
 machine with that project's URL and its **secret (service role)** key. The key is only used for this one command and
