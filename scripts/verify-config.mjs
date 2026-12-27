@@ -1,8 +1,8 @@
 // P7-1: pnpm verify:config — the security configuration of staging and production, side by side.
 //
 // For each project it reads, through the Management API's SQL endpoint: every table in public with its row level
-// security switches, every policy on public and storage tables, the table grants and function EXECUTE grants that anon
-// and authenticated hold, and the applied migrations. It then fails when
+// security switches, every policy on public and storage tables, the table grants and function EXECUTE grants that anon,
+// authenticated and service_role hold, and the applied migrations. It then fails when
 //   - a table in public has row level security off (in either project), or
 //   - the two projects differ in any of the above, or
 //   - either project's Auth settings differ from supabase/auth/settings.json.
@@ -37,7 +37,7 @@ select json_build_object(
       from pg_class c join pg_namespace n on n.oid = c.relnamespace,
         aclexplode(coalesce(c.relacl, acldefault((case c.relkind when 'S' then 's' else 'r' end)::"char", c.relowner))) a
       where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'S')) t
-    where t.g in ('anon', 'authenticated', 'PUBLIC')),
+    where t.g in ('anon', 'authenticated', 'service_role', 'PUBLIC')),
   'functions', (
     select coalesce(json_agg(f order by f->>'fn'), '[]') from (
       select json_build_object('fn', p.oid::regprocedure::text, 'definer', p.prosecdef, 'execute', (
@@ -45,7 +45,7 @@ select json_build_object(
           select case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end as g
           from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
           where a.privilege_type = 'EXECUTE') x
-        where g in ('PUBLIC', 'anon', 'authenticated'))) as f
+        where g in ('PUBLIC', 'anon', 'authenticated', 'service_role'))) as f
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public') y),
   'migrations', (
     select coalesce(json_agg(version order by version), '[]') from supabase_migrations.schema_migrations)
