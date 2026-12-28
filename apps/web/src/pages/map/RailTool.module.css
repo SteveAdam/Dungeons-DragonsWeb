@@ -1,0 +1,108 @@
+/* The prep rail's tiles: an icon over a short word, on the dark iron of the rail. On: lit wax red with a gold rim. */
+.group {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.group + .group {
+  padding-top: 0.6rem;
+  border-top: 1px solid transparent;
+  border-image: linear-gradient(90deg, transparent, var(--gold-deep), transparent) 1;
+}
+
+.groupTitle {
+  color: var(--gold);
+  font-family: var(--font-heading);
+  font-size: 0.75rem;
+  letter-spacing: 0.16em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.tiles > * {
+  flex: 1 0 4.75rem;
+}
+
+.tool {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-width: 0;
+  min-height: 3.4rem;
+  padding: 0.3rem 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 0.6rem;
+  background: transparent;
+  color: var(--paper);
+  font-family: var(--font-heading);
+  font-size: 0.9rem;
+  line-height: 1.1;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s,
+    box-shadow 0.2s;
+}
+
+.tool > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool svg {
+  font-size: 1.4rem;
+}
+
+.tool:hover:not(:disabled) {
+  border-color: var(--gold-deep);
+  background-color: var(--iron-light);
+  color: var(--ember-light);
+}
+
+.tool[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: radial-gradient(circle at 50% 30%, var(--wax-red-light), var(--wax-red) 60%, var(--wax-red-dark));
+  color: var(--ember-light);
+  box-shadow:
+    0 0 0 2px var(--wax-red-deep),
+    0 0 1.1rem var(--candle-glow),
+    inset 0 -3px 0 var(--wax-red-deep);
+}
+
+.tool:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.badge {
+  position: absolute;
+  top: 0.2rem;
+  right: 0.3rem;
+  min-width: 1rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: var(--wax-red);
+  color: var(--paper);
+  font-size: 0.7rem;
+  line-height: 1rem;
+  box-shadow: 0 0 0 2px var(--iron);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool {
+    transition: none;
+  }
+}

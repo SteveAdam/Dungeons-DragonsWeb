@@ -304,12 +304,12 @@ describe('removing members (CAM-2)', () => {
 });
 
 describe('campaign hub as a DM', () => {
-  it('shows the banner, the sealed code and the hidden map, and copies the code', async () => {
+  it('shows the DM switch on, the sealed code and the hidden map, and copies the code', async () => {
     signInAs('dm');
     const user = userEvent.setup();
     renderAt('/campaigns/c1');
 
-    expect(await screen.findByRole('note')).toHaveTextContent('DM mode');
+    expect(await screen.findByRole('switch', { name: 'DM mode' })).toBeChecked();
     const sealed = await screen.findByLabelText('Sealed invitation code');
     expect(await within(sealed).findByText('7F3A9C21')).toBeInTheDocument();
     expect(await screen.findByText('The drowned vault')).toBeInTheDocument();

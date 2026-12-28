@@ -1,13 +1,14 @@
 // P4-1: the root layout. It stays mounted while the screens inside it change, so the header, the live connection, the
 // toasts and the audio keep running across navigation.
 import { lazy, Suspense } from 'react';
-import { DoorOpen, Menu, SlidersHorizontal, Swords } from 'lucide-react';
+import { ChevronDown, DoorOpen, Menu, SlidersHorizontal, Swords } from 'lucide-react';
 import { Link, Outlet, useMatch, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/authContext';
 import { useLiveCampaign } from '../hooks/useLiveCampaign';
 import { usePartyGroups } from '../hooks/useHere';
 import { useMedia } from '../hooks/useMedia';
 import { useMembers } from '../hooks/useMembers';
+import { useMenuDismiss } from '../hooks/useMenuDismiss';
 import { usePresence, useConnectionState } from '../hooks/useRealtime';
 import { groupPresence } from '../lib/presenceGroups';
 import styles from '../App.module.css';
@@ -78,15 +79,13 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
   const signOutButton = session && (
     <button
       type="button"
-      className={`${styles.signOut} ${styles.navButton} ${styles.account} ${iconClasses.host}`}
+      className={`${styles.signOut} ${iconClasses.host}`}
       onClick={async () => {
         await signOut();
         navigate('/login');
       }}
     >
-      <span className={styles.accountSeal}>
-        <DoorOpen {...ICON_PROPS} className={iconClasses.icon} />
-      </span>
+      <DoorOpen {...ICON_PROPS} className={iconClasses.icon} />
       Sign out
     </button>
   );
@@ -102,7 +101,7 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
           {live && <SafetyControls campaignId={campaignId} />}
           {live && <WakeLockToggle />}
         </span>
-        <details className={styles.display}>
+        <details data-menu className={styles.display}>
           <summary className={`${iconClasses.host} ${styles.menuButton}`} aria-label="Menu">
             <Menu {...ICON_PROPS} className={iconClasses.icon} />
           </summary>
@@ -120,33 +119,62 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
     );
   }
 
+  // One row: the session plate (everything about the live table), the DM's switch, then the way back to the campaigns,
+  // the Display menu and your portrait. The menus close on a press outside them or Escape (useMenuDismiss).
+  const initial = (session?.user.email ?? '?').charAt(0).toUpperCase();
   return (
     <nav aria-label="Main" className={styles.nav}>
-      {live && <HeaderClock campaignId={campaignId} />}
-      {live && <MessagesButton campaignId={campaignId} />}
-      {live && <SafetyControls campaignId={campaignId} />}
+      {live && (
+        <div role="group" aria-label="This session" className={styles.plate}>
+          <HeaderClock campaignId={campaignId} />
+          <span className={styles.plateCell}>
+            <Presence campaignId={campaignId} />
+            <Connection />
+          </span>
+          <span className={styles.iconRow}>
+            <MessagesButton campaignId={campaignId} />
+            <SafetyControls campaignId={campaignId} />
+            <WakeLockToggle />
+          </span>
+        </div>
+      )}
       <DmModeIndicator />
-      {live && <Presence campaignId={campaignId} />}
-      <Connection />
-      {live && <WakeLockToggle />}
+      <span aria-hidden="true" className={styles.divider} />
       {campaigns}
-      <details className={styles.display}>
+      <details data-menu className={styles.display}>
         <summary className={`${iconClasses.host} ${styles.navButton}`}>
           <SlidersHorizontal {...ICON_PROPS} className={iconClasses.icon} />
           Display
+          <ChevronDown {...ICON_PROPS} className={styles.chevron} />
         </summary>
-        <div className={styles.displayMenu}>
+        <div className={`${styles.displayMenu} ${styles.card}`}>
+          <p className={styles.cardTitle}>Display</p>
           <DisplaySettingsControls />
           {diagnostics}
         </div>
       </details>
-      {signOutButton}
+      {session && (
+        <details data-menu className={styles.display}>
+          <summary className={styles.account} aria-label="Your account">
+            <span aria-hidden="true" className={styles.accountSeal}>
+              {initial}
+            </span>
+            <ChevronDown {...ICON_PROPS} className={styles.chevron} />
+          </summary>
+          <div className={`${styles.displayMenu} ${styles.card} ${styles.accountMenu}`}>
+            <p className={styles.cardTitle}>Signed in</p>
+            <p className={styles.who}>{session.user.email}</p>
+            {signOutButton}
+          </div>
+        </details>
+      )}
     </nav>
   );
 }
 
 export function AppShell() {
   const { session } = useAuth();
+  useMenuDismiss();
   const campaignId = useMatch('/campaigns/:campaignId/*')?.params.campaignId;
   // on a phone the header's one row is for the campaign's own buttons
   const iconOnly = useMedia('phone') && !!campaignId;

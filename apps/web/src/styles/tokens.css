@@ -38,6 +38,10 @@
   --verdigris-light: #4a7d6e;
   --verdigris-dark: #2f5348;
   --iron-light: #2c2018;
+  /* the journal's leather cover, lightest to darkest */
+  --leather-light: #5a3a22;
+  --leather: #3a2416;
+  --leather-dark: #24160c;
   --stone-light: #7a6f62;
   --stone: #4a4239;
   --stone-dark: #5d5348;
@@ -80,15 +84,16 @@
     color-mix(in srgb, var(--iron) 62%, transparent) 60%,
     color-mix(in srgb, var(--iron) 90%, transparent) 100%
   );
-  /* painted paper: the parchment picture darkens toward its torn edge, which is burnt and has a dark rim */
+  /* painted paper: the parchment picture darkens toward its torn edge, which is singed: a charred rim, browning inward */
   --paper-painted-shade: radial-gradient(
     ellipse at 50% 45%,
     transparent 55%,
     color-mix(in srgb, var(--gold-deep) 42%, transparent) 100%
   );
   --paper-painted-burn:
-    inset 0 0 2.6rem color-mix(in srgb, var(--gold-deep) 75%, transparent),
-    inset 0 0 0.4rem color-mix(in srgb, var(--ink) 80%, transparent);
+    inset 0 0 1.4rem color-mix(in srgb, var(--ink) 95%, transparent),
+    inset 0 0 3.75rem color-mix(in srgb, var(--gold-deep) 70%, transparent), inset 0 0 0.25rem var(--iron);
+  --paper-ragged-filter: url(#paper-ragged-edge);
   --paper-inset: inset 0 0 2.5rem color-mix(in srgb, var(--gold-dark) 35%, transparent);
   /* aged rim: the edges of old paper darken and brown first */
   --paper-edge-burn: radial-gradient(
@@ -218,6 +223,7 @@
   --paper-edge-burn: none;
   --paper-edge-filter: none;
   --paper-torn-filter: none;
+  --paper-ragged-filter: none;
   --texture-brick: none;
   --texture-grain: none;
   --candle-glow: transparent;

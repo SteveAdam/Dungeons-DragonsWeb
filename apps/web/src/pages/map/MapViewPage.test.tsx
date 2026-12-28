@@ -425,13 +425,12 @@ describe('map view as a player (acceptance 2)', () => {
     expect(await screen.findByRole('complementary', { name: 'Pin: The Drowned Rat' })).toBeInTheDocument();
   });
 
-  it('has no DM tools, no DM switch and no DM badge', async () => {
+  it('has no DM tools and no DM switch', async () => {
     signInAs('player');
     renderMap();
     await screen.findByTestId('map');
     expect(screen.queryByRole('toolbar', { name: 'Map tools' })).not.toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: /DM mode/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('note', { name: 'DM mode is on' })).not.toBeInTheDocument();
   });
 
   it('is told plainly when the map is hidden or gone', async () => {
@@ -444,11 +443,11 @@ describe('map view as a player (acceptance 2)', () => {
 });
 
 describe('map view as a DM (acceptance 1)', () => {
-  it('shows hidden pins, the DM badge, and a breadcrumb back to the campaign', async () => {
+  it('shows hidden pins, the DM switch on, and a breadcrumb back to the campaign', async () => {
     signInAs('dm');
     renderMap();
     expect(await screen.findByRole('button', { name: 'pin: Smugglers’ cave' })).toBeInTheDocument();
-    expect(screen.getByRole('note', { name: 'DM mode is on' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'DM mode' })).toBeChecked();
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(crumbs).getByRole('link', { name: 'The Sunken Crown' })).toBeInTheDocument();
     expect(within(crumbs).getByText('Port Vellum')).toHaveAttribute('aria-current', 'page');
@@ -555,7 +554,7 @@ describe('DM previewing as a player (acceptance 3)', () => {
     expect(pinsApi.listPins).toHaveBeenLastCalledWith('m1', { includeHidden: false });
     expect(mapsApi.getMap).toHaveBeenLastCalledWith('m1', { includeHidden: false });
     expect(screen.queryByRole('toolbar', { name: 'Map tools' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('note', { name: 'DM mode is on' })).not.toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'DM mode' })).not.toBeChecked();
 
     await user.click(screen.getByRole('button', { name: 'pin: The Drowned Rat' }));
     expect(screen.queryByRole('textbox', { name: /DM notes/ })).not.toBeInTheDocument();
@@ -733,6 +732,7 @@ describe('layered maps (P3-1)', () => {
       <QueryClientProvider client={client}>
         <AuthContext.Provider value={{ session: sessionOf(me), loading: false, signOut: async () => {} }}>
           <MemoryRouter initialEntries={['/campaigns/c1/maps/m-hut']}>
+            <DmModeIndicator />
             <Routes>
               <Route path="/campaigns/:campaignId/maps/:mapId" element={<MapViewPage />} />
             </Routes>

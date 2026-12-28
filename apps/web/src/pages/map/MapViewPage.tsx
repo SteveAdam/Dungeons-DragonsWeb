@@ -22,7 +22,8 @@ import {
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ErrorNotice } from '../../components/ErrorNotice';
-import { Button, Cell, ICON_PROPS, iconClasses, IconLink, PageGrid, Tag, Toggle } from '../../components/ui';
+import { RailGroup, RailTool } from './RailTool';
+import { Cell, ICON_PROPS, IconLink, PageGrid, Tag } from '../../components/ui';
 import { friendlyMessage, toDataError } from '../../data/errors';
 import type { Member } from '../../data/members';
 import type { PingMute } from '../../data/pings';
@@ -188,7 +189,7 @@ function MapView() {
   const { campaignId = '', mapId = '' } = useParams();
   const navigate = useNavigate();
   const campaign = useCampaign(campaignId);
-  const { isDm, dmMode, setDmMode } = useDmMode(campaignId);
+  const { isDm, dmMode } = useDmMode(campaignId);
   useShowDmIndicator(dmMode);
   // P4-2: the DM runs the game in table mode (no editing tools or panels, the tracker beside the map) and prepares in
   // prep mode. Everyone else already has the table view.
@@ -392,6 +393,12 @@ function MapView() {
   const [pingNote, setPingNote] = useState<string | null>(null);
   const reducedMotion = usePrefersReducedMotion();
   const pinging = tool === 'ping' && canPing;
+  const toolHint =
+    placing || spawning
+      ? 'Click the map to place it'
+      : drawing || drawingZone
+        ? 'Click the centre, then the edge'
+        : null;
   const pingAt = async (point: ImagePoint) => {
     const result = await sendPing(point);
     if (!result) return setPingNote('Pings need a live connection to the table.');
@@ -730,174 +737,146 @@ function MapView() {
             }}
           />
         )}
-        {isDm && <Toggle checked={dmMode} onChange={setDmMode} label="DM mode" />}
       </Cell>
 
-      {/* the tool rail: DM tools, then the view tools; a row of its own on narrower screens */}
-      <Cell span={table ? 12 : 2} spanMd={6} className={`${styles.rail} ${table ? styles.railRow : ''}`}>
+      {/* the candlelit prep rail: the DM's tools in groups, then the view tools; a row of its own at the table and on
+          narrower screens */}
+      <Cell span={table ? 12 : 2} spanMd={6} className={`${styles.rail} ${table ? styles.railRow : styles.prepRail}`}>
         {dmMode && !table && (
           <div role="toolbar" aria-label="Map tools" className={styles.tools}>
-            <Button
-              variant={placing ? 'primary' : 'ghost'}
-              aria-pressed={placing}
-              className={iconClasses.host}
-              onClick={() => {
-                setLayers(l => ({ ...l, pins: true }));
-                toggleTool('pin');
-              }}
-            >
-              <MapPinPlus {...ICON_PROPS} className={iconClasses.icon} />
-              {placing ? 'Click the map to place it' : 'Add pin'}
-            </Button>
-            <Button
-              variant={drawing ? 'primary' : 'ghost'}
-              aria-pressed={drawing}
-              className={iconClasses.host}
-              onClick={() => {
-                setLayers(l => ({ ...l, regions: true }));
-                toggleTool('region');
-              }}
-            >
-              <CircleDashed {...ICON_PROPS} className={iconClasses.icon} />
-              {drawing ? 'Click the centre, then the edge' : 'Add region'}
-            </Button>
-            <Button
-              variant={spawning ? 'primary' : 'ghost'}
-              aria-pressed={spawning}
-              className={iconClasses.host}
-              onClick={() => toggleTool('spawn')}
-            >
-              <PawPrint {...ICON_PROPS} className={iconClasses.icon} />
-              {spawning ? 'Click the map to place it' : 'Add spawn pin'}
-            </Button>
-            <Button
-              variant={drawingZone ? 'primary' : 'ghost'}
-              aria-pressed={drawingZone}
-              className={iconClasses.host}
-              onClick={() => toggleTool('weather')}
-            >
-              <CloudSun {...ICON_PROPS} className={iconClasses.icon} />
-              {drawingZone ? 'Click the centre, then the edge' : 'Draw weather zone'}
-            </Button>
-            <Button
-              variant={selection?.kind === 'weather' ? 'primary' : 'ghost'}
-              aria-pressed={selection?.kind === 'weather'}
-              className={iconClasses.host}
-              onClick={() => setSelection(s => (s?.kind === 'weather' ? null : { kind: 'weather' }))}
-            >
-              <Thermometer {...ICON_PROPS} className={iconClasses.icon} />
-              Weather
-            </Button>
-            <Button
-              variant={fogTools ? 'primary' : 'ghost'}
-              aria-pressed={fogTools}
-              className={iconClasses.host}
-              onClick={() => {
-                setFogTools(v => !v);
-                setBrushMode(null);
-                setTool(null);
-              }}
-            >
-              <EyeOff {...ICON_PROPS} className={iconClasses.icon} />
-              Fog of war
-            </Button>
-            <Button
-              variant={selection?.kind === 'settings' ? 'primary' : 'ghost'}
-              aria-pressed={selection?.kind === 'settings'}
-              className={iconClasses.host}
-              onClick={() => setSelection(s => (s?.kind === 'settings' ? null : { kind: 'settings' }))}
-            >
-              <Settings2 {...ICON_PROPS} className={iconClasses.icon} />
-              Map settings
-            </Button>
-            <Button
-              variant="ghost"
-              className={iconClasses.host}
-              disabled={setVisible.isPending}
-              onClick={() => setVisible.mutate({ mapId: current.id, visible: !current.visibleToPlayers })}
-            >
-              {current.visibleToPlayers ? (
-                <Eye {...ICON_PROPS} className={iconClasses.icon} />
-              ) : (
-                <EyeOff {...ICON_PROPS} className={iconClasses.icon} />
-              )}
-              {current.visibleToPlayers ? 'Map visible to players' : 'Map hidden from players'}
-            </Button>
+            <RailGroup title="Place">
+              <RailTool
+                icon={MapPinPlus}
+                label="Pin"
+                name="Add pin"
+                pressed={placing}
+                onClick={() => {
+                  setLayers(l => ({ ...l, pins: true }));
+                  toggleTool('pin');
+                }}
+              />
+              <RailTool
+                icon={PawPrint}
+                label="Spawn"
+                name="Add spawn pin"
+                pressed={spawning}
+                onClick={() => toggleTool('spawn')}
+              />
+            </RailGroup>
+            <RailGroup title="Draw">
+              <RailTool
+                icon={CircleDashed}
+                label="Region"
+                name="Add region"
+                pressed={drawing}
+                onClick={() => {
+                  setLayers(l => ({ ...l, regions: true }));
+                  toggleTool('region');
+                }}
+              />
+              <RailTool
+                icon={CloudSun}
+                label="Zone"
+                name="Draw weather zone"
+                pressed={drawingZone}
+                onClick={() => toggleTool('weather')}
+              />
+              <RailTool
+                icon={EyeOff}
+                label="Fog"
+                name="Fog of war"
+                pressed={fogTools}
+                onClick={() => {
+                  setFogTools(v => !v);
+                  setBrushMode(null);
+                  setTool(null);
+                }}
+              />
+              <RailTool
+                icon={Thermometer}
+                label="Weather"
+                pressed={selection?.kind === 'weather'}
+                onClick={() => setSelection(s => (s?.kind === 'weather' ? null : { kind: 'weather' }))}
+              />
+            </RailGroup>
+            <RailGroup title="Map">
+              <RailTool
+                icon={Settings2}
+                label="Map"
+                name="Map settings"
+                pressed={selection?.kind === 'settings'}
+                onClick={() => setSelection(s => (s?.kind === 'settings' ? null : { kind: 'settings' }))}
+              />
+              <RailTool
+                icon={current.visibleToPlayers ? Eye : EyeOff}
+                label={current.visibleToPlayers ? 'Visible' : 'Hidden'}
+                name={current.visibleToPlayers ? 'Map visible to players' : 'Map hidden from players'}
+                disabled={setVisible.isPending}
+                onClick={() => setVisible.mutate({ mapId: current.id, visible: !current.visibleToPlayers })}
+              />
+            </RailGroup>
             {!current.visibleToPlayers && <Tag>Players cannot see this map</Tag>}
           </div>
         )}
 
         <div role="toolbar" aria-label="View" className={toolStyles.viewBar}>
-          <Button
-            variant={measuring ? 'primary' : 'ghost'}
-            aria-pressed={measuring}
-            className={iconClasses.host}
-            onClick={() => {
-              if (measuring) setRoute([]);
-              toggleTool('measure');
-            }}
-          >
-            <Ruler {...ICON_PROPS} className={iconClasses.icon} />
-            {measuring ? 'Stop measuring' : 'Measure'}
-          </Button>
-          {dmMode && !table && (
-            <Button
-              variant={calibrating ? 'primary' : 'ghost'}
-              aria-pressed={calibrating}
-              className={iconClasses.host}
-              onClick={() => toggleTool('calibrate')}
-            >
-              <Scaling {...ICON_PROPS} className={iconClasses.icon} />
-              {calibrating ? 'Stop calibrating' : 'Calibrate scale'}
-            </Button>
-          )}
-          {dmMode && (
-            <Button
-              variant={planning ? 'primary' : 'ghost'}
-              aria-pressed={planning}
-              className={iconClasses.host}
-              onClick={() => toggleTool('travel')}
-            >
-              <Footprints {...ICON_PROPS} className={iconClasses.icon} />
-              {planning ? 'Close travel' : 'Travel'}
-            </Button>
-          )}
-          {dmMode && (
-            <Button
-              variant={lighting ? 'primary' : 'ghost'}
-              aria-pressed={lighting}
-              className={iconClasses.host}
-              onClick={() => toggleTool('lights')}
-            >
-              <Lightbulb {...ICON_PROPS} className={iconClasses.icon} />
-              {lighting ? 'Close light' : 'Light'}
-            </Button>
-          )}
-          {dmMode && (
-            <Button
-              variant={trapping ? 'primary' : 'ghost'}
-              aria-pressed={trapping}
-              className={iconClasses.host}
-              onClick={() => toggleTool('traps')}
-            >
-              <ShieldAlert {...ICON_PROPS} className={iconClasses.icon} />
-              {trapping ? 'Close traps' : waitingTraps > 0 ? `Traps (${waitingTraps} waiting)` : 'Traps'}
-            </Button>
-          )}
-          {canPing && !shell && (
-            <Button
-              variant={pinging ? 'primary' : 'ghost'}
-              aria-pressed={pinging}
-              className={iconClasses.host}
+          <RailGroup title={table ? 'Table' : 'Measure'}>
+            <RailTool
+              icon={Ruler}
+              label="Measure"
+              pressed={measuring}
               onClick={() => {
-                setPingNote(null);
-                toggleTool('ping');
+                if (measuring) setRoute([]);
+                toggleTool('measure');
               }}
-            >
-              <Radio {...ICON_PROPS} className={iconClasses.icon} />
-              {pinging ? 'Stop pinging' : 'Ping'}
-            </Button>
-          )}
+            />
+            {dmMode && !table && (
+              <RailTool
+                icon={Scaling}
+                label="Scale"
+                name="Calibrate scale"
+                pressed={calibrating}
+                onClick={() => toggleTool('calibrate')}
+              />
+            )}
+            {dmMode && (
+              <RailTool icon={Footprints} label="Travel" pressed={planning} onClick={() => toggleTool('travel')} />
+            )}
+            {dmMode && (
+              <RailTool icon={Lightbulb} label="Light" pressed={lighting} onClick={() => toggleTool('lights')} />
+            )}
+            {dmMode && (
+              <RailTool
+                icon={ShieldAlert}
+                label="Traps"
+                name={trapping ? 'Close traps' : waitingTraps > 0 ? `Traps (${waitingTraps} waiting)` : 'Traps'}
+                pressed={trapping}
+                badge={waitingTraps > 0 ? waitingTraps : undefined}
+                onClick={() => toggleTool('traps')}
+              />
+            )}
+            {canPing && !shell && (
+              <RailTool
+                icon={Radio}
+                label="Ping"
+                name={pinging ? 'Stop pinging' : 'Ping'}
+                pressed={pinging}
+                onClick={() => {
+                  setPingNote(null);
+                  toggleTool('ping');
+                }}
+              />
+            )}
+            {table && (
+              <RailTool
+                icon={Shield}
+                label="Tokens"
+                name="Group tokens"
+                pressed={showTokens}
+                onClick={() => setShowTokens(v => !v)}
+              />
+            )}
+          </RailGroup>
           {mutedMe && <p className={toolStyles.pingNote}>The DM has muted your pings for this session.</p>}
           {dmMode && (
             <PingMenu
@@ -908,19 +887,6 @@ function MapView() {
               error={mutePlayer.error}
               onMute={(userId, muted) => mutePlayer.mutate({ userId, muted })}
             />
-          )}
-          {table && (
-            <>
-              <Button
-                variant={showTokens ? 'primary' : 'ghost'}
-                aria-pressed={showTokens}
-                className={iconClasses.host}
-                onClick={() => setShowTokens(v => !v)}
-              >
-                <Shield {...ICON_PROPS} className={iconClasses.icon} />
-                Group tokens
-              </Button>
-            </>
           )}
           {!table && (
             <LayersMenu
@@ -947,6 +913,13 @@ function MapView() {
       </Cell>
 
       <Cell span={table ? 12 : 10} spanMd={6} className={styles.body}>
+        {/* what the tool in hand wants next, over the map */}
+        {toolHint && (
+          <p role="status" className={styles.toolHint}>
+            <span aria-hidden="true" className={styles.hintDot} />
+            {toolHint}
+          </p>
+        )}
         {measuring && (
           <MeasureBar
             points={route}

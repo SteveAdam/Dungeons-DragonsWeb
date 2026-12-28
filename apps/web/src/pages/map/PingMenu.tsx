@@ -17,7 +17,7 @@ export interface PingMenuProps {
 
 export function PingMenu({ players, mutes, pingsEnabled, busy, error, onMute }: PingMenuProps) {
   return (
-    <details className={toolStyles.layers}>
+    <details data-menu className={toolStyles.layers}>
       <summary className={iconClasses.host}>
         <Radio {...ICON_PROPS} className={iconClasses.icon} />
         Pings

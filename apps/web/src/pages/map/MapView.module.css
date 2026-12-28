@@ -47,12 +47,83 @@
   align-items: stretch;
 }
 
-.rail > [role='toolbar'] > button {
-  justify-content: flex-start;
+/* In prep it is the candlelit rail: dark iron with a gold edge, its tools in groups, kept in view as the map scrolls. */
+.prepRail {
+  position: sticky;
+  top: 1rem;
+  gap: 0.6rem;
+  padding: 0.75rem 0.6rem;
+  border: 1px solid var(--gold-deep);
+  border-radius: 0.5rem;
+  background: linear-gradient(90deg, var(--iron), var(--iron-light) 160%);
+  box-shadow:
+    inset -3px 0 0 color-mix(in srgb, var(--gold) 18%, transparent),
+    0.25rem 0 1rem var(--shadow);
+}
+
+.prepRail > [role='toolbar'] {
+  gap: 0.6rem;
+}
+
+/* two tiles to a row down the rail */
+.prepRail [role='group'] > :last-child {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.prepRail > [role='toolbar'] + [role='toolbar'] {
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--gold-deep);
+}
+
+/* What the tool in hand wants next: a lit pill over the top of the map, so the map does not move when a tool is picked. */
+.toolHint {
+  position: absolute;
+  z-index: 1050;
+  top: 1rem;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  pointer-events: none;
+  margin: 0;
+  padding: 0.6rem 1.1rem;
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--iron) 94%, transparent);
+  box-shadow: 0 0.4rem 1.5rem var(--shadow);
+  color: var(--paper);
+  font-family: var(--font-heading);
+  font-size: 1rem;
+}
+
+.hintDot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--ember);
+  box-shadow: 0 0 0.6rem var(--ember);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hintDot {
+    animation: none;
+  }
 }
 
 .body {
+  position: relative;
   display: grid;
+  align-content: start;
   gap: 0.75rem;
   min-width: 0;
 }
@@ -66,6 +137,19 @@
   .rail > [role='toolbar'] {
     flex-direction: row;
     align-items: center;
+  }
+
+  .prepRail {
+    position: static;
+  }
+
+  .prepRail [role='group'] > :last-child {
+    display: flex;
+  }
+
+  .prepRail > [role='toolbar'] + [role='toolbar'] {
+    padding-top: 0;
+    border-top: 0;
   }
 }
 
@@ -525,4 +609,11 @@
   color: var(--ink-faded);
   font-size: 0.95rem;
   font-style: italic;
+}
+
+/* the "players cannot see this map" tag wraps to the rail's width */
+.prepRail .tools > :not([role='group']) {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
 }

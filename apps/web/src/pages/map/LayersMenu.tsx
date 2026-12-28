@@ -27,7 +27,7 @@ export function LayersMenu({ layers, onChange, gridAvailable, regions }: Props) 
   const terrains = [...new Set(regions.map(r => r.terrain))] as Terrain[];
   const weathers = [...new Set(regions.map(r => r.weather))] as Weather[];
   return (
-    <details className={styles.layers}>
+    <details data-menu className={styles.layers}>
       <summary className={iconClasses.host}>
         <Layers {...ICON_PROPS} className={iconClasses.icon} />
         Layers

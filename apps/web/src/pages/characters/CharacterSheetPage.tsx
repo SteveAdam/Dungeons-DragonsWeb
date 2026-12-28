@@ -17,18 +17,7 @@ import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { OddsPopup, type OddsCheck } from '../../components/odds/OddsPopup';
-import {
-  Cell,
-  ICON_PROPS,
-  IconLink,
-  Input,
-  PageGrid,
-  Paper,
-  RibbonTabs,
-  SectionTitle,
-  Tag,
-  Toggle,
-} from '../../components/ui';
+import { Cell, ICON_PROPS, IconLink, Input, PageGrid, Paper, RibbonTabs, SectionTitle, Tag } from '../../components/ui';
 import { friendlyMessage } from '../../data/errors';
 import { rollForCharacter, type CharacterRollRequest } from '../../data/rolls';
 import { ClockWidget } from '../../components/ClockWidget';
@@ -87,7 +76,7 @@ export function CharacterSheetPage() {
   const navigate = useNavigate();
   const activeTab = tab ?? 'sheet';
   const campaign = useCampaign(campaignId);
-  const { isDm, dmMode, setDmMode } = useDmMode(campaignId);
+  const { dmMode } = useDmMode(campaignId);
   useShowDmIndicator(dmMode);
   const character = useCharacter(characterId);
   const effects = useCharacterEffects(characterId);
@@ -224,7 +213,6 @@ export function CharacterSheetPage() {
         {owner && <span className={styles.player}>{`Played by ${owner.displayName}`}</span>}
         {data.ownerId === null && <span className={styles.player}>No player</span>}
         {readOnly && <Tag>Spectator: you can read, not change</Tag>}
-        {isDm && <Toggle checked={dmMode} onChange={setDmMode} label="DM mode" />}
       </Cell>
       {dmMode && (
         // the DM's desk row: the clock beside the short rest strip, each on its own parchment (P6-3: rests for

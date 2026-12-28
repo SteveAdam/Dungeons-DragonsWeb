@@ -16,7 +16,7 @@ import {
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ErrorNotice } from '../components/ErrorNotice';
-import { Band, Cell, Dice, IconLink, PageGrid, Paper, RibbonTabs, Toggle } from '../components/ui';
+import { Band, Cell, IconLink, PageGrid, RibbonTabs } from '../components/ui';
 import { toDataError } from '../data/errors';
 import { ClockWidget } from '../components/ClockWidget';
 import { WeatherCard } from '../components/WeatherCard';
@@ -28,6 +28,7 @@ import { useAuth } from '../auth/authContext';
 import { useCharacters } from '../hooks/useCharacters';
 import { useCampaign, useInviteCode } from '../hooks/useCampaigns';
 import { useDmMode } from '../hooks/useDmMode';
+import { useMedia } from '../hooks/useMedia';
 import { useMembers } from '../hooks/useMembers';
 import { useCalendar } from '../hooks/useCalendar';
 import { calendarClock } from '../lib/gameClock';
@@ -72,7 +73,8 @@ export function CampaignHubPage() {
   const characters = useCharacters(campaignId);
   const myCharacter = characters.data?.find(c => c.ownerId === session?.user.id);
   const members = useMembers(campaignId);
-  const { isDm, dmMode, setDmMode } = useDmMode(campaignId);
+  const { isDm, dmMode } = useDmMode(campaignId);
+  const wide = useMedia('desk');
   const invite = useInviteCode(campaignId, dmMode);
   useShowDmIndicator(dmMode);
   // P4-11: coming from the list of campaigns, open the tab this person left; a plain address opens what it says
@@ -142,9 +144,7 @@ export function CampaignHubPage() {
         minute: '2-digit',
       })
     : null;
-  // In DM mode the desk (invitation and clock) takes the right third of the grid, two rows tall; the DM's controls sit
-  // under the chronicle. Without the desk the chronicle spans the page.
-  const desk = dmMode;
+  // P4-11: in the phone shell a tab opens on its own contents; the title page stays on the campaign's own address
   const compact = !!shell && tab !== undefined;
 
   return (
@@ -156,127 +156,120 @@ export function CampaignHubPage() {
           </IconLink>
         </Cell>
 
-        {/* The chronicle spread: the campaign's title page, left-aligned on the grid. In the phone shell a tab opens on
-            its own contents instead (P4-11): the title page stays on the campaign's own address. */}
-        {compact ? (
-          <h1 className="visually-hidden">{campaign.data.name}</h1>
-        ) : (
-          <Cell as="header" span={desk ? 8 : 12} spanMd={6} className={styles.spreadCell}>
-            <Paper className={styles.spread}>
-              <p className={styles.kicker}>The chronicle of</p>
-              <h1 className={styles.name}>{campaign.data.name}</h1>
-              <p aria-hidden="true" className={styles.ornament}>
-                <span>✦</span>
-              </p>
-              <ul className={styles.chips} aria-label="About this campaign">
-                <li>{`D&D 5e · ${campaign.data.rulesEdition} rules`}</li>
-                <li>{memberLabel}</li>
-                <li>{calendarClock(campaign.data.gameSeconds, calendar.data)}</li>
-              </ul>
-            </Paper>
-            <Dice style={{ left: '-0.5rem', bottom: '-1.2rem', transform: 'rotate(-14deg)' }} />
-          </Cell>
-        )}
-
-        {desk && (
-          <Cell as="aside" span={4} spanMd={6} aria-label="DM desk" className={styles.desk}>
-            <SealedInviteCard code={invite.data ?? null} loading={invite.isPending} error={invite.error} />
-            <ClockWidget campaignId={campaignId} />
-          </Cell>
-        )}
-
-        {isDm && (
-          // the switches sit on parchment: ink text never goes straight onto the brick
-          <Cell span={desk ? 8 : 12} spanMd={6} className={styles.rulesCell}>
-            <Paper as="section" texture="flat" aria-label="DM controls" className={styles.rules}>
-              <div className={styles.dmSwitch}>
-                <Toggle checked={dmMode} onChange={setDmMode} label="DM mode" />
-                <p className={styles.dmHint}>
-                  {dmMode ? 'Switch off to see exactly what players see.' : 'You are previewing the player view.'}
-                </p>
-              </div>
-              {dmMode && (
-                <div className={styles.dmSwitch}>
-                  <IconLink to={`/campaigns/${campaignId}/settings`} icon={Settings}>
-                    Campaign settings
-                  </IconLink>
-                  <p className={styles.dmHint}>Members, the rules of your table, and the danger zone.</p>
-                </div>
-              )}
-              {dmMode && (
-                <div className={styles.dmSwitch}>
-                  <IconLink to={`/campaigns/${campaignId}/combat/new`} icon={Swords}>
-                    New encounter
-                  </IconLink>
-                  <p className={styles.dmHint}>Build a fight from the party and the library, and start it.</p>
-                </div>
-              )}
-            </Paper>
-          </Cell>
-        )}
-
-        {!compact && (
-          <Cell>
-            <Band
-              items={[
-                nextSession ? `Next session: ${nextSession}` : null,
-                `In the world it is ${calendarClock(campaign.data.gameSeconds, calendar.data)}`,
-              ]}
+        {/* The campaign journal: a leather cover open on two pages, the chronicle on the left and the chosen section on
+            the right, with cloth bookmarks down its side (a row along the top on narrower screens). */}
+        <Cell className={styles.journalCell}>
+          {compact && <h1 className="visually-hidden">{campaign.data.name}</h1>}
+          <div className={`${styles.journal} ${compact ? styles.single : ''}`}>
+            <span aria-hidden="true" className={styles.ribbon} />
+            <RibbonTabs
+              aria-label="Campaign sections"
+              variant="bookmark"
+              orientation={wide ? 'vertical' : 'horizontal'}
+              className={styles.marks}
+              tabs={dmMode ? [...TABS, HANDOUTS_TAB, LIBRARY_TAB] : [...TABS]}
+              value={activeTab}
+              onChange={id => navigate(`/campaigns/${campaignId}/${id}`)}
             />
-          </Cell>
-        )}
+            <div className={styles.pages}>
+              {!compact && (
+                <section aria-label="The chronicle" className={`${styles.leaf} ${styles.left}`}>
+                  <p className={styles.kicker}>The chronicle of</p>
+                  <h1 className={styles.name}>{campaign.data.name}</h1>
+                  <ul className={styles.chips} aria-label="About this campaign">
+                    <li>{`D&D 5e · ${campaign.data.rulesEdition} rules`}</li>
+                    <li>{memberLabel}</li>
+                    <li>{calendarClock(campaign.data.gameSeconds, calendar.data)}</li>
+                  </ul>
+                  <Band
+                    items={[
+                      nextSession ? `Next session: ${nextSession}` : null,
+                      `In the world it is ${calendarClock(campaign.data.gameSeconds, calendar.data)}`,
+                    ]}
+                  />
 
-        {myCharacter && !compact && (
-          <Cell>
-            <WeatherCard campaignId={campaignId} characterId={myCharacter.id} suggestHazards={dmMode} />
-          </Cell>
-        )}
+                  {dmMode && (
+                    <div aria-label="DM desk" role="group" className={styles.desk}>
+                      <SealedInviteCard code={invite.data ?? null} loading={invite.isPending} error={invite.error} />
+                      <ClockWidget campaignId={campaignId} />
+                      <ul className={styles.dmLinks} aria-label="DM controls">
+                        <li>
+                          <IconLink to={`/campaigns/${campaignId}/settings`} icon={Settings}>
+                            Campaign settings
+                          </IconLink>
+                          <span className={styles.dmHint}>Members, the rules of your table, and the danger zone.</span>
+                        </li>
+                        <li>
+                          <IconLink to={`/campaigns/${campaignId}/combat/new`} icon={Swords}>
+                            New encounter
+                          </IconLink>
+                          <span className={styles.dmHint}>
+                            Build a fight from the party and the library, and start it.
+                          </span>
+                        </li>
+                      </ul>
+                    </div>
+                  )}
+                  {isDm && !dmMode && (
+                    <p className={styles.dmHint}>
+                      You are previewing the player view. Switch DM mode on to see it all.
+                    </p>
+                  )}
 
-        {dmMode && (
-          <Cell>
-            <details className={styles.hazards} open={hazardsOpen} onToggle={e => setHazardsOpen(e.currentTarget.open)}>
-              <summary>Hazards: falls, suffocation, cold, heat, thirst and hunger</summary>
-              {hazardsOpen && (
-                <Suspense fallback={<p>Loading the hazards…</p>}>
-                  <HazardsPanel campaignId={campaignId} initial={suggested ?? 'fall'} />
-                </Suspense>
+                  {myCharacter && (
+                    <WeatherCard campaignId={campaignId} characterId={myCharacter.id} suggestHazards={dmMode} />
+                  )}
+
+                  {dmMode && (
+                    <details
+                      className={styles.hazards}
+                      open={hazardsOpen}
+                      onToggle={e => setHazardsOpen(e.currentTarget.open)}
+                    >
+                      <summary>Hazards: falls, suffocation, cold, heat, thirst and hunger</summary>
+                      {hazardsOpen && (
+                        <Suspense fallback={<p>Loading the hazards…</p>}>
+                          <HazardsPanel campaignId={campaignId} initial={suggested ?? 'fall'} />
+                        </Suspense>
+                      )}
+                    </details>
+                  )}
+                  <p aria-hidden="true" className={styles.folio}>
+                    ✦
+                  </p>
+                </section>
               )}
-            </details>
-          </Cell>
-        )}
 
-        <Cell>
-          <RibbonTabs
-            aria-label="Campaign sections"
-            tabs={dmMode ? [...TABS, HANDOUTS_TAB, LIBRARY_TAB] : [...TABS]}
-            value={activeTab}
-            onChange={id => navigate(`/campaigns/${campaignId}/${id}`)}
-          />
-          <Paper as="section" texture="flat" role="tabpanel" aria-label={tabLabel} className={styles.panel}>
-            {activeTab === 'maps' && <MapsTab campaignId={campaignId} includeHidden={dmMode} />}
-            {activeTab === 'characters' && <CharactersTab campaignId={campaignId} />}
-            {activeTab === 'party' && (
-              <>
-                <PartyTab campaignId={campaignId} dmMode={dmMode} />
-                <IconLink to={`/campaigns/${campaignId}/combats`} icon={Swords}>
-                  Past combats
-                </IconLink>
-              </>
-            )}
-            {activeTab === 'entities' && <CodexTab campaignId={campaignId} dmMode={dmMode} />}
-            {activeTab === 'people' && <PeopleTab campaignId={campaignId} canManage={dmMode} />}
-            {activeTab === 'notes' && <NotesTab campaignId={campaignId} dmMode={dmMode} />}
-            {activeTab === 'calendar' && <CalendarTab campaignId={campaignId} dmMode={dmMode} />}
-            {activeTab === 'web' && (
-              <div className={styles.webTab}>
-                <p>Every NPC, place, faction and secret in the codex, and how they are tied together.</p>
-                <IconLink to={`/campaigns/${campaignId}/graph`} icon={Waypoints}>
-                  Open the relationship web
-                </IconLink>
-              </div>
-            )}
-            {activeTab === 'handouts' && <HandoutsTab campaignId={campaignId} />}
-          </Paper>
+              <section role="tabpanel" aria-label={tabLabel} className={`${styles.leaf} ${styles.right}`}>
+                <p className={styles.kicker}>Section</p>
+                <h2 className={styles.section}>{tabLabel}</h2>
+                {activeTab === 'maps' && <MapsTab campaignId={campaignId} includeHidden={dmMode} />}
+                {activeTab === 'characters' && <CharactersTab campaignId={campaignId} />}
+                {activeTab === 'party' && (
+                  <>
+                    <PartyTab campaignId={campaignId} dmMode={dmMode} />
+                    <IconLink to={`/campaigns/${campaignId}/combats`} icon={Swords}>
+                      Past combats
+                    </IconLink>
+                  </>
+                )}
+                {activeTab === 'entities' && <CodexTab campaignId={campaignId} dmMode={dmMode} />}
+                {activeTab === 'people' && <PeopleTab campaignId={campaignId} canManage={dmMode} />}
+                {activeTab === 'notes' && <NotesTab campaignId={campaignId} dmMode={dmMode} />}
+                {activeTab === 'calendar' && <CalendarTab campaignId={campaignId} dmMode={dmMode} />}
+                {activeTab === 'web' && (
+                  <div className={styles.webTab}>
+                    <p>Every NPC, place, faction and secret in the codex, and how they are tied together.</p>
+                    <IconLink to={`/campaigns/${campaignId}/graph`} icon={Waypoints}>
+                      Open the relationship web
+                    </IconLink>
+                  </div>
+                )}
+                {activeTab === 'handouts' && <HandoutsTab campaignId={campaignId} />}
+              </section>
+              {!compact && <span aria-hidden="true" className={styles.spine} />}
+            </div>
+          </div>
         </Cell>
         <Cell as="p" aria-hidden="true" className={styles.motto}>
           What is hidden shall be found

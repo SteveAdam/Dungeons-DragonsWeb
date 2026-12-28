@@ -27,6 +27,20 @@
         <feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="5" seed="3" result="noise" />
         <feDisplacementMap in="SourceGraphic" in2="noise" scale="16" xChannelSelector="R" yChannelSelector="G" />
       </filter>
+      <!-- torn and singed: big uneven tears, then fine fibres along them (the painted parchment) -->
+      <filter id="paper-ragged-edge" x="-6%" y="-8%" width="112%" height="116%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.035 0.09" numOctaves="5" seed="11" result="tears" />
+        <feDisplacementMap
+          in="SourceGraphic"
+          in2="tears"
+          scale="22"
+          xChannelSelector="R"
+          yChannelSelector="G"
+          result="torn"
+        />
+        <feTurbulence type="fractalNoise" baseFrequency="0.5" numOctaves="2" seed="4" result="fibres" />
+        <feDisplacementMap in="torn" in2="fibres" scale="4" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
     </svg>
     <!--
       Terrain fills for map regions: one hand-drawn motif per terrain, in the colours from tokens.css

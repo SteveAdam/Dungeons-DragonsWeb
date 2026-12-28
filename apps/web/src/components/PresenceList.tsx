@@ -86,7 +86,7 @@ export function HeaderPresence({
   if (people.length === 0) return null;
   const shown = people.length > MOST_AVATARS ? people.slice(0, MOST_AVATARS - 1) : people;
   return (
-    <details className={shell.display}>
+    <details data-menu className={shell.display}>
       <summary className={styles.avatars} aria-label={`${people.length} at the table`}>
         {shown.map(person => (
           <Avatar key={person.userId} person={person} label={`${person.name}, ${STATUS_TEXT[person.status]}`} />
