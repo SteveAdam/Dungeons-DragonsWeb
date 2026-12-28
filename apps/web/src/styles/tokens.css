@@ -73,6 +73,22 @@
     color-mix(in srgb, var(--ink) 10%, transparent),
     transparent 50%
   );
+  /* the painted landscape behind every page, darkened toward the edges so the page on it stays readable */
+  --backdrop-vignette: radial-gradient(
+    ellipse at 50% 40%,
+    color-mix(in srgb, var(--iron) 25%, transparent) 0%,
+    color-mix(in srgb, var(--iron) 62%, transparent) 60%,
+    color-mix(in srgb, var(--iron) 90%, transparent) 100%
+  );
+  /* painted paper: the parchment picture darkens toward its torn edge, which is burnt and has a dark rim */
+  --paper-painted-shade: radial-gradient(
+    ellipse at 50% 45%,
+    transparent 55%,
+    color-mix(in srgb, var(--gold-deep) 42%, transparent) 100%
+  );
+  --paper-painted-burn:
+    inset 0 0 2.6rem color-mix(in srgb, var(--gold-deep) 75%, transparent),
+    inset 0 0 0.4rem color-mix(in srgb, var(--ink) 80%, transparent);
   --paper-inset: inset 0 0 2.5rem color-mix(in srgb, var(--gold-dark) 35%, transparent);
   /* aged rim: the edges of old paper darken and brown first */
   --paper-edge-burn: radial-gradient(
@@ -207,6 +223,8 @@
   --candle-glow: transparent;
   --desk-contours: none;
   --desk-line: transparent;
+  --paper-painted-shade: none;
+  --paper-painted-burn: none;
   --shadow: transparent;
 }
 

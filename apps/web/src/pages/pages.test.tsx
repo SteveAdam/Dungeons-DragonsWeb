@@ -127,6 +127,26 @@ describe('campaign list', () => {
     expect(link).toHaveAttribute('href', '/campaigns/c1');
   });
 
+  it('offers to continue the campaign opened last in this browser', async () => {
+    const other = { ...campaign, id: 'c2', name: 'Ashes of Attara', rulesEdition: '2014' as const };
+    vi.mocked(campaignsApi.listCampaigns).mockResolvedValue([campaign, other]);
+    useLastTabStore.setState({ tabs: {}, last: 'c2' });
+    renderAt('/campaigns');
+    const hero = await screen.findByRole('region', { name: 'Continue where you left off' });
+    expect(hero).toHaveTextContent('Ashes of Attara');
+    expect(hero).toHaveTextContent('2014 rules');
+    expect(within(hero).getByRole('link', { name: 'Open the campaign' })).toHaveAttribute('href', '/campaigns/c2');
+    // every campaign still has its own card, the hero's too
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('has no hero while there are no campaigns', async () => {
+    vi.mocked(campaignsApi.listCampaigns).mockResolvedValue([]);
+    renderAt('/campaigns');
+    await screen.findByText('No campaigns yet');
+    expect(screen.queryByRole('region', { name: 'Continue where you left off' })).not.toBeInTheDocument();
+  });
+
   it('acceptance 1: a DM creates a campaign and sees the invite code', async () => {
     signInAs('dm');
     vi.mocked(campaignsApi.listCampaigns).mockResolvedValue([]);

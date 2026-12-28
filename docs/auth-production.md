@@ -36,9 +36,15 @@ The rate limit meanings come from Supabase's "Auth rate limits" page. Check it b
 
 Supabase's built-in email provider sends **2 emails per hour** for the whole project, on every plan (Supabase docs,
 "Auth rate limits"). That is fine for staging, but with email confirmation on, a third sign-up in an hour gets no
-email. Before inviting real users to production, set up custom SMTP: Supabase → Authentication → Emails → SMTP Settings,
-with an email provider of your choice. After that, `rate_limit_email_sent` can be raised; add it to
-`supabase/auth/settings.json` once SMTP is in place.
+email. Before inviting real users to production, set up custom SMTP: Supabase → Authentication → Emails → SMTP Settings.
+
+Production sends through a Gmail account kept only for the app, with an app password (Google account → Security →
+2-Step Verification on → App passwords): host `smtp.gmail.com`, port `465`, the account's address as both username
+and sender. The app password lives only in Supabase. A domain of our own and a transactional provider can replace it
+later, if mail starts landing in spam or the group grows.
+
+SMTP and `rate_limit_email_sent` are set in the dashboard, not in `supabase/auth/settings.json`. The deploy only changes
+the keys that file lists, so it leaves them alone, and staging (which has no SMTP) keeps the built-in limit.
 
 ## Redirect URLs
 

@@ -33,6 +33,67 @@
   filter: var(--paper-torn-filter) drop-shadow(0 0.6rem 0.9rem var(--shadow));
 }
 
+/*
+ * Painted: the parchment picture instead of the drawn texture. --paper-size sets how it is scaled: the picture has dark
+ * margins at its sides, so a wide surface sets a size that pushes them past its edges.
+ */
+.painted::before {
+  background:
+    var(--paper-painted-shade),
+    url('../../assets/art/parchment.jpg') center / var(--paper-size, auto 132%) no-repeat,
+    var(--paper);
+  box-shadow: var(--paper-painted-burn);
+  /* torn all round: a fixed ragged outline, cut after the edge filter has roughened it */
+  clip-path: polygon(
+    0% 2%,
+    6% 0%,
+    14% 1.5%,
+    22% 0.3%,
+    31% 1.8%,
+    40% 0%,
+    52% 1.2%,
+    61% 0.2%,
+    70% 1.6%,
+    79% 0.4%,
+    88% 1.4%,
+    95% 0%,
+    100% 2.5%,
+    99.2% 12%,
+    100% 24%,
+    99.4% 37%,
+    100% 50%,
+    99.1% 63%,
+    100% 76%,
+    99.3% 88%,
+    100% 97%,
+    93% 100%,
+    84% 98.6%,
+    74% 100%,
+    63% 98.8%,
+    52% 100%,
+    41% 98.5%,
+    30% 100%,
+    20% 98.7%,
+    10% 100%,
+    3% 98.4%,
+    0% 99%,
+    0.8% 86%,
+    0% 73%,
+    0.6% 60%,
+    0% 47%,
+    0.9% 34%,
+    0% 21%,
+    0.7% 10%
+  );
+  /* the drop shadow is cut off by the outline, so whatever holds a painted Paper casts it (a drop-shadow filter) */
+  filter: var(--paper-edge-filter);
+}
+
+:global(:root[data-reduce-texture='true']) .painted::before {
+  background: var(--paper);
+  clip-path: none;
+}
+
 /* Flat: plain parchment for forms and dense panels, where legibility matters more than texture. */
 .plain {
   border-radius: 3px;

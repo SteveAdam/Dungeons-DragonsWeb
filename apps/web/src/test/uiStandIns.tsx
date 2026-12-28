@@ -11,7 +11,7 @@ export function Paper({
   ...rest
 }: {
   variant?: 'torn' | 'flat' | 'framed';
-  texture?: 'full' | 'flat';
+  texture?: 'full' | 'flat' | 'painted';
   as?: ElementType;
   children?: ReactNode;
 } & HTMLAttributes<HTMLElement>) {

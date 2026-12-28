@@ -66,7 +66,7 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
   const phone = useMedia('phone');
   const live = session && campaignId;
   const campaigns = (
-    <IconLink to="/campaigns" icon={Swords}>
+    <IconLink to="/campaigns" end icon={Swords} className={styles.navButton}>
       Campaigns
     </IconLink>
   );
@@ -78,13 +78,15 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
   const signOutButton = session && (
     <button
       type="button"
-      className={`${styles.signOut} ${iconClasses.host}`}
+      className={`${styles.signOut} ${styles.navButton} ${styles.account} ${iconClasses.host}`}
       onClick={async () => {
         await signOut();
         navigate('/login');
       }}
     >
-      <DoorOpen {...ICON_PROPS} className={iconClasses.icon} />
+      <span className={styles.accountSeal}>
+        <DoorOpen {...ICON_PROPS} className={iconClasses.icon} />
+      </span>
       Sign out
     </button>
   );
@@ -129,7 +131,7 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
       {live && <WakeLockToggle />}
       {campaigns}
       <details className={styles.display}>
-        <summary className={iconClasses.host}>
+        <summary className={`${iconClasses.host} ${styles.navButton}`}>
           <SlidersHorizontal {...ICON_PROPS} className={iconClasses.icon} />
           Display
         </summary>

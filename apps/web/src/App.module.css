@@ -35,6 +35,73 @@
   position: relative;
 }
 
+/*
+ * The header's own buttons (Campaigns, Display, Sign out): framed iron plates. The page you are on is lit, with a gold
+ * diamond under it. On a phone they sit in the menu and stay plain.
+ */
+.nav:not(.phoneNav) .navButton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--tap);
+  padding: 0 1rem;
+  border: 1px solid transparent;
+  color: var(--paper);
+  transition:
+    color 0.2s,
+    border-color 0.2s,
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.nav:not(.phoneNav) .navButton:hover,
+.nav:not(.phoneNav) .display[open] > .navButton {
+  border-color: var(--gold-deep);
+  background-color: var(--iron-light);
+  color: var(--gold-light);
+}
+
+.nav:not(.phoneNav) .navButton[aria-current='page'] {
+  border-color: var(--gold-dark);
+  background: linear-gradient(var(--wax-red-deep), var(--iron-light));
+  color: var(--ember-light);
+  box-shadow:
+    inset 0 0 0.75rem var(--iron),
+    0 0 0.75rem var(--candle-glow);
+}
+
+.nav:not(.phoneNav) .navButton[aria-current='page']::after {
+  position: absolute;
+  bottom: -0.4rem;
+  left: 50%;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-left: -0.28rem;
+  background: var(--gold);
+  content: '';
+  transform: rotate(45deg);
+}
+
+/* Sign out: a round seal in a framed plate, set apart from the links */
+.nav:not(.phoneNav) .account {
+  margin-left: 0.25rem;
+  padding-left: 0.35rem;
+  border-color: var(--gold-deep);
+  background-color: color-mix(in srgb, var(--iron-light) 70%, transparent);
+}
+
+.accountSeal {
+  display: inline-grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, var(--wax-red-light), var(--wax-red) 55%, var(--wax-red-deep));
+  color: var(--paper);
+}
+
 .phoneNav {
   flex: 1;
   flex-wrap: nowrap;

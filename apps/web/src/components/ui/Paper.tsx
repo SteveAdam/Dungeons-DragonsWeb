@@ -9,8 +9,9 @@ type PaperProps = {
   /**
    * "full" (default) is worn paper: noise, two stains and an inset shadow, for large surfaces.
    * "flat" is plain parchment for forms and dense panels, where legibility matters more.
+   * "painted" is the parchment picture (assets/art/parchment.jpg) with a burnt edge, for the few surfaces that lead a page.
    */
-  texture?: 'full' | 'flat';
+  texture?: 'full' | 'flat' | 'painted';
   children?: ReactNode;
   ref?: Ref<HTMLElement>;
 } & HTMLAttributes<HTMLElement>;
@@ -26,7 +27,7 @@ export function Paper({
 }: PaperProps) {
   const classes = [
     styles.paper,
-    texture === 'flat' ? styles.plain : styles.worn,
+    texture === 'flat' ? styles.plain : texture === 'painted' ? `${styles.worn} ${styles.painted}` : styles.worn,
     variant === 'torn' ? styles.torn : variant === 'framed' ? styles.framed : '',
     className ?? '',
   ]

@@ -37,6 +37,18 @@ describe('Paper', () => {
     expect(screen.getByText('Form')).toHaveAttribute('data-texture', 'flat');
   });
 
+  it('can be painted: the parchment picture on the same worn, ragged edge', () => {
+    render(
+      <Paper variant="torn" texture="painted">
+        Banner
+      </Paper>,
+    );
+    const paper = screen.getByText('Banner');
+    expect(paper).toHaveAttribute('data-texture', 'painted');
+    expect(paper).toHaveAttribute('data-variant', 'torn');
+    expect(paper.className.split(' ').length).toBeGreaterThanOrEqual(4);
+  });
+
   it('supports the framed variant', () => {
     render(<Paper variant="framed">Hero</Paper>);
     expect(screen.getByText('Hero')).toHaveAttribute('data-variant', 'framed');
