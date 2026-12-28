@@ -2,7 +2,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1.25rem;
+  gap: 0.5rem 0.9rem;
 }
 
 @media (--below-desk) {
@@ -148,7 +148,11 @@
 }
 
 .plate > * {
-  padding: 0 0.7rem;
+  padding: 0 0.55rem;
+}
+
+.plate > :empty {
+  display: none;
 }
 
 .plate > * + * {

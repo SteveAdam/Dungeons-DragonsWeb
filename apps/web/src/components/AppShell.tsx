@@ -129,9 +129,9 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
           <HeaderClock campaignId={campaignId} />
           <span className={styles.plateCell}>
             <Presence campaignId={campaignId} />
-            <Connection />
           </span>
           <span className={styles.iconRow}>
+            <Connection />
             <MessagesButton campaignId={campaignId} />
             <SafetyControls campaignId={campaignId} />
             <WakeLockToggle />

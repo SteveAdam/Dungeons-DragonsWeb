@@ -55,7 +55,6 @@
   display: grid;
   grid-template-columns: var(--hinge) minmax(0, 1fr);
   min-height: 38rem;
-  filter: drop-shadow(0 2px 1px var(--shadow));
 }
 
 .leaf {

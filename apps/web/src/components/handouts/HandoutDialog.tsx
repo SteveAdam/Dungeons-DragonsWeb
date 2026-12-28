@@ -2,6 +2,7 @@
 // Escape or a click on the dim desk, and gives focus back to where it was.
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Button, ICON_PROPS, Paper } from '../ui';
 import styles from './Handouts.module.css';
 
@@ -47,7 +48,8 @@ export function HandoutDialog({ title, kicker, onClose, wide, children }: Handou
     }
   }
 
-  return (
+  // drawn on the page body, so no page around it (a filter, a stacking order) can trap it under something else
+  return createPortal(
     <>
       <div className={styles.backdrop} onClick={onClose} />
       <div
@@ -70,6 +72,7 @@ export function HandoutDialog({ title, kicker, onClose, wide, children }: Handou
           <X {...ICON_PROPS} />
         </Button>
       </div>
-    </>
+    </>,
+    document.body,
   );
 }

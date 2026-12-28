@@ -23,6 +23,9 @@ import { WeatherCard } from '../components/WeatherCard';
 import { HAZARDS, type HazardKind } from '../data/hazardKinds';
 
 // P6-10: the DM's Hazards panel loads only when it is opened, keeping it out of the main bundle
+// the Notes and Calendar tabs load when they are opened
+const NotesTab = lazy(() => import('./hub/notes/NotesTab').then(m => ({ default: m.NotesTab })));
+const CalendarTab = lazy(() => import('./hub/calendar/CalendarTab').then(m => ({ default: m.CalendarTab })));
 const HazardsPanel = lazy(() => import('../components/hazards/HazardsPanel').then(m => ({ default: m.HazardsPanel })));
 import { useAuth } from '../auth/authContext';
 import { useCharacters } from '../hooks/useCharacters';
@@ -36,8 +39,6 @@ import { usePlayerShell } from '../hooks/usePlayerShell';
 import { useShowDmIndicator } from '../state/dmIndicator';
 import { isResume, useLastTabStore } from '../state/lastTab';
 import styles from './CampaignHubPage.module.css';
-import { CalendarTab } from './hub/calendar/CalendarTab';
-import { NotesTab } from './hub/notes/NotesTab';
 import { CharactersTab } from './hub/CharactersTab';
 import { CodexTab } from './hub/codex/CodexTab';
 import { HandoutsTab } from './hub/handouts/HandoutsTab';
@@ -255,8 +256,15 @@ export function CampaignHubPage() {
                 )}
                 {activeTab === 'entities' && <CodexTab campaignId={campaignId} dmMode={dmMode} />}
                 {activeTab === 'people' && <PeopleTab campaignId={campaignId} canManage={dmMode} />}
-                {activeTab === 'notes' && <NotesTab campaignId={campaignId} dmMode={dmMode} />}
-                {activeTab === 'calendar' && <CalendarTab campaignId={campaignId} dmMode={dmMode} />}
+                {(activeTab === 'notes' || activeTab === 'calendar') && (
+                  <Suspense fallback={<p role="status">Turning the page…</p>}>
+                    {activeTab === 'notes' ? (
+                      <NotesTab campaignId={campaignId} dmMode={dmMode} />
+                    ) : (
+                      <CalendarTab campaignId={campaignId} dmMode={dmMode} />
+                    )}
+                  </Suspense>
+                )}
                 {activeTab === 'web' && (
                   <div className={styles.webTab}>
                     <p>Every NPC, place, faction and secret in the codex, and how they are tied together.</p>

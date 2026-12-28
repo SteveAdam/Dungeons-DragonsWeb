@@ -12,7 +12,10 @@ const PNG = Buffer.from(
 
 /** Clicks the map at a fraction of its width and height. */
 async function clickMap(page: Page, fx: number, fy = 0.5) {
-  const box = await page.locator('.leaflet-container').boundingBox();
+  // the planner's panels sit above the map, so bring the map into view before clicking on it
+  const map = page.locator('.leaflet-container');
+  await map.scrollIntoViewIfNeeded();
+  const box = await map.boundingBox();
   if (!box) throw new Error('no map on the page');
   await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
 }
