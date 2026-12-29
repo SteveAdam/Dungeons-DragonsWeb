@@ -1,6 +1,7 @@
 // P4-1: every live event, as one discriminated union. Sending validates against these; anything received that fails is
 // dropped. Later tickets may tighten a payload here, and the event names match send_realtime_event in the database.
 import { z } from 'zod';
+import { tableMusicStateSchema } from '../tableMusic';
 
 const id = z.string().uuid();
 const coord = z.number().finite();
@@ -78,6 +79,8 @@ const payloads = {
   features_updated: z.object({ mapId: id }).strict(),
   // P6-11: something about traps changed for this person (0052_traps.sql); never a secret, so clients refetch
   traps_updated: z.object({ mapId: id.optional(), trapId: id.optional(), promptId: id.optional() }).strict(),
+  // the table music a DM shares (0055_table_music.sql); null when it stopped. Only the database sends it.
+  music: z.object({ state: tableMusicStateSchema.nullable() }).strict(),
 } as const;
 
 const event = <T extends keyof typeof payloads>(type: T) =>
@@ -101,6 +104,7 @@ export const realtimeEventSchema = z.discriminatedUnion('type', [
   event('combat_updated'),
   event('features_updated'),
   event('traps_updated'),
+  event('music'),
 ]);
 
 export type RealtimeEvent = z.infer<typeof realtimeEventSchema>;

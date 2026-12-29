@@ -1,12 +1,14 @@
 // P4-9: the small player in the bottom corner, on every screen. A DM plays music with it; a player has the same corner
 // for task sounds and for what the DM says is playing.
-import { ChevronDown, ChevronUp, ListMusic, Music, Pause, Play, SkipForward, Volume2, VolumeX } from 'lucide-react';
+import type { CSSProperties } from 'react';
+import { Music, Pause, Play, SkipForward, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import { useMembers } from '../../hooks/useMembers';
 import { usePresence } from '../../hooks/useRealtime';
 import { sceneName, useAudioPlayer } from '../../state/audioPlayer';
 import { useAudioSettings } from '../../state/audioSettings';
 import { ICON_PROPS, Paper } from '../ui';
 import styles from './Audio.module.css';
+import { TableMusic } from './TableMusic';
 
 /** The title a DM at the table is sharing. Presence says who is who, so only a DM's entry counts. */
 function useSharedTitle(campaignId: string | undefined): string | null {
@@ -16,7 +18,14 @@ function useSharedTitle(campaignId: string | undefined): string | null {
   return people.find(p => dms.has(p.userId) && p.nowPlaying)?.nowPlaying ?? null;
 }
 
-export function MiniPlayer({ campaignId, canPlayMusic }: { campaignId: string | undefined; canPlayMusic: boolean }) {
+interface MiniPlayerProps {
+  campaignId: string | undefined;
+  canPlayMusic: boolean;
+  /** Only a DM shares table music; anyone may listen to it. */
+  isDm?: boolean;
+}
+
+export function MiniPlayer({ campaignId, canPlayMusic, isDm = false }: MiniPlayerProps) {
   const { status, playlistId, playlists, track, toggle, next, setPanelOpen, panelOpen } = useAudioPlayer();
   const { minimised, change, volume, muted, setVolume, setMuted } = useAudioSettings();
   const sharedTitle = useSharedTitle(canPlayMusic ? undefined : campaignId);
@@ -39,17 +48,25 @@ export function MiniPlayer({ campaignId, canPlayMusic }: { campaignId: string | 
   );
 
   return (
-    <Paper as="section" texture="flat" aria-label="Sound" className={styles.mini} data-minimised={minimised}>
+    <Paper
+      as="section"
+      texture="flat"
+      aria-label="Sound"
+      className={styles.mini}
+      data-minimised={minimised}
+      data-mini-player
+    >
+      <TableMusic campaignId={campaignId} isDm={isDm} minimised={minimised} />
       <div className={styles.miniHead}>
         <button
           type="button"
-          className={styles.control}
+          className={styles.medallion}
+          data-muted={muted.master}
           aria-expanded={!minimised}
           aria-label={minimised ? 'Open the player' : 'Minimise the player'}
           onClick={() => change({ minimised: !minimised })}
         >
           {muted.master ? <VolumeX {...ICON_PROPS} /> : <Music {...ICON_PROPS} />}
-          {minimised ? <ChevronUp {...ICON_PROPS} /> : <ChevronDown {...ICON_PROPS} />}
         </button>
         {(!minimised || playlist || sharedTitle) && (
           <p className={styles.now}>
@@ -80,6 +97,7 @@ export function MiniPlayer({ campaignId, canPlayMusic }: { campaignId: string | 
             type="range"
             aria-label="Volume"
             className={styles.slider}
+            style={{ '--fill': `${Math.round(volume.master * 100)}%` } as CSSProperties}
             min={0}
             max={100}
             value={Math.round(volume.master * 100)}
@@ -92,7 +110,7 @@ export function MiniPlayer({ campaignId, canPlayMusic }: { campaignId: string | 
             aria-label={canPlayMusic ? 'Music and sound settings' : 'Sound settings'}
             onClick={() => setPanelOpen(!panelOpen)}
           >
-            <ListMusic {...ICON_PROPS} />
+            <SlidersHorizontal {...ICON_PROPS} />
           </button>
         </div>
       )}

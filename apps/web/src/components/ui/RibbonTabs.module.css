@@ -103,9 +103,10 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  width: 12.25rem;
+  width: 10rem;
   min-height: 3.25rem;
-  padding: 0 0.75rem 0 1.5rem;
+  /* clear of the forked end (1rem deep) on the left, and room before the cover on the right */
+  padding: 0 0.6rem 0 1.5rem;
   border: none;
   background:
     repeating-linear-gradient(0deg, color-mix(in srgb, var(--iron) 6%, transparent) 0 1px, transparent 1px 3px),
@@ -122,7 +123,7 @@
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 1rem 50%);
   color: var(--paper);
   font-family: var(--font-ui);
-  font-size: 0.95rem;
+  font-size: 0.88rem;
   text-align: left;
   text-shadow: 0 1px 1px var(--iron);
   white-space: nowrap;
@@ -220,6 +221,51 @@
 
 .marks[aria-orientation='horizontal'] .mark.selected {
   padding-bottom: 1rem;
+}
+
+/* narrower screens: only the icon shows; its name is the tooltip and stays for screen readers */
+@media (--below-desk) {
+  .marks[aria-orientation='vertical'] {
+    gap: 0.5rem;
+  }
+
+  .marks[aria-orientation='vertical'] .mark {
+    justify-content: flex-end;
+    width: 4rem;
+    min-height: var(--tap);
+    /* a little clear of the journal's edge, which the bookmark tucks under */
+    padding: 0 0.8rem 0 0;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0.7rem 50%);
+    transform: translateX(0.6rem);
+  }
+
+  .marks[aria-orientation='vertical'] .mark::before {
+    inset: 0.3rem 0 0.3rem 0.8rem;
+  }
+
+  .marks[aria-orientation='vertical'] .mark:hover {
+    transform: translateX(0.3rem);
+  }
+
+  .marks[aria-orientation='vertical'] .mark.selected {
+    transform: translateX(0);
+  }
+
+  .marks[aria-orientation='vertical'] .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (--phone) {
+  .marks[aria-orientation='vertical'] .mark {
+    width: 3.6rem;
+    padding-right: 0.65rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

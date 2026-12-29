@@ -28,7 +28,7 @@ export function DmModeIndicator() {
           onChange={e => setDmMode(e.target.checked)}
           className={styles.input}
         />
-        DM mode
+        <span className={styles.label}>DM mode</span>
         <span aria-hidden="true" className={styles.track}>
           <span className={styles.thumb} />
         </span>

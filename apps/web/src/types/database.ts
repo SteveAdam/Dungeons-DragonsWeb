@@ -2838,6 +2838,42 @@ export type Database = {
         };
         Relationships: [];
       };
+      table_music: {
+        Row: {
+          campaign_id: string;
+          video_id: string | null;
+          playlist_id: string | null;
+          playlist_index: number;
+          label: string | null;
+          playing: boolean;
+          position: number;
+          updated_at: string;
+          updated_by: string;
+        };
+        Insert: {
+          campaign_id: string;
+          video_id?: string | null;
+          playlist_id?: string | null;
+          playlist_index?: number;
+          label?: string | null;
+          playing?: boolean;
+          position?: number;
+          updated_at?: string;
+          updated_by: string;
+        };
+        Update: {
+          campaign_id?: string;
+          video_id?: string | null;
+          playlist_id?: string | null;
+          playlist_index?: number;
+          label?: string | null;
+          playing?: boolean;
+          position?: number;
+          updated_at?: string;
+          updated_by?: string;
+        };
+        Relationships: [];
+      };
       trap_secrets: {
         Row: {
           trap_id: string;
@@ -4865,6 +4901,7 @@ export type Database = {
       delete_route: { Args: { p_route: string }; Returns: undefined };
       set_route_shared: { Args: { p_route: string; p_shared: boolean }; Returns: undefined };
       start_journey: { Args: { p_route: string; p_group: string }; Returns: undefined };
+      stop_table_music: { Args: { p_campaign: string }; Returns: undefined };
       end_journey: { Args: { p_route: string }; Returns: undefined };
       map_miles_per_px: { Args: { m: string }; Returns: number | null };
       dismiss_cure_offer: {
@@ -5004,6 +5041,7 @@ export type Database = {
       reset_trap: { Args: { p_trap: string }; Returns: undefined };
       duplicate_trap: { Args: { p_trap: string }; Returns: string };
       get_table_pause: { Args: { p_campaign: string }; Returns: Json };
+      get_table_music: { Args: { p_campaign: string }; Returns: Json };
       give_character: { Args: { p_character: string; p_user: string }; Returns: undefined };
       group_campaign: { Args: { g: string }; Returns: string };
       group_entrance_counts: {
@@ -5482,6 +5520,18 @@ export type Database = {
         Returns: Json;
       };
       set_campaign_setting: { Args: { p_campaign: string; p_key: string; p_value: Json }; Returns: undefined };
+      set_table_music: {
+        Args: {
+          p_campaign: string;
+          p_video: string;
+          p_playlist: string;
+          p_index: number;
+          p_label: string;
+          p_playing: boolean;
+          p_position: number;
+        };
+        Returns: Json;
+      };
       set_daylight_hours: { Args: { p_campaign: string; p_end: number; p_start: number }; Returns: undefined };
       set_entity_visibility: {
         Args: { p_entity: string; p_visible: boolean };

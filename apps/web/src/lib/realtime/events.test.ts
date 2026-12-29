@@ -48,11 +48,43 @@ const VALID: RealtimeEvent[] = [
   { type: 'features_updated', payload: { mapId: ID } },
   // P6-11: never a trap's name or effect
   { type: 'traps_updated', payload: { trapId: ID, promptId: ID } },
+  // the table music: what plays and where it was (made-up video id); null when it stops
+  {
+    type: 'music',
+    payload: {
+      state: {
+        videoId: 'abcDEF12_-3',
+        playlistId: null,
+        index: 0,
+        label: 'Tavern',
+        playing: true,
+        position: 4,
+        updatedAt: '2026-12-29T12:00:00.000Z',
+      },
+    },
+  },
 ];
 
 const INVALID: [string, unknown][] = [
   ['an unknown type', { type: 'nonsense', payload: {} }],
   ['feature data riding along', { type: 'features_updated', payload: { mapId: ID, points: [] } }],
+  [
+    'a music link that is not a YouTube id',
+    {
+      type: 'music',
+      payload: {
+        state: {
+          videoId: 'javascript:x',
+          playlistId: null,
+          index: 0,
+          label: null,
+          playing: true,
+          position: 0,
+          updatedAt: '2026-12-29T12:00:00.000Z',
+        },
+      },
+    },
+  ],
   ['a trap secret riding along', { type: 'traps_updated', payload: { trapId: ID, effect: 'darts' } }],
   ['combat data riding along', { type: 'combat_updated', payload: { combatId: ID, version: 2, hp: 12 } }],
   ['no payload', { type: 'toast' }],

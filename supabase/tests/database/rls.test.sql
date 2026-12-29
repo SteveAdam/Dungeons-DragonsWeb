@@ -6,7 +6,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(1714);
+select plan(1729);
 
 -- HELPERS --------------------------------------------------------------
 create schema tests;
@@ -3906,6 +3906,36 @@ select is((select string_agg(role, ' ') from members where campaign_id = tests.u
 select throws_ok($$ select transfer_campaign(tests.u('campaign'), tests.u('user:dm')) $$, '42501', 'Only the owner can transfer this campaign', 'T100: the old owner cannot take it back');
 select throws_ok($$ delete from members where campaign_id = tests.u('campaign') and user_id = tests.u('user:joiner') $$, 'P0001', 'The owner stays a DM: transfer the campaign first', 'T100: nor remove the new owner');
 select throws_ok($$ select delete_campaign(tests.u('campaign'), 'Fixture campaign') $$, '42501', 'Only the owner can delete this campaign', 'T100: nor delete it');
+reset role;
+
+-- T116: table music (0055). A DM shares a YouTube video; every member reads it, nobody else; only a DM sets or stops it,
+-- and never by writing the table directly. Made-up video ids.
+select tests.act_as('roller');
+select throws_ok($$ select set_table_music(tests.u('campaign'), 'abcDEF12_-3', '', 0, 'Tavern', true, 0) $$, '42501', null, 'T116: a member who is not a DM shares no music');
+select throws_ok($$ insert into table_music (campaign_id, video_id, updated_by) values (tests.u('campaign'), 'abcDEF12_-3', tests.u('user:roller')) $$, '42501', null, 'T116: nor writes the table');
+select is(get_table_music(tests.u('campaign')) -> 'state', 'null'::jsonb, 'T116: before anything is shared, there is silence');
+reset role;
+select tests.act_as('dm');
+select throws_ok($$ select set_table_music(tests.u('campaign'), 'javascript:', '', 0, null, true, 0) $$, '23514', null, 'T116: only a YouTube video id');
+select throws_ok($$ select set_table_music(tests.u('campaign'), '', '', 0, null, true, 0) $$, '23514', null, 'T116: a video or a playlist');
+select is((select set_table_music(tests.u('campaign'), 'abcDEF12_-3', '', 0, '  Tavern ', true, 42.5) ->> 'label'), 'Tavern', 'T116: the DM shares a video, its name trimmed');
+select is((select set_table_music(tests.u('campaign'), 'abcDEF12_-3', 'PLfakeList0123', 2, null, false, 60) - 'updatedAt'),
+  '{"videoId": "abcDEF12_-3", "playlistId": "PLfakeList0123", "index": 2, "label": null, "playing": false, "position": 60}'::jsonb,
+  'T116: and changes it: one row a campaign');
+select throws_ok($$ update table_music set playing = true where campaign_id = tests.u('campaign') $$, '42501', null, 'T116: the DM changes it only through the functions');
+reset role;
+select tests.act_as('roller');
+select is(get_table_music(tests.u('campaign')) #>> '{state,playlistId}', 'PLfakeList0123', 'T116: a member hears what is shared');
+select ok((get_table_music(tests.u('campaign')) ->> 'serverNow') is not null, 'T116: with the database''s clock');
+reset role;
+select tests.act_as('outsider');
+select throws_ok($$ select get_table_music(tests.u('campaign')) $$, '42501', null, 'T116: a stranger hears nothing');
+select is((select count(*)::int from table_music), 0, 'T116: nor reads the table');
+select throws_ok($$ select stop_table_music(tests.u('campaign')) $$, '42501', null, 'T116: nor stops it');
+reset role;
+select tests.act_as('dm');
+select lives_ok($$ select stop_table_music(tests.u('campaign')) $$, 'T116: the DM stops the music');
+select is(get_table_music(tests.u('campaign')) -> 'state', 'null'::jsonb, 'T116: and it is silent again');
 reset role;
 
 -- T101: deleting a campaign: closed at once, restorable for 24 hours, then gone with everything in it

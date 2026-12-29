@@ -147,6 +147,36 @@ test('P7-1: the main screens run under the enforced CSP with no violations', asy
       .toBe(true);
   });
 
+  await test.step('5b. The DM shares YouTube music and a player listens: YouTube’s script and frame are allowed', async () => {
+    // YouTube is not reached: its script is answered with one that frames a stand-in page, through the same policy
+    const fakeApi = `window.YT = { Player: class {
+      constructor(el, o) { const f = document.createElement('iframe'); f.src = 'https://www.youtube.com/embed/abcDEF12_-3?enablejsapi=1';
+        f.width = '100%'; f.height = '100%'; el.replaceWith(f); this.o = o; setTimeout(() => o.events.onReady({ target: this }), 0); }
+      getCurrentTime() { return 0; } getPlayerState() { return 1; } getPlaylistIndex() { return 0; }
+      loadVideoById() {} cueVideoById() {} loadPlaylist() {} cuePlaylist() {} playVideo() {} pauseVideo() {} seekTo() {}
+      setVolume() {} mute() {} unMute() {} destroy() {} } };
+      window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady();`;
+    for (const p of [dm.page, a.page]) {
+      await p.route('https://www.youtube.com/**', route =>
+        route.request().url().endsWith('/iframe_api')
+          ? route.fulfill({ contentType: 'text/javascript', body: fakeApi })
+          : route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Stand-in</title><p>video</p>' }),
+      );
+    }
+    await dm.page.getByRole('button', { name: 'Close the sound panel' }).click();
+    const dmSound = dm.page.getByRole('region', { name: 'Sound', exact: true });
+    await dmSound.getByRole('button', { name: 'Share YouTube music' }).click();
+    await dmSound.getByLabel('YouTube link').fill('https://youtu.be/abcDEF12_-3');
+    await dmSound.getByRole('button', { name: 'Play for the table' }).click();
+    await expect(dmSound.locator('iframe[src^="https://www.youtube.com/embed/"]')).toBeVisible();
+    await a.page.goto(`/campaigns/${campaignId}`);
+    const aSound = a.page.getByRole('region', { name: 'Sound', exact: true });
+    await aSound.getByRole('button', { name: 'Listen' }).click();
+    await expect(aSound.locator('iframe[src^="https://www.youtube.com/embed/"]')).toBeVisible();
+    await expect(aSound.frameLocator('iframe').getByText('video')).toBeVisible();
+    await dmSound.getByRole('button', { name: 'Stop the music for everyone' }).click();
+  });
+
   await test.step('6. A roll with 3D dice on', async () => {
     const page = a.page;
     await page.addInitScript(() => {

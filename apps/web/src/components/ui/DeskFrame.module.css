@@ -52,6 +52,20 @@
   color: var(--gold);
 }
 
+/* below a tablet: the brand and the header's buttons on one row, and room under them for a second (the session plate) */
+@media (--below-tablet) {
+  .bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0.4rem 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .actions {
+    display: contents;
+  }
+}
+
 .content {
   position: relative;
   z-index: 1;
@@ -213,8 +227,11 @@
 /* small print on the desk, under every page */
 .footer {
   position: relative;
-  z-index: 0; /* under the page: what a page fixes to the bottom of the screen covers it */
+  /* over the page (1) and the folded music badge (2), which slips under it at the bottom of the page; under what a
+     page fixes to the bottom of the screen (5 and up) */
+  z-index: 3;
   padding: 0.75rem 1.25rem 1rem;
+  background: var(--iron);
   border-top: 1px solid var(--rule);
   color: color-mix(in srgb, var(--paper) 70%, transparent);
   font-size: 0.85rem;

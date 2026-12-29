@@ -37,8 +37,45 @@
   border-radius: 0.25rem;
   background: transparent;
   color: var(--ink);
-  font-size: 1.1rem;
+  font-size: 1.25rem;
   cursor: pointer;
+}
+
+.control svg {
+  stroke-width: 2;
+}
+
+/* the player's mark and its button: a music note in a gold-ringed disc (a muted speaker when everything is muted).
+   Pressing it opens the player or folds it away. */
+.medallion {
+  display: grid;
+  padding: 0;
+  cursor: pointer;
+  font-size: 1.35rem;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-inline: 0.15rem;
+  border: 2px solid var(--gold-dark);
+  border-radius: 50%;
+  background: var(--iron);
+  box-shadow: inset 0 1px 4px var(--shadow);
+  color: var(--gold);
+}
+
+.medallion:hover {
+  border-color: var(--gold);
+  color: var(--ember-light);
+}
+
+.medallion svg {
+  stroke-width: 2;
+}
+
+.medallion[data-muted='true'] {
+  border-color: var(--wax-red);
+  color: var(--wax-red-light);
 }
 
 .control:hover {
@@ -79,14 +116,58 @@
   flex: 1;
   min-width: 0;
   min-height: 2rem;
-  accent-color: var(--wax-red);
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+}
+
+/* an inked groove filled with wax up to the volume, and a wax-seal thumb */
+.slider::-webkit-slider-runnable-track {
+  height: 0.45rem;
+  border: 1px solid var(--ink-faded);
+  border-radius: 1rem;
+  background: linear-gradient(to right, var(--wax-red) var(--fill, 50%), var(--ink-wash) var(--fill, 50%));
+}
+
+.slider::-moz-range-track {
+  height: 0.45rem;
+  border: 1px solid var(--ink-faded);
+  border-radius: 1rem;
+  background: linear-gradient(to right, var(--wax-red) var(--fill, 50%), var(--ink-wash) var(--fill, 50%));
+}
+
+.slider::-webkit-slider-thumb {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-top: calc(-0.6rem + 0.225rem - 1px);
+  border: 2px solid var(--gold-dark);
+  border-radius: 50%;
+  background: var(--wax-red-dark);
+  box-shadow: 0 1px 3px var(--shadow);
+  appearance: none;
+}
+
+.slider::-moz-range-thumb {
+  width: 1.2rem;
+  height: 1.2rem;
+  border: 2px solid var(--gold-dark);
+  border-radius: 50%;
+  background: var(--wax-red-dark);
+  box-shadow: 0 1px 3px var(--shadow);
+}
+
+.slider:focus-visible {
+  outline: 2px solid var(--wax-red);
+  outline-offset: 2px;
 }
 
 .panel {
   position: fixed;
   z-index: 41;
   top: 4.5rem;
-  bottom: calc(var(--bottom-bar) + 1rem);
+  /* above the YouTube player while it shows: nothing may cover it (--table-music-top is set by TableMusic) */
+  bottom: max(calc(var(--bottom-bar) + 1rem), calc(var(--table-music-top, 0px) + 0.5rem));
   left: 1rem;
   display: flex;
   flex-direction: column;
@@ -263,4 +344,121 @@
 .muted,
 .confirm {
   margin: 0;
+}
+
+/* Shared table music: YouTube's player, on screen while anyone listens (at least 200 by 200 pixels, nothing over it) */
+.mini:has(.music) {
+  width: min(19rem, calc(100vw - 2rem));
+  max-width: none;
+}
+
+.music,
+.musicInvite,
+.shareForm {
+  display: grid;
+  gap: 0.35rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.video {
+  width: 100%;
+  min-width: 12.5rem;
+  height: 12.5rem;
+  border: 1px solid var(--ink);
+  border-radius: 0.2rem;
+  background: var(--iron);
+}
+
+.video > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.musicBar,
+.musicInvite,
+.shareActions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.musicBar .track,
+.musicInvite .track {
+  flex: 1;
+  min-width: 0;
+}
+
+.musicButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--gold-dark);
+  border-radius: 0.25rem;
+  background: var(--iron);
+  color: var(--gold);
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.musicButton:hover {
+  color: var(--ember-light);
+}
+
+.musicButton:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.shareForm label {
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+}
+
+.shareForm input {
+  min-height: 2.75rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--ink-faded);
+  border-radius: 0.2rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.shareActions {
+  justify-content: space-between;
+}
+
+.musicError {
+  margin: 0;
+  color: var(--wax-red);
+  font-size: 0.9rem;
+}
+
+/* folded with nothing to show: no card, only the round badge */
+.mini[data-minimised='true']:not(:has(.now, .music, .musicInvite, .shareForm, .musicButton)) {
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  filter: none;
+  /* over the page (DeskFrame's content is 1) but under the footer (3): at the bottom of the page it slips behind it */
+  z-index: 2;
+}
+
+.mini[data-minimised='true']:not(:has(.now, .music, .musicInvite, .shareForm, .musicButton))::before,
+.mini[data-minimised='true']:not(:has(.now, .music, .musicInvite, .shareForm, .musicButton))::after {
+  display: none;
+}
+
+.mini[data-minimised='true'] .medallion {
+  box-shadow:
+    inset 0 1px 4px var(--shadow),
+    0 2px 8px var(--shadow);
 }

@@ -64,7 +64,7 @@ function Connection() {
 function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
   const { session, signOut } = useAuth();
   const navigate = useNavigate();
-  const phone = useMedia('phone');
+  const compact = useMedia('below-wide');
   const live = session && campaignId;
   const campaigns = (
     <IconLink to="/campaigns" end icon={Swords} className={styles.navButton}>
@@ -90,28 +90,45 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
     </button>
   );
 
-  // P4-11: one slim row on a phone. What must be one press away (messages, the pause button and the X-card, keeping the
-  // screen on) is a row of icons; the rest is in the menu.
-  if (phone) {
+  const initial = (session?.user.email ?? '?').charAt(0).toUpperCase();
+  // the session plate: everything about the live table, always in the bar
+  const sessionPlate = live && (
+    <div role="group" aria-label="This session" className={styles.plate}>
+      <HeaderClock campaignId={campaignId} />
+      <span className={styles.plateCell}>
+        <Presence campaignId={campaignId} />
+      </span>
+      <span className={styles.iconRow}>
+        <Connection />
+        <MessagesButton campaignId={campaignId} />
+        <SafetyControls campaignId={campaignId} />
+        <WakeLockToggle />
+      </span>
+    </div>
+  );
+
+  // Narrower than the whole row (P4-11 on a phone, and up to `wide`): the session plate and the DM's switch stay in the
+  // bar, because they are what the table needs one press away; Campaigns, Display and the account fold into the menu.
+  if (compact) {
     return (
-      <nav aria-label="Main" className={`${styles.nav} ${styles.phoneNav}`}>
-        <span className={styles.iconRow}>
-          <Connection />
-          {live && <MessagesButton campaignId={campaignId} />}
-          {live && <SafetyControls campaignId={campaignId} />}
-          {live && <WakeLockToggle />}
-        </span>
+      <nav aria-label="Main" className={`${styles.nav} ${styles.compactNav}`}>
+        {sessionPlate}
+        <DmModeIndicator />
         <details data-menu className={styles.display}>
           <summary className={`${iconClasses.host} ${styles.menuButton}`} aria-label="Menu">
             <Menu {...ICON_PROPS} className={iconClasses.icon} />
           </summary>
-          <div className={`${styles.displayMenu} ${styles.phoneMenu}`}>
-            {live && <HeaderClock campaignId={campaignId} />}
-            <DmModeIndicator />
-            {live && <Presence campaignId={campaignId} />}
+          <div className={`${styles.displayMenu} ${styles.card} ${styles.phoneMenu}`}>
             {campaigns}
+            <p className={styles.cardTitle}>Display</p>
             <DisplaySettingsControls />
             {diagnostics}
+            {session && (
+              <>
+                <p className={styles.cardTitle}>Signed in</p>
+                <p className={styles.who}>{session.user.email}</p>
+              </>
+            )}
             {signOutButton}
           </div>
         </details>
@@ -121,23 +138,9 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
 
   // One row: the session plate (everything about the live table), the DM's switch, then the way back to the campaigns,
   // the Display menu and your portrait. The menus close on a press outside them or Escape (useMenuDismiss).
-  const initial = (session?.user.email ?? '?').charAt(0).toUpperCase();
   return (
     <nav aria-label="Main" className={styles.nav}>
-      {live && (
-        <div role="group" aria-label="This session" className={styles.plate}>
-          <HeaderClock campaignId={campaignId} />
-          <span className={styles.plateCell}>
-            <Presence campaignId={campaignId} />
-          </span>
-          <span className={styles.iconRow}>
-            <Connection />
-            <MessagesButton campaignId={campaignId} />
-            <SafetyControls campaignId={campaignId} />
-            <WakeLockToggle />
-          </span>
-        </div>
-      )}
+      {sessionPlate}
       <DmModeIndicator />
       <span aria-hidden="true" className={styles.divider} />
       {campaigns}

@@ -187,6 +187,23 @@ describe('the sound panel', () => {
     await userEvent.keyboard('{Escape}');
     expect(useAudioPlayer.getState().panelOpen).toBe(false);
   });
+
+  it('closes on a press outside it, but not on one inside it or on the mini player', async () => {
+    useAudioPlayer.setState({ panelOpen: true });
+    render(
+      <>
+        <p>The page</p>
+        <MiniPlayer campaignId="c" canPlayMusic />
+        <SoundPanel campaignId="c" canPlayMusic />
+      </>,
+      { wrapper },
+    );
+    await userEvent.click(screen.getByRole('heading', { name: 'Music and sound' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Open the player' }));
+    expect(useAudioPlayer.getState().panelOpen).toBe(true);
+    await userEvent.click(screen.getByText('The page'));
+    expect(useAudioPlayer.getState().panelOpen).toBe(false);
+  });
 });
 
 describe('task sounds', () => {

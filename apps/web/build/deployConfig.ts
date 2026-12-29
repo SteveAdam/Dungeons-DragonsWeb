@@ -103,6 +103,16 @@ export function cspSources(config: Pick<BuildConfig, 'supabaseUrl'>): CspSource[
   return [
     { directive: 'default-src', source: "'self'", reason: 'Anything not listed below comes only from the app itself.' },
     { directive: 'script-src', source: "'self'", reason: 'The bundled JavaScript; no inline scripts, no eval.' },
+    {
+      directive: 'script-src',
+      source: 'https://www.youtube.com',
+      reason: 'YouTube’s IFrame Player API, loaded only when someone listens to the table music.',
+    },
+    {
+      directive: 'frame-src',
+      source: 'https://www.youtube.com',
+      reason: 'The visible YouTube player for the table music; nothing else is framed.',
+    },
     { directive: 'style-src', source: "'self'", reason: 'The bundled CSS files (fonts, Leaflet, the app).' },
     { directive: 'style-src-elem', source: "'self'", reason: 'The bundled CSS files, as <link> elements.' },
     {

@@ -35,12 +35,13 @@
 
 /*
  * Painted: the parchment picture instead of the drawn texture. --paper-size sets how it is scaled: the picture has dark
- * margins at its sides, so a wide surface sets a size that pushes them past its edges.
+ * margins at its sides, so it is sized past the surface both ways (by height alone a wide surface got a picture
+ * narrower than itself, with a bare strip at each side).
  */
 .painted::before {
   background:
     var(--paper-painted-shade),
-    url('../../assets/art/parchment.jpg') center / var(--paper-size, auto 132%) no-repeat,
+    url('../../assets/art/parchment.jpg') center / var(--paper-size, 125% 132%) no-repeat,
     var(--paper);
   box-shadow: var(--paper-painted-burn);
   /* torn and singed: big uneven tears with fine fibres along them. The drop shadow comes from whatever holds the

@@ -84,7 +84,7 @@ export function AudioProvider({ campaignId }: { campaignId: string | undefined }
       {/* a DM's music goes on outside the campaign, and so does the way to stop it */}
       {session && (role.data || playlist) && (
         <>
-          <MiniPlayer campaignId={campaignId} canPlayMusic={isDm || !!playlist} />
+          <MiniPlayer campaignId={campaignId} canPlayMusic={isDm || !!playlist} isDm={isDm} />
           {panelOpen && (
             <Suspense fallback={null}>
               <SoundPanel campaignId={isDm ? campaignId : undefined} canPlayMusic={isDm || !!playlist} />

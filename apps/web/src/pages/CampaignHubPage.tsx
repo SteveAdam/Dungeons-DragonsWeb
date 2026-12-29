@@ -31,10 +31,10 @@ import { useAuth } from '../auth/authContext';
 import { useCharacters } from '../hooks/useCharacters';
 import { useCampaign, useInviteCode } from '../hooks/useCampaigns';
 import { useDmMode } from '../hooks/useDmMode';
-import { useMedia } from '../hooks/useMedia';
 import { useMembers } from '../hooks/useMembers';
 import { useCalendar } from '../hooks/useCalendar';
 import { calendarClock } from '../lib/gameClock';
+import { useMedia } from '../hooks/useMedia';
 import { usePlayerShell } from '../hooks/usePlayerShell';
 import { useShowDmIndicator } from '../state/dmIndicator';
 import { isResume, useLastTabStore } from '../state/lastTab';
@@ -75,7 +75,6 @@ export function CampaignHubPage() {
   const myCharacter = characters.data?.find(c => c.ownerId === session?.user.id);
   const members = useMembers(campaignId);
   const { isDm, dmMode } = useDmMode(campaignId);
-  const wide = useMedia('desk');
   const invite = useInviteCode(campaignId, dmMode);
   useShowDmIndicator(dmMode);
   // P4-11: coming from the list of campaigns, open the tab this person left; a plain address opens what it says
@@ -85,9 +84,15 @@ export function CampaignHubPage() {
   const suggested = HAZARDS.find(h => h === search.get('hazard')) as HazardKind | undefined;
   const [hazardsOpen, setHazardsOpen] = useState(!!suggested);
   const [lastSuggested, setLastSuggested] = useState(suggested);
+  // on a phone the hazards sit in the chronicle's folded drawer, which a suggested hazard opens too
+  const phone = useMedia('phone');
+  const [moreOpen, setMoreOpen] = useState(!!suggested);
   if (suggested !== lastSuggested) {
     setLastSuggested(suggested);
-    if (suggested) setHazardsOpen(true);
+    if (suggested) {
+      setHazardsOpen(true);
+      setMoreOpen(true);
+    }
   }
   const { shell, pending: shellPending } = usePlayerShell(campaignId);
   const lastTab = useLastTabStore(s => (campaignId ? s.tabs[campaignId]?.hub : undefined));
@@ -148,6 +153,49 @@ export function CampaignHubPage() {
   // P4-11: in the phone shell a tab opens on its own contents; the title page stays on the campaign's own address
   const compact = !!shell && tab !== undefined;
 
+  // the rest of the chronicle: on a phone it folds away under the header, so the chosen section shows without scrolling
+  const chronicleMore = (
+    <>
+      {dmMode && (
+        <div aria-label="DM desk" role="group" className={styles.desk}>
+          <SealedInviteCard code={invite.data ?? null} loading={invite.isPending} error={invite.error} />
+          <ClockWidget campaignId={campaignId} />
+          <ul className={styles.dmLinks} aria-label="DM controls">
+            <li>
+              <IconLink to={`/campaigns/${campaignId}/settings`} icon={Settings}>
+                Campaign settings
+              </IconLink>
+              <span className={styles.dmHint}>Members, the rules of your table, and the danger zone.</span>
+            </li>
+            <li>
+              <IconLink to={`/campaigns/${campaignId}/combat/new`} icon={Swords}>
+                New encounter
+              </IconLink>
+              <span className={styles.dmHint}>Build a fight from the party and the library, and start it.</span>
+            </li>
+          </ul>
+        </div>
+      )}
+      {isDm && !dmMode && (
+        <p className={styles.dmHint}>You are previewing the player view. Switch DM mode on to see it all.</p>
+      )}
+
+      {myCharacter && <WeatherCard campaignId={campaignId} characterId={myCharacter.id} suggestHazards={dmMode} />}
+
+      {dmMode && (
+        <details className={styles.hazards} open={hazardsOpen} onToggle={e => setHazardsOpen(e.currentTarget.open)}>
+          <summary>Hazards: falls, suffocation, cold, heat, thirst and hunger</summary>
+          {hazardsOpen && (
+            <Suspense fallback={<p>Loading the hazards…</p>}>
+              <HazardsPanel campaignId={campaignId} initial={suggested ?? 'fall'} />
+            </Suspense>
+          )}
+        </details>
+      )}
+    </>
+  );
+  const hasMore = dmMode || isDm || !!myCharacter;
+
   return (
     <>
       <PageGrid className={styles.page}>
@@ -158,7 +206,7 @@ export function CampaignHubPage() {
         </Cell>
 
         {/* The campaign journal: a leather cover open on two pages, the chronicle on the left and the chosen section on
-            the right, with cloth bookmarks down its side (a row along the top on narrower screens). */}
+            the right, with cloth bookmarks down its side (only their icons on narrower screens). */}
         <Cell className={styles.journalCell}>
           {compact && <h1 className="visually-hidden">{campaign.data.name}</h1>}
           <div className={`${styles.journal} ${compact ? styles.single : ''}`}>
@@ -166,7 +214,7 @@ export function CampaignHubPage() {
             <RibbonTabs
               aria-label="Campaign sections"
               variant="bookmark"
-              orientation={wide ? 'vertical' : 'horizontal'}
+              orientation="vertical"
               className={styles.marks}
               tabs={dmMode ? [...TABS, HANDOUTS_TAB, LIBRARY_TAB] : [...TABS]}
               value={activeTab}
@@ -174,7 +222,10 @@ export function CampaignHubPage() {
             />
             <div className={styles.pages}>
               {!compact && (
-                <section aria-label="The chronicle" className={`${styles.leaf} ${styles.left}`}>
+                <section
+                  aria-label="The chronicle"
+                  className={`${styles.leaf} ${styles.left} ${phone ? styles.head : ''}`}
+                >
                   <p className={styles.kicker}>The chronicle of</p>
                   <h1 className={styles.name}>{campaign.data.name}</h1>
                   <ul className={styles.chips} aria-label="About this campaign">
@@ -185,59 +236,27 @@ export function CampaignHubPage() {
                   <Band
                     items={[
                       nextSession ? `Next session: ${nextSession}` : null,
-                      `In the world it is ${calendarClock(campaign.data.gameSeconds, calendar.data)}`,
+                      phone ? null : `In the world it is ${calendarClock(campaign.data.gameSeconds, calendar.data)}`,
                     ]}
                   />
 
-                  {dmMode && (
-                    <div aria-label="DM desk" role="group" className={styles.desk}>
-                      <SealedInviteCard code={invite.data ?? null} loading={invite.isPending} error={invite.error} />
-                      <ClockWidget campaignId={campaignId} />
-                      <ul className={styles.dmLinks} aria-label="DM controls">
-                        <li>
-                          <IconLink to={`/campaigns/${campaignId}/settings`} icon={Settings}>
-                            Campaign settings
-                          </IconLink>
-                          <span className={styles.dmHint}>Members, the rules of your table, and the danger zone.</span>
-                        </li>
-                        <li>
-                          <IconLink to={`/campaigns/${campaignId}/combat/new`} icon={Swords}>
-                            New encounter
-                          </IconLink>
-                          <span className={styles.dmHint}>
-                            Build a fight from the party and the library, and start it.
-                          </span>
-                        </li>
-                      </ul>
-                    </div>
-                  )}
-                  {isDm && !dmMode && (
-                    <p className={styles.dmHint}>
-                      You are previewing the player view. Switch DM mode on to see it all.
+                  {phone
+                    ? hasMore && (
+                        <details
+                          className={styles.more}
+                          open={moreOpen}
+                          onToggle={e => setMoreOpen(e.currentTarget.open)}
+                        >
+                          <summary>{dmMode ? 'DM desk and hazards' : 'More of the chronicle'}</summary>
+                          {chronicleMore}
+                        </details>
+                      )
+                    : chronicleMore}
+                  {!phone && (
+                    <p aria-hidden="true" className={styles.folio}>
+                      ✦
                     </p>
                   )}
-
-                  {myCharacter && (
-                    <WeatherCard campaignId={campaignId} characterId={myCharacter.id} suggestHazards={dmMode} />
-                  )}
-
-                  {dmMode && (
-                    <details
-                      className={styles.hazards}
-                      open={hazardsOpen}
-                      onToggle={e => setHazardsOpen(e.currentTarget.open)}
-                    >
-                      <summary>Hazards: falls, suffocation, cold, heat, thirst and hunger</summary>
-                      {hazardsOpen && (
-                        <Suspense fallback={<p>Loading the hazards…</p>}>
-                          <HazardsPanel campaignId={campaignId} initial={suggested ?? 'fall'} />
-                        </Suspense>
-                      )}
-                    </details>
-                  )}
-                  <p aria-hidden="true" className={styles.folio}>
-                    ✦
-                  </p>
                 </section>
               )}
 

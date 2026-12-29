@@ -1,12 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { Button, Input, Paper } from '../components/ui';
+import { Eye, EyeOff } from 'lucide-react';
+import { Button, Dice, GameIcon, ICON_PROPS, Input, Paper, type GameIconName } from '../components/ui';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './authContext';
 import styles from './LoginPage.module.css';
 import { signUpErrorText } from './signUpError';
 
 type Mode = 'sign-in' | 'sign-up';
+
+const FEATURES: { icon: GameIconName; title: string; text: string }[] = [
+  { icon: 'banner', title: 'Run your table. ', text: 'Maps, fog, the party and the clock in one place.' },
+  { icon: 'eye', title: 'Reveal as you go. ', text: 'Players see only what the DM shows them.' },
+  { icon: 'campfire', title: 'Play together. ', text: 'Roll, share music and keep the chronicle.' },
+];
 
 /** Discord's identify (name, avatar) and guilds (server list). Supabase always adds email on top. */
 export const DISCORD_SCOPES = 'identify guilds';
@@ -32,6 +39,7 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(oauthErrorFromUrl);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   if (session) return <Navigate to={from} replace />;
 
@@ -70,70 +78,127 @@ export function LoginPage() {
     if (mode === 'sign-up' && !data.session) setNotice('Check your email to confirm the account, then sign in.');
   }
 
+  const signingUp = mode === 'sign-up';
+  function switchTo(next: Mode) {
+    setMode(next);
+    setError(null);
+    setNotice(null);
+  }
+
   return (
     <main className={styles.page}>
-      <Paper as="section" variant="framed" aria-labelledby="login-title" className={styles.card}>
-        <h1 id="login-title" className={styles.title}>
-          Enter the hall
-        </h1>
+      <div className={styles.gate}>
+        {/* the welcome: what this place is, beside the door in */}
+        <section aria-labelledby="welcome-title" className={styles.welcome}>
+          <div className={styles.brandRow}>
+            <span aria-hidden="true" className={styles.die}>
+              <Dice face={20} tone="gold" />
+            </span>
+            <h2 id="welcome-title" className={styles.brand}>
+              D&amp;D Manager
+            </h2>
+          </div>
+          <p className={styles.motto}>Gather the party. Open the chronicle.</p>
+          <ul className={styles.features}>
+            {FEATURES.map(f => (
+              <li key={f.title}>
+                <span aria-hidden="true" className={styles.featureIcon}>
+                  <GameIcon name={f.icon} />
+                </span>
+                <span>
+                  <strong>{f.title}</strong>
+                  {f.text}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
 
-        <Button onClick={onDiscord} disabled={busy}>
-          Continue with Discord
-        </Button>
-        <p className={styles.privacy}>
-          From Discord we read only your name, avatar and server list. Supabase also asks for your email address, which
-          we use only to sign you in. We never read your messages.
-        </p>
+        <Paper as="section" texture="painted" aria-labelledby="login-title" className={styles.card}>
+          <span aria-hidden="true" className={styles.seal}>
+            <GameIcon name={signingUp ? 'key' : 'torch'} size="1.6rem" />
+          </span>
+          <h1 id="login-title" className={styles.title}>
+            {signingUp ? 'Join the table' : 'Welcome back'}
+          </h1>
+          <p className={styles.lead}>
+            {signingUp ? 'Make an account to run a campaign or join one.' : 'Sign in to return to your campaigns.'}
+          </p>
 
-        <p className={styles.divider}>
-          <span>or use your email</span>
-        </p>
+          <div role="group" aria-label="Sign in or create an account" className={styles.modes}>
+            <button type="button" aria-pressed={!signingUp} onClick={() => switchTo('sign-in')}>
+              Sign in
+            </button>
+            <button type="button" aria-pressed={signingUp} onClick={() => switchTo('sign-up')}>
+              Create an account
+            </button>
+          </div>
 
-        <form onSubmit={onSubmit} className={styles.form}>
-          <label htmlFor="email">Email</label>
-          <Input
-            id="email"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={e => setEmail(e.target.value)}
-          />
-          <label htmlFor="password">Password</label>
-          <Input
-            id="password"
-            type="password"
-            minLength={6}
-            required
-            autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-          />
-          <Button type="submit" variant="ghost" disabled={busy}>
-            {busy ? 'One moment…' : mode === 'sign-in' ? 'Sign in with email' : 'Create account'}
+          <Button onClick={onDiscord} disabled={busy} className={styles.discord}>
+            Continue with Discord
           </Button>
-        </form>
-        {error && (
-          <p role="alert" className={styles.error}>
-            {error}
+          <p className={styles.privacy}>
+            From Discord we read only your name, avatar and server list. Supabase also asks for your email address,
+            which we use only to sign you in. We never read your messages.
           </p>
-        )}
-        {notice && (
-          <p role="status" className={styles.notice}>
-            {notice}
-          </p>
-        )}
 
-        <Button
-          variant="ghost"
-          onClick={() => {
-            setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in');
-            setError(null);
-          }}
-        >
-          {mode === 'sign-in' ? 'New here? Create an account' : 'Already have an account? Sign in'}
-        </Button>
-      </Paper>
+          <p className={styles.divider}>
+            <span>or use your email</span>
+          </p>
+
+          <form onSubmit={onSubmit} className={styles.form}>
+            <label htmlFor="email">Email</label>
+            <Input
+              id="email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+            />
+            <label htmlFor="password">Password</label>
+            <span className={styles.password}>
+              <Input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                minLength={6}
+                required
+                autoComplete={signingUp ? 'new-password' : 'current-password'}
+                aria-describedby={signingUp ? 'password-hint' : undefined}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+              />
+              <button
+                type="button"
+                className={styles.reveal}
+                aria-pressed={showPassword}
+                aria-label={showPassword ? 'Hide the password' : 'Show the password'}
+                onClick={() => setShowPassword(v => !v)}
+              >
+                {showPassword ? <EyeOff {...ICON_PROPS} /> : <Eye {...ICON_PROPS} />}
+              </button>
+            </span>
+            {signingUp && (
+              <p id="password-hint" className={styles.hint}>
+                At least 6 characters.
+              </p>
+            )}
+            <Button type="submit" variant={signingUp ? 'primary' : 'iron'} disabled={busy} className={styles.submit}>
+              {busy ? 'One moment…' : signingUp ? 'Create account' : 'Sign in with email'}
+            </Button>
+          </form>
+          {error && (
+            <p role="alert" className={styles.error}>
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p role="status" className={styles.notice}>
+              {notice}
+            </p>
+          )}
+        </Paper>
+      </div>
     </main>
   );
 }

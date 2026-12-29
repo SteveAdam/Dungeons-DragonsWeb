@@ -90,7 +90,8 @@ describe('the security headers', () => {
     expect(csp).toContain(
       "connect-src 'self' https://abcdefghijklmnopqrst.supabase.co wss://abcdefghijklmnopqrst.supabase.co",
     );
-    expect(csp).toContain("script-src 'self';");
+    expect(csp).toContain("script-src 'self' https://www.youtube.com;");
+    expect(csp).toContain('frame-src https://www.youtube.com;');
     expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*unsafe-inline/);
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain('report-uri https://abcdefghijklmnopqrst.supabase.co/functions/v1/csp-report');

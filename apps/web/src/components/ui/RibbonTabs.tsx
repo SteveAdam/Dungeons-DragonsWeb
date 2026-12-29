@@ -78,7 +78,7 @@ export function RibbonTabs({
             role="tab"
             aria-selected={selected}
             aria-disabled={tab.disabled || undefined}
-            title={tab.title}
+            title={tab.title ?? (variant === 'bookmark' ? tab.label : undefined)}
             tabIndex={selected ? 0 : -1}
             className={[
               variant === 'bookmark' ? styles.mark : styles.tab,
@@ -99,7 +99,7 @@ export function RibbonTabs({
               ) : (
                 <tab.icon {...ICON_PROPS} className={iconClasses.icon} />
               ))}
-            {tab.label}
+            {variant === 'bookmark' ? <span className={styles.label}>{tab.label}</span> : tab.label}
           </button>
         );
       })}

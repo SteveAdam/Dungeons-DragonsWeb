@@ -11,6 +11,8 @@ export const BREAKPOINTS = {
   tablet: 768,
   /** From here the page grid has its 12 columns. */
   desk: 1100,
+  /** From here the whole header fits on one row; below it, Campaigns, Display and the account fold into a menu. */
+  wide: 1480,
 } as const;
 
 export const MEDIA = {
@@ -18,6 +20,7 @@ export const MEDIA = {
   'below-tablet': `(max-width: ${BREAKPOINTS.tablet - 1}px)`,
   'below-desk': `(max-width: ${BREAKPOINTS.desk - 1}px)`,
   desk: `(min-width: ${BREAKPOINTS.desk}px)`,
+  'below-wide': `(max-width: ${BREAKPOINTS.wide - 1}px)`,
   /** The DM's three columns: a tablet held sideways, or anything bigger that is wider than it is tall. */
   panes: `(min-width: ${BREAKPOINTS.tablet}px) and (orientation: landscape)`,
 } as const;

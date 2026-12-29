@@ -384,16 +384,23 @@ export default function SoundPanel({
     const before = document.activeElement as HTMLElement | null;
     close.current?.focus();
     const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && setPanelOpen(false);
+    // a press anywhere else closes it, as the header's menus do; the mini player is where it is opened and closed
+    const onPress = (e: PointerEvent) => {
+      if (!(e.target instanceof Element) || !e.target.isConnected) return;
+      if (!e.target.closest('[data-sound-panel], [data-mini-player]')) setPanelOpen(false);
+    };
     window.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPress);
     return () => {
       window.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPress);
       before?.focus?.();
     };
   }, [setPanelOpen]);
 
   const title = canPlayMusic ? 'Music and sound' : 'Sound';
   return (
-    <Paper as="aside" texture="full" aria-label={title} className={styles.panel}>
+    <Paper as="aside" texture="full" aria-label={title} className={styles.panel} data-sound-panel>
       <div className={styles.head}>
         <h2 className={styles.title}>{title}</h2>
         <Button

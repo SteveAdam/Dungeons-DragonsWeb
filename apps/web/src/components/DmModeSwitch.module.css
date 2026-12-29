@@ -101,3 +101,15 @@
     transition: none;
   }
 }
+
+/* below the desk the torch and the switch say it; the words stay for screen readers */
+@media (--below-desk) {
+  .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

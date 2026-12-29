@@ -15,7 +15,9 @@
 /* the cover: scorched leather with a stitched edge; room on the left for the bookmarks that stick out past it */
 .journal {
   position: relative;
-  margin-left: 11.5rem;
+  /* the bookmarks hang into the page's side margin, so the journal can start further left and run a little past the
+     right edge of the grid too */
+  margin: 0 -1rem 0 7.5rem;
   padding: 1.4rem;
   border-radius: 1.1rem 0.6rem 0.6rem 1.1rem;
   background:
@@ -43,12 +45,12 @@
   position: absolute;
   z-index: 1;
   top: 2.5rem;
-  left: -11rem;
+  left: -9.25rem;
 }
 
-/* the pages: the chronicle takes two fifths, the section three, and they meet at the hinge */
+/* the pages: the chronicle and the section, one page each, meeting at the hinge in the middle */
 .pages {
-  --hinge: 40%;
+  --hinge: 50%;
 
   position: relative;
   z-index: 2;
@@ -78,7 +80,9 @@
     radial-gradient(circle at 4% 5%, color-mix(in srgb, var(--leather-dark) 55%, transparent), transparent 14%),
     radial-gradient(circle at 6% 96%, color-mix(in srgb, var(--leather-dark) 50%, transparent), transparent 12%),
     radial-gradient(ellipse at 50% 50%, transparent 58%, color-mix(in srgb, var(--gold-deep) 35%, transparent) 100%),
-    url('../assets/art/parchment.jpg') center / auto 150%;
+    /* sized to the leaf both ways: by height alone, a short wide leaf (a player's chronicle) got an image narrower
+       than itself, which repeated with its singed edges part way across */
+    url('../assets/art/parchment.jpg') center / 135% 150% no-repeat;
   content: '';
   filter: var(--paper-ragged-filter);
 }
@@ -168,7 +172,8 @@
   position: absolute;
   z-index: 3;
   top: -0.6rem;
-  left: calc(1.4rem + 40% + 1.25rem);
+  /* in the gutter beside the hinge, clear of the right page's words */
+  left: calc(50% + 0.4rem);
   width: 1.9rem;
   height: 11rem;
   background: linear-gradient(90deg, var(--wax-red-dark), var(--wax-red) 45%, var(--wax-red-dark));
@@ -265,18 +270,15 @@
   text-align: center;
 }
 
-/* Narrower than a desk: one leaf under the other, no hinge, the bookmarks in a row along the top */
+/* Narrower than a desk: one leaf under the other, no hinge, and the bookmarks down the left side as icons only */
 @media (--below-desk) {
   .journal {
-    margin-left: 0;
+    margin: 0 -0.75rem 0 2.5rem;
     padding: 0.9rem;
   }
 
   .marks {
-    position: relative;
-    top: auto;
-    left: auto;
-    margin: -0.9rem 0 0.9rem;
+    left: -4rem;
   }
 
   .pages {
@@ -311,6 +313,23 @@
   .left,
   .right {
     padding: 1.5rem 1.25rem 1.75rem;
+  }
+}
+
+/* a phone: the icon bookmarks and the journal's leather give back what the chronicle's cards need */
+@media (--phone) {
+  .journal {
+    margin: 0 -0.6rem 0 2.4rem;
+    padding: 0.45rem;
+  }
+
+  .marks {
+    left: -3.45rem;
+  }
+
+  .left,
+  .right {
+    padding: 1.25rem 0.9rem 1.5rem;
   }
 }
 
@@ -377,4 +396,73 @@
   font-family: var(--font-heading);
   border: 1px solid var(--gold-dark);
   border-radius: 0.2rem;
+}
+
+/* A phone: the chronicle is a short header on its own torn leaf above the section, the title, the chips and the next
+   session; the rest folds into a drawer under it */
+.head {
+  gap: 0.55rem;
+  padding: 1.1rem 0.9rem 1rem;
+}
+
+.head .kicker {
+  font-size: 0.7rem;
+}
+
+.head .name {
+  margin: -0.3rem 0 0;
+  font-size: 2rem;
+}
+
+.head .chips {
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+
+.head .chips li {
+  padding: 0.1rem 0.6rem;
+}
+
+.more {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.more > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: var(--tap);
+  color: var(--wax-red);
+  font-family: var(--font-ui);
+  cursor: pointer;
+  list-style: none;
+}
+
+.more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more > summary::after {
+  width: 0.5rem;
+  height: 0.5rem;
+  margin: -0.2rem 0.3rem 0 auto;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  content: '';
+  transform: rotate(45deg);
+  transition: transform 0.2s;
+}
+
+.more[open] > summary::after {
+  margin-top: 0.3rem;
+  transform: rotate(225deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more > summary::after {
+    transition: none;
+  }
 }

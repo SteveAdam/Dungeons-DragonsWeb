@@ -15,6 +15,7 @@ import { useDmModeStore } from '../state/dmModeStore';
 import { useLastTabStore } from '../state/lastTab';
 import { CampaignHubPage } from './CampaignHubPage';
 import { CampaignListPage } from './CampaignListPage';
+import { setViewport } from '../test/viewport';
 
 // The data layer is mocked: these tests are about what each kind of person sees. The P0-3 components are swapped
 // for plain stand-ins so the tests do not depend on their markup.
@@ -350,6 +351,42 @@ describe('campaign hub as a DM', () => {
     vi.mocked(mapsApi.listMaps).mockResolvedValue([]);
     renderAt('/campaigns/c1');
     expect(await screen.findByText('The chest is empty')).toBeInTheDocument();
+  });
+});
+
+describe('the chronicle on a phone', () => {
+  it('is a short header, with the DM desk folded into a drawer under it', async () => {
+    setViewport(375, 812);
+    signInAs('dm');
+    const user = userEvent.setup();
+    renderAt('/campaigns/c1');
+    const chronicle = await screen.findByRole('region', { name: 'The chronicle' });
+    expect(within(chronicle).getByRole('heading', { name: 'The Sunken Crown' })).toBeInTheDocument();
+    expect(within(chronicle).getByText(/2 members/)).toBeInTheDocument();
+    expect(within(chronicle).queryByText(/In the world it is/)).not.toBeInTheDocument();
+    const drawer = within(chronicle).getByText('DM desk and hazards').closest('details') as HTMLElement;
+    expect(drawer).not.toHaveAttribute('open');
+    expect(within(drawer).getByRole('group', { name: 'DM desk' })).toBeInTheDocument();
+    await user.click(within(drawer).getByText('DM desk and hazards'));
+    expect(drawer).toHaveAttribute('open');
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the drawer when a weather card links to a hazard', async () => {
+    setViewport(375, 812);
+    signInAs('dm');
+    renderAt('/campaigns/c1?hazard=cold');
+    const chronicle = await screen.findByRole('region', { name: 'The chronicle' });
+    expect(within(chronicle).getByText('DM desk and hazards').closest('details')).toHaveAttribute('open');
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the whole page on a desk, with no drawer', async () => {
+    signInAs('dm');
+    renderAt('/campaigns/c1');
+    const chronicle = await screen.findByRole('region', { name: 'The chronicle' });
+    expect(within(chronicle).getByText(/In the world it is/)).toBeInTheDocument();
+    expect(within(chronicle).queryByText('DM desk and hazards')).not.toBeInTheDocument();
   });
 });
 
