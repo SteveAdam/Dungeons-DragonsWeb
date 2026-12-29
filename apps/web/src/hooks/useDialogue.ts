@@ -15,6 +15,7 @@ import {
   sayLine,
   setDisposition,
   updateLine,
+  type CheckRequest,
   type Disposition,
   type LineDraft,
   type OfferInput,
@@ -85,6 +86,16 @@ export function useSayLine(campaignId: string, npcId: string) {
 }
 
 /** DM: check requests and their answers, read again whenever a roll lands in the campaign. */
+/** How often the DM's list is read again while an open check still waits for an answer (app default). */
+export const ANSWER_POLL_MS = 4000;
+
+/** Whether an open check is still waiting for one of the characters it was offered to. */
+export function waitingForAnswers(requests: readonly CheckRequest[] | undefined) {
+  return (requests ?? []).some(
+    r => r.status === 'open' && r.characterIds.some(c => !r.answers.some(a => a.characterId === c)),
+  );
+}
+
 export function useCheckRequests(campaignId: string, enabled = true) {
   const client = useQueryClient();
   useEffect(() => {
@@ -95,6 +106,9 @@ export function useCheckRequests(campaignId: string, enabled = true) {
     queryKey: keys.requests(campaignId),
     queryFn: () => listRequests(campaignId),
     enabled: !!campaignId && enabled,
+    // a roll's realtime event can be missed (a channel still joining, a reconnect): while an answer is outstanding the
+    // list is also read again now and then, so a missed event only delays it
+    refetchInterval: query => (waitingForAnswers(query.state.data) ? ANSWER_POLL_MS : false),
   });
 }
 
