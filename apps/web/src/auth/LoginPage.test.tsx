@@ -81,7 +81,9 @@ describe('the sign-in page', () => {
   it('asks Discord only for the name, avatar and server list', async () => {
     const user = userEvent.setup();
     show();
-    await user.click(screen.getByRole('button', { name: 'Continue with Discord' }));
+    const button = screen.getByRole('button', { name: 'Continue with Discord' });
+    expect(button.querySelector('svg[aria-hidden="true"] path')).not.toBeNull();
+    await user.click(button);
     expect(supabase.auth.signInWithOAuth).toHaveBeenCalledWith(
       expect.objectContaining({ provider: 'discord', options: expect.objectContaining({ scopes: DISCORD_SCOPES }) }),
     );

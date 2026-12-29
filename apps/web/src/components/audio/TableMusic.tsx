@@ -212,10 +212,11 @@ function ShareForm({ campaignId, onDone }: { campaignId: string; onDone: () => v
     if (local.status === 'playing') void local.toggle();
     // this click is what lets the DM's browser start the music
     listen(campaignId);
-    set.mutate(
-      { ...target, label, playing: true, position: target.start },
-      { onSuccess: onDone, onError: () => setProblem('The music could not be shared. Try again.') },
-    );
+    // mutateAsync, not mutate's own callbacks: the 'music' event can land before the reply and move this form to
+    // another place in the tree, and a mutate callback is dropped once the form that asked has unmounted
+    set
+      .mutateAsync({ ...target, label, playing: true, position: target.start })
+      .then(onDone, () => setProblem('The music could not be shared. Try again.'));
   };
 
   return (

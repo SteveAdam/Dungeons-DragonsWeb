@@ -3,6 +3,7 @@
 import type { CSSProperties } from 'react';
 import { Music, Pause, Play, SkipForward, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import { useMembers } from '../../hooks/useMembers';
+import { useSlipUnderFooter } from '../../hooks/useSlipUnderFooter';
 import { usePresence } from '../../hooks/useRealtime';
 import { sceneName, useAudioPlayer } from '../../state/audioPlayer';
 import { useAudioSettings } from '../../state/audioSettings';
@@ -29,6 +30,8 @@ export function MiniPlayer({ campaignId, canPlayMusic, isDm = false }: MiniPlaye
   const { status, playlistId, playlists, track, toggle, next, setPanelOpen, panelOpen } = useAudioPlayer();
   const { minimised, change, volume, muted, setVolume, setMuted } = useAudioSettings();
   const sharedTitle = useSharedTitle(canPlayMusic ? undefined : campaignId);
+  // folded, it slips behind the footer at the bottom of the page
+  useSlipUnderFooter('[data-mini-player]', minimised);
 
   const playlist = playlists.find(p => p.id === playlistId);
   const title = (playlist && track !== null && playlist.tracks[track]?.title) || null;

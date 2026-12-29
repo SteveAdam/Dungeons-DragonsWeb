@@ -353,6 +353,21 @@
   }
 }
 
+/* a phone: a live table's card has more than one line holds (the day, who is here, and six buttons), so the buttons
+   take a second line of their own, spread across it, each still a full touch target */
+@media (--phone) {
+  .compactNav .plate {
+    flex-wrap: wrap;
+  }
+
+  .compactNav .plate .iconRow {
+    flex: 1 0 100%;
+    justify-content: space-around;
+    border-top: 1px solid var(--iron-light);
+    border-left: 0;
+  }
+}
+
 .compactNav .menuButton {
   display: grid;
   place-items: center;

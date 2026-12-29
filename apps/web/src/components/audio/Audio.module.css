@@ -448,8 +448,6 @@
   background: none;
   box-shadow: none;
   filter: none;
-  /* over the page (DeskFrame's content is 1) but under the footer (3): at the bottom of the page it slips behind it */
-  z-index: 2;
 }
 
 .mini[data-minimised='true']:not(:has(.now, .music, .musicInvite, .shareForm, .musicButton))::before,

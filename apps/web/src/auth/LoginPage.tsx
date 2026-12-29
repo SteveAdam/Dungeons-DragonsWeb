@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { Button, Dice, GameIcon, ICON_PROPS, Input, Paper, type GameIconName } from '../components/ui';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './authContext';
+import { DiscordMark } from './DiscordMark';
 import styles from './LoginPage.module.css';
 import { signUpErrorText } from './signUpError';
 
@@ -135,6 +136,7 @@ export function LoginPage() {
           </div>
 
           <Button onClick={onDiscord} disabled={busy} className={styles.discord}>
+            <DiscordMark className={styles.discordMark} />
             Continue with Discord
           </Button>
           <p className={styles.privacy}>

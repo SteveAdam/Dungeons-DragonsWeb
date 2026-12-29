@@ -204,6 +204,23 @@ describe('table music for a DM', () => {
     );
   });
 
+  it('closes the share form even when the table hears of the music before the reply comes', async () => {
+    let reply: (state: typeof tavern) => void = () => {};
+    vi.mocked(api.setTableMusic).mockImplementation(() => new Promise(resolve => (reply = resolve)));
+    show(true);
+    await userEvent.click(await screen.findByRole('button', { name: 'Share YouTube music' }));
+    await userEvent.type(screen.getByLabelText('YouTube link'), `https://youtu.be/${VIDEO}`);
+    await userEvent.click(screen.getByRole('button', { name: 'Play for the table' }));
+    // the 'music' event first...
+    client.setQueryData(['campaigns', CAMPAIGN, 'table-music'], { state: tavern, skewMs: 0 });
+    // the screen moves to the playing view, where the form is a new one
+    await waitFor(() => expect(screen.getByLabelText('YouTube link')).toHaveValue(''));
+    // ...then the database's reply
+    await act(async () => reply(tavern));
+    expect(await screen.findByRole('button', { name: 'Stop the music for everyone' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('YouTube link')).not.toBeInTheDocument();
+  });
+
   it('stops the music for everyone', async () => {
     vi.mocked(api.getTableMusic).mockResolvedValue({ state: tavern, skewMs: 0 });
     vi.mocked(api.stopTableMusic).mockResolvedValue();

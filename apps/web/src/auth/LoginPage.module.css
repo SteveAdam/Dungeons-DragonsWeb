@@ -202,7 +202,15 @@
 }
 
 .discord {
+  display: inline-flex;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: center;
   width: 100%;
+}
+
+.discordMark {
+  flex: none;
 }
 
 .privacy {

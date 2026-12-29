@@ -19,6 +19,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
+  min-height: var(--tap); /* the faces are the button that opens who is here: a full touch target */
   cursor: pointer;
   list-style: none;
 }

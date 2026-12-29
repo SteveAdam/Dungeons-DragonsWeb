@@ -227,11 +227,8 @@
 /* small print on the desk, under every page */
 .footer {
   position: relative;
-  /* over the page (1) and the folded music badge (2), which slips under it at the bottom of the page; under what a
-     page fixes to the bottom of the screen (5 and up) */
-  z-index: 3;
+  z-index: 0; /* under the page: what a page fixes to the bottom of the screen covers it */
   padding: 0.75rem 1.25rem 1rem;
-  background: var(--iron);
   border-top: 1px solid var(--rule);
   color: color-mix(in srgb, var(--paper) 70%, transparent);
   font-size: 0.85rem;
