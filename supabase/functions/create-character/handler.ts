@@ -15,6 +15,7 @@ import {
   type CreationProblem,
   type CreationSrd,
 } from '../_shared/rules-engine/index.ts';
+import { type Logger, reportError } from '../_shared/log.ts';
 
 /** P4-10: a spectator reads what a player reads and changes nothing. */
 export type MemberRole = 'dm' | 'player' | 'spectator';
@@ -30,6 +31,8 @@ export interface CreateArgs {
 }
 
 export interface CreateDeps {
+  /** P7-2: this request's logger (index.ts gives one; tests may leave it out). */
+  log?: Logger;
   /** The user id for an access token, or null when the token is missing, expired or forged. */
   userFromToken(token: string): Promise<string | null>;
   /** The caller's role in the campaign, or null when they are not a member. */
@@ -136,7 +139,7 @@ export async function handle(req: Request, deps: CreateDeps): Promise<Response> 
     if (e instanceof HttpError) {
       return json(e.status, { error: e.message, ...(e.problems ? { problems: e.problems } : {}) });
     }
-    console.error(e);
+    reportError(deps.log, 'unhandled error', e);
     return json(500, { error: 'Something went wrong on the server' });
   }
 }

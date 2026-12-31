@@ -1,0 +1,53 @@
+# P7-2: a backup of the production database every night, encrypted (scripts/backup-db.sh) and kept as an artifact.
+#
+# Supabase's Free plan makes no backups of its own (its pricing page: "Automatic backups: Not included"), so this and
+# the backup before each production migration (ci.yml) are the only ones. docs/restore-drill.md restores one.
+#
+# It runs in the `backup` environment, which holds copies of production's SUPABASE_DB_URL and BACKUP_PASSPHRASE and,
+# unlike `production`, needs no reviewer: a nightly job must not wait for someone to approve it. Only main may use it.
+#
+# GitHub may delay a scheduled run when it is busy (most at the top of the hour, so this runs at 03:23 UTC) and drops
+# some at very busy times; in a public repository it switches scheduled workflows off after 60 days without activity.
+# docs/runbook.md says how to notice and turn it back on.
+name: Nightly backup
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: backup
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Back up the production database
+        id: backup
+        run: |
+          name="production-nightly-$(date -u +%Y-%m-%d)"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          bash scripts/backup-db.sh "$name.tar.gz.gpg"
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.backup.outputs.name }}
+          path: ${{ steps.backup.outputs.name }}.tar.gz.gpg
+          if-no-files-found: error
+          retention-days: 30

@@ -175,6 +175,7 @@ import {
   type MemberRole,
   type RollD20Args,
 } from '../roll/handler.ts';
+import { type Logger, reportError } from '../_shared/log.ts';
 
 // RECORDS ---------------------------------------------------------------------------------------------------------
 
@@ -380,6 +381,8 @@ export interface RollRow {
 }
 
 export interface CombatDeps {
+  /** P7-2: this request's logger (index.ts gives one; tests may leave it out). */
+  log?: Logger;
   userFromToken(token: string): Promise<string | null>;
   roleIn(campaignId: string, userId: string): Promise<MemberRole | null>;
   loadCombat(combatId: string): Promise<LoadedCombat | null>;
@@ -1589,7 +1592,7 @@ async function trapsOnPath(ctx: Ctx, who: CombatantRecord, path: readonly { x: n
       who: publicName(who),
     });
   } catch (e) {
-    console.error('trap check after a move failed', e);
+    reportError(ctx.deps.log, 'trap check after a move failed', e);
   }
 }
 
@@ -3507,7 +3510,7 @@ export async function handle(req: Request, deps: CombatDeps): Promise<Response> 
     return await HANDLERS[action]({ deps, token, userId, role, isDm, body, action, key, loaded });
   } catch (e) {
     if (e instanceof HttpError) return json(e.status, { error: e.message, ...e.extra });
-    console.error(e);
+    reportError(deps.log, 'unhandled error', e);
     return json(500, { error: 'Something went wrong on the server' });
   }
 }

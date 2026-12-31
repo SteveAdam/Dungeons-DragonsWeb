@@ -5,6 +5,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { CreationSpell, LevelUpClass } from '../_shared/rules-engine/index.ts';
 import { handle, type LevelUpDeps, type MemberRole } from './handler.ts';
+import { logged } from '../_shared/log.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -67,4 +68,4 @@ const deps: LevelUpDeps = {
   },
 };
 
-Deno.serve(req => handle(req, deps));
+Deno.serve(logged('apply-level-up', (req, log) => handle(req, { ...deps, log })));

@@ -168,6 +168,16 @@ Do this after the first deploy has created the tables (step 6), then close the t
    source with a reason in `apps/web/build/deployConfig.ts` and `docs/security-headers.md`.
 3. Run the P7-10 security audit.
 
+## 8. Monitoring and backups (P7-2)
+
+1. **Error tracking**: a Sentry project and its settings in both environments. See [monitoring.md](monitoring.md).
+2. **Uptime**: an UptimeRobot monitor on the `health` function. See [monitoring.md](monitoring.md).
+3. **Nightly backups**: Settings → Environments → **New environment** `backup`. Deployment branches → Selected
+   branches → `main`. No reviewers: the nightly run must not wait for an approval. Add the secrets `SUPABASE_DB_URL`
+   (production's, the same as in `production`) and `BACKUP_PASSPHRASE` (the same passphrase as in `production`). Then
+   Actions → **Nightly backup** → Run workflow, and check that it is green and has an artifact.
+4. **The restore drill**: [restore-drill.md](restore-drill.md).
+
 ## Checking that it all works
 
 - A PR shows a preview address, and the preview signs in against staging.

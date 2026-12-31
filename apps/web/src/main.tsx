@@ -17,11 +17,26 @@ import './styles/base.css';
 import './state/displaySettings';
 import App from './App';
 import { AuthProvider } from './auth/AuthProvider';
+import { monitoringConfig, reportError, startMonitoring } from './lib/monitoring';
 import { createQueryClient } from './lib/queryClient';
 
 const queryClient = createQueryClient();
 
-createRoot(document.getElementById('root')!).render(
+// P7-2: errors go to the tracker when the build names one (VITE_SENTRY_DSN); its SDK loads once the page is idle
+void startMonitoring(monitoringConfig(import.meta.env));
+
+createRoot(document.getElementById('root')!, {
+  // a render error React could not recover from, and one it recovered from by rendering again
+  // (React's own console message is kept: these replace it)
+  onUncaughtError: error => {
+    reportError(error);
+    console.error(error);
+  },
+  onRecoverableError: error => {
+    reportError(error);
+    console.error(error);
+  },
+}).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <AuthProvider>

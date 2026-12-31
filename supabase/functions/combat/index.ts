@@ -21,6 +21,7 @@ import {
   type CombatSpell,
 } from '../_shared/rules-engine/index.ts';
 import type { MemberRole } from '../roll/handler.ts';
+import { logged } from '../_shared/log.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -400,4 +401,4 @@ const deps: CombatDeps = {
   now: () => new Date().toISOString(),
 };
 
-Deno.serve(req => handle(req, deps));
+Deno.serve(logged('combat', (req, log) => handle(req, { ...deps, log })));

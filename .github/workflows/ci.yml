@@ -185,6 +185,18 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           VITE_RELEASE: ${{ github.event.pull_request.head.sha }}
           CSP_MODE: ${{ vars.CSP_MODE || 'enforce' }}
+          # P7-2: error tracking (public DSN), and source maps uploaded for this release then deleted from dist
+          VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          VITE_SENTRY_SAMPLE_RATE: ${{ vars.SENTRY_SAMPLE_RATE }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      - name: No source maps are served
+        run: |
+          if find apps/web/dist -name '*.map' | grep -q .; then
+            echo "::error::source maps are in dist; they must be uploaded to Sentry and deleted, never deployed"
+            exit 1
+          fi
       - name: Deploy the preview
         # Wrangler is a pinned dev dependency (root package.json), run like the Supabase CLI. wrangler-action installed
         # its own copy with pnpm, which fails in a workspace root.
@@ -250,6 +262,18 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           VITE_RELEASE: ${{ github.sha }}
           CSP_MODE: ${{ vars.CSP_MODE || 'enforce' }}
+          # P7-2: error tracking (public DSN), and source maps uploaded for this release then deleted from dist
+          VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          VITE_SENTRY_SAMPLE_RATE: ${{ vars.SENTRY_SAMPLE_RATE }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      - name: No source maps are served
+        run: |
+          if find apps/web/dist -name '*.map' | grep -q .; then
+            echo "::error::source maps are in dist; they must be uploaded to Sentry and deleted, never deployed"
+            exit 1
+          fi
       - name: Deploy the staging site
         run: >-
           pnpm exec wrangler pages deploy apps/web/dist --project-name=${{ vars.PAGES_PROJECT }} --branch=staging
@@ -291,20 +315,7 @@ jobs:
       # docs/deploy.md, "Rollback": a backup of production taken before every migration, encrypted with a passphrase
       # only the owner has, kept 30 days as a workflow artifact
       - name: Back up the production database
-        run: |
-          # gpg answers an empty passphrase with "Invalid passphrase", after all three dumps: say what is missing first
-          if [ -z "$BACKUP_PASSPHRASE" ]; then
-            echo "::error::BACKUP_PASSPHRASE is empty: add it as a secret of the production environment (docs/setup-guide.md)"
-            exit 1
-          fi
-          mkdir -p backup
-          pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" --role-only -f backup/roles.sql
-          pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/schema.sql
-          pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" --data-only --use-copy -f backup/data.sql
-          tar -czf backup.tar.gz backup
-          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
-            --symmetric --cipher-algo AES256 -o "backup-${{ github.sha }}.tar.gz.gpg" backup.tar.gz
-          rm -rf backup backup.tar.gz
+        run: bash scripts/backup-db.sh "backup-${{ github.sha }}.tar.gz.gpg"
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
@@ -341,6 +352,18 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           VITE_RELEASE: ${{ github.sha }}
           CSP_MODE: ${{ vars.CSP_MODE || 'report-only' }}
+          # P7-2: error tracking (public DSN), and source maps uploaded for this release then deleted from dist
+          VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          VITE_SENTRY_SAMPLE_RATE: ${{ vars.SENTRY_SAMPLE_RATE }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      - name: No source maps are served
+        run: |
+          if find apps/web/dist -name '*.map' | grep -q .; then
+            echo "::error::source maps are in dist; they must be uploaded to Sentry and deleted, never deployed"
+            exit 1
+          fi
       - name: Deploy the production site
         run: >-
           pnpm exec wrangler pages deploy apps/web/dist --project-name=${{ vars.PAGES_PROJECT }} --branch=main

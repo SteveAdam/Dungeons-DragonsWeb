@@ -55,6 +55,7 @@ import {
   type TravelRegion,
 } from '../_shared/rules-engine/index.ts';
 import { rollTrapDamage, trapHit, type TrapEffect, type TrapHit } from '../_shared/rules-engine/traps.ts';
+import { type Logger, reportError } from '../_shared/log.ts';
 
 /** P4-10: a spectator reads what a player reads and changes nothing. */
 export type MemberRole = 'dm' | 'player' | 'spectator';
@@ -114,6 +115,8 @@ export interface ItemRow {
 }
 
 export interface RollDeps {
+  /** P7-2: this request's logger (index.ts gives one; tests may leave it out). */
+  log?: Logger;
   /** The user id for an access token, or null when the token is missing, expired or forged. */
   userFromToken(token: string): Promise<string | null>;
   /** The caller's role in the campaign, or null when they are not a member. */
@@ -1169,7 +1172,7 @@ export async function handle(req: Request, deps: RollDeps): Promise<Response> {
     return json(200, data);
   } catch (e) {
     if (e instanceof HttpError) return json(e.status, { error: e.message });
-    console.error(e);
+    reportError(deps.log, 'unhandled error', e);
     return json(500, { error: 'Something went wrong on the server' });
   }
 }

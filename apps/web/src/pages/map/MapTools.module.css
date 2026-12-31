@@ -78,6 +78,13 @@
 .search {
   position: relative;
   min-width: min(16rem, 100%);
+  max-width: 100%;
+}
+
+/* a search field's own width (about twenty letters) is wider than the rail: it fills the space it is given instead */
+.search > input {
+  box-sizing: border-box;
+  width: 100%;
 }
 
 .results {

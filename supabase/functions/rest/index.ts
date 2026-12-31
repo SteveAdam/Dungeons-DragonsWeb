@@ -6,6 +6,7 @@
 // own token: public.roll_random_encounter checks they are the DM.
 import { createClient } from '@supabase/supabase-js';
 import { handle, type RestDeps, type RestRequest } from './handler.ts';
+import { logged } from '../_shared/log.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -200,4 +201,4 @@ const deps: RestDeps = {
   now: () => new Date(),
 };
 
-Deno.serve(req => handle(req, deps));
+Deno.serve(logged('rest', (req, log) => handle(req, { ...deps, log })));

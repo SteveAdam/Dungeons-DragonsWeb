@@ -32,6 +32,8 @@ export interface BuildConfig {
   cspMode: CspMode;
   /** The commit the build is made from, shown in the app's diagnostics and used by P7-2's error tracking. */
   release: string;
+  /** P7-2: the origin errors are sent to (from VITE_SENTRY_DSN, which is public by design); null without tracking. */
+  sentryIngest: string | null;
 }
 
 const raw = z.object({
@@ -45,7 +47,18 @@ const raw = z.object({
   VITE_SUPABASE_ANON_KEY: z.string().optional(),
   CSP_MODE: z.enum(CSP_MODES).optional(),
   VITE_RELEASE: z.string().max(64).optional(),
+  VITE_SENTRY_DSN: z.string().optional(),
 });
+
+/** The origin of a Sentry DSN (https://<public key>@<ingest host>/<project id>); null when it is not one. */
+export function sentryIngestOf(dsn: string): string | null {
+  try {
+    const u = new URL(dsn);
+    return u.username && /^\/\d+$/.test(u.pathname) ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Checks the build environment. Throws one error listing every problem, so a broken CI setting is fixed in one go. */
 export function readBuildConfig(env: Record<string, string | undefined>): BuildConfig {
@@ -64,6 +77,11 @@ export function readBuildConfig(env: Record<string, string | undefined>): BuildC
       problems.push(`A ${v.VITE_APP_ENV} build must talk to Supabase over https`);
     }
     if (v.VITE_APP_ENV !== 'local' && !v.VITE_RELEASE) problems.push('VITE_RELEASE (the commit) is missing');
+    const dsn = v.VITE_SENTRY_DSN?.trim() || null;
+    const sentryIngest = dsn ? sentryIngestOf(dsn) : null;
+    if (dsn && (!sentryIngest || !httpsUnlessLocal(v.VITE_APP_ENV)(sentryIngest))) {
+      problems.push('VITE_SENTRY_DSN must be a Sentry DSN over https, like https://<key>@<ingest host>/<project id>');
+    }
     if (problems.length === 0) {
       return {
         appEnv: v.VITE_APP_ENV,
@@ -71,6 +89,7 @@ export function readBuildConfig(env: Record<string, string | undefined>): BuildC
         supabaseKey: key!,
         cspMode: v.CSP_MODE ?? 'enforce',
         release: v.VITE_RELEASE ?? 'local',
+        sentryIngest,
       };
     }
   }
@@ -97,7 +116,7 @@ export interface CspSource {
 }
 
 /** Every source the policy allows, with its reason. */
-export function cspSources(config: Pick<BuildConfig, 'supabaseUrl'>): CspSource[] {
+export function cspSources(config: Pick<BuildConfig, 'supabaseUrl'> & { sentryIngest?: string | null }): CspSource[] {
   const https = config.supabaseUrl;
   const wss = https.replace(/^http/, 'ws');
   return [
@@ -145,6 +164,15 @@ export function cspSources(config: Pick<BuildConfig, 'supabaseUrl'>): CspSource[
     { directive: 'connect-src', source: "'self'", reason: 'The app’s own files.' },
     { directive: 'connect-src', source: https, reason: 'Supabase: database API, auth, storage, Edge Functions.' },
     { directive: 'connect-src', source: wss, reason: 'Supabase Realtime (presence, pings, live updates).' },
+    ...(config.sentryIngest
+      ? [
+          {
+            directive: 'connect-src',
+            source: config.sentryIngest,
+            reason: 'Sentry, where error reports go (P7-2); only when the build names a DSN.',
+          },
+        ]
+      : []),
     { directive: 'worker-src', source: "'self'", reason: 'No workers today; only the app’s own if one is added.' },
     { directive: 'manifest-src', source: "'self'", reason: 'The installable app manifest.' },
     { directive: 'object-src', source: "'none'", reason: 'No plugins.' },
@@ -159,7 +187,9 @@ export function cspSources(config: Pick<BuildConfig, 'supabaseUrl'>): CspSource[
 }
 
 /** The policy as one header value. */
-export function cspHeader(config: Pick<BuildConfig, 'supabaseUrl' | 'appEnv'>): string {
+export function cspHeader(
+  config: Pick<BuildConfig, 'supabaseUrl' | 'appEnv'> & { sentryIngest?: string | null },
+): string {
   const byDirective = new Map<string, string[]>();
   for (const s of cspSources(config)) byDirective.set(s.directive, [...(byDirective.get(s.directive) ?? []), s.source]);
   const parts = [...byDirective].map(([d, sources]) => `${d} ${sources.join(' ')}`);
@@ -173,7 +203,9 @@ export function cspHeader(config: Pick<BuildConfig, 'supabaseUrl' | 'appEnv'>): 
 export const HEADER_LINE_LIMIT = 2000;
 
 /** The headers every response carries. */
-export function securityHeaders(config: Pick<BuildConfig, 'supabaseUrl' | 'appEnv' | 'cspMode'>): [string, string][] {
+export function securityHeaders(
+  config: Pick<BuildConfig, 'supabaseUrl' | 'appEnv' | 'cspMode'> & { sentryIngest?: string | null },
+): [string, string][] {
   const csp = config.cspMode === 'enforce' ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only';
   return [
     [csp, cspHeader(config)],
@@ -194,7 +226,9 @@ export function securityHeaders(config: Pick<BuildConfig, 'supabaseUrl' | 'appEn
 }
 
 /** dist/_headers for Cloudflare Pages: the security headers on every path, long caching for hashed assets. */
-export function headersFile(config: Pick<BuildConfig, 'supabaseUrl' | 'appEnv' | 'cspMode'>): string {
+export function headersFile(
+  config: Pick<BuildConfig, 'supabaseUrl' | 'appEnv' | 'cspMode'> & { sentryIngest?: string | null },
+): string {
   const lines = ['# Written by apps/web/build/deployConfig.ts at build time (P7-1). Do not edit dist/_headers.', '/*'];
   for (const [name, value] of securityHeaders(config)) lines.push(`  ${name}: ${value}`);
   // previews must not be indexed

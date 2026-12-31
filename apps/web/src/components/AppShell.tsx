@@ -34,6 +34,9 @@ import { DeskFrame, GameIcon, ICON_PROPS, IconLink, iconClasses } from './ui';
 
 // a constant condition, so that a production build has neither the panel nor its code
 const Diagnostics = import.meta.env.DEV ? lazy(() => import('./Diagnostics')) : null;
+// P7-2: development and staging builds only, to check the error tracker
+const TestErrorButton =
+  import.meta.env.DEV || import.meta.env.VITE_APP_ENV === 'staging' ? lazy(() => import('./TestErrorButton')) : null;
 // P6-6: a player's path news as toasts, loaded on its own
 const PathNoticeListener = lazy(() => import('./paths/PathNoticeListener'));
 // P6-8: injuries applied and mended, and the DM's cure prompts
@@ -71,10 +74,19 @@ function HeaderActions({ campaignId }: { campaignId: string | undefined }) {
       Campaigns
     </IconLink>
   );
-  const diagnostics = live && Diagnostics && (
-    <Suspense fallback={null}>
-      <Diagnostics />
-    </Suspense>
+  const diagnostics = (
+    <>
+      {live && Diagnostics && (
+        <Suspense fallback={null}>
+          <Diagnostics />
+        </Suspense>
+      )}
+      {TestErrorButton && (
+        <Suspense fallback={null}>
+          <TestErrorButton />
+        </Suspense>
+      )}
+    </>
   );
   const signOutButton = session && (
     <button

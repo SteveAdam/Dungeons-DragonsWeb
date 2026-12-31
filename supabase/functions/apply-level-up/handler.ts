@@ -16,6 +16,7 @@ import {
   type LevelUpClass,
   type LevelUpProblem,
 } from '../_shared/rules-engine/index.ts';
+import { type Logger, reportError } from '../_shared/log.ts';
 
 /** P4-10: a spectator reads what a player reads and changes nothing. */
 export type MemberRole = 'dm' | 'player' | 'spectator';
@@ -41,6 +42,8 @@ export interface ApplyArgs {
 }
 
 export interface LevelUpDeps {
+  /** P7-2: this request's logger (index.ts gives one; tests may leave it out). */
+  log?: Logger;
   userFromToken(token: string): Promise<string | null>;
   roleIn(campaignId: string, userId: string): Promise<MemberRole | null>;
   loadCharacter(characterId: string): Promise<StoredCharacter | null>;
@@ -161,7 +164,7 @@ export async function handle(req: Request, deps: LevelUpDeps): Promise<Response>
     if (e instanceof HttpError) {
       return json(e.status, { error: e.message, ...(e.problems ? { problems: e.problems } : {}) });
     }
-    console.error(e);
+    reportError(deps.log, 'unhandled error', e);
     return json(500, { error: 'Something went wrong on the server' });
   }
 }

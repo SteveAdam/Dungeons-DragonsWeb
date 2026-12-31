@@ -5,6 +5,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { CreationSrd } from '../_shared/rules-engine/index.ts';
 import { handle, type CreateDeps, type MemberRole } from './handler.ts';
+import { logged } from '../_shared/log.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -52,4 +53,4 @@ const deps: CreateDeps = {
   },
 };
 
-Deno.serve(req => handle(req, deps));
+Deno.serve(logged('create-character', (req, log) => handle(req, { ...deps, log })));

@@ -28,7 +28,24 @@ describe('readBuildConfig', () => {
       supabaseKey: 'sb_publishable_test-made-up',
       cspMode: 'enforce',
       release: '0123abc',
+      sentryIngest: null,
     });
+  });
+
+  it('reads a Sentry DSN for its ingest origin, and refuses anything else (P7-2)', () => {
+    // a made-up DSN
+    const dsn = 'https://publickey123@o4500000000000.ingest.example.test/4500000000001';
+    expect(readBuildConfig({ ...staging, VITE_SENTRY_DSN: dsn }).sentryIngest).toBe(
+      'https://o4500000000000.ingest.example.test',
+    );
+    expect(() => readBuildConfig({ ...staging, VITE_SENTRY_DSN: 'https://ingest.example.test/' })).toThrow(
+      /VITE_SENTRY_DSN/,
+    );
+    expect(() => readBuildConfig({ ...staging, VITE_SENTRY_DSN: 'http://k@ingest.example.test/1' })).toThrow(
+      /VITE_SENTRY_DSN/,
+    );
+    const csp = cspHeader(readBuildConfig({ ...staging, VITE_SENTRY_DSN: dsn }));
+    expect(csp).toContain('wss://abcdefghijklmnopqrst.supabase.co https://o4500000000000.ingest.example.test;');
   });
 
   it('lists every missing setting at once', () => {
@@ -125,9 +142,10 @@ describe('docs/security-headers.md', () => {
   it('has a row for every source the policy allows', () => {
     // Prettier pads the table's cells, so runs of spaces count as one
     const doc = readFileSync(new URL('../../../docs/security-headers.md', import.meta.url), 'utf8').replace(/ +/g, ' ');
-    const rows = cspSources({ supabaseUrl: 'https://<project-ref>.supabase.co' }).filter(
-      s => !doc.includes(`| \`${s.directive}\` | \`${s.source}\` |`),
-    );
+    const rows = cspSources({
+      supabaseUrl: 'https://<project-ref>.supabase.co',
+      sentryIngest: 'https://<sentry ingest host>',
+    }).filter(s => !doc.includes(`| \`${s.directive}\` | \`${s.source}\` |`));
     expect(rows).toEqual([]);
   });
 });

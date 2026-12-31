@@ -4,6 +4,7 @@
 // and calls public.roll_d20, search_region and move_group, which only the service role may execute.
 import { createClient } from '@supabase/supabase-js';
 import { handle, type RollDeps, type MemberRole, type WeatherZoneRecord } from './handler.ts';
+import { logged } from '../_shared/log.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -268,4 +269,4 @@ const deps: RollDeps = {
   },
 };
 
-Deno.serve(req => handle(req, deps));
+Deno.serve(logged('roll', (req, log) => handle(req, { ...deps, log })));
