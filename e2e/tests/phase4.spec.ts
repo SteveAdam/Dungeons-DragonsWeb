@@ -110,7 +110,14 @@ function stopwatch(dm: Page, player: Page, call: RegExp, event: string) {
     );
     arrival.catch(() => {}); // a click that fails is reported first
     await click();
-    const seen = (await (await arrival).jsonValue()) as number;
+    // when it never shows, say how far it got: a CI failure leaves only this message to go on
+    const handle = await arrival.catch(() => {
+      throw new Error(
+        `"${text}" never showed in ${where}: the request ${requestAt ? 'left' : 'never left'} the DM's page, and the ` +
+          `${event} event ${eventAt ? 'reached' : 'never reached'} the player's socket`,
+      );
+    });
+    const seen = (await handle.jsonValue()) as number;
     const clicked = await clickedAt(dm);
     return {
       total: seen - clicked,
